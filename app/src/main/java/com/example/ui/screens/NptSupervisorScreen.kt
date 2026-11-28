@@ -91,19 +91,48 @@ fun NptSupervisorScreen(
   var formCustomNptType by rememberSaveable { mutableStateOf("") }
 
   val commonMachineTypes = listOf(
-    "Single Needle Lockstitch (SNLS)",
-    "Overlock 4-Thread (4T-OL)",
-    "Flatlock Cylinder Bed",
-    "Kansai Multi-Needle",
-    "Buttonhole Machine",
-    "Button Attach Machine",
+    "SNLS — Single Needle Lockstitch",
+    "DNLS — Double Needle Lockstitch",
+    "SNCS — Single Needle Chainstitch",
+    "DNCS — Double Needle Chainstitch",
+    "3T O/L — 3-Thread Overlock",
+    "4T O/L — 4-Thread Overlock",
+    "5T O/L — 5-Thread Overlock",
+    "6T O/L — 6-Thread Overlock",
+    "Flatlock — Cylinder Bed (Top & Bottom Cover)",
+    "Flatlock — Flat Bed",
+    "Flatlock — Left/Right Cutter",
+    "Flatlock — Piping / Folder",
+    "FOTA — Feed of the Arm",
+    "Kansai — Multi-Needle Chainstitch",
+    "Kansai — Elastic / Smocking",
     "Bartack Machine",
-    "Feed of the Arm",
-    "Other / Custom"
+    "Buttonhole Machine (Straight / Lockstitch)",
+    "Eyelet Buttonhole Machine",
+    "Button Attach Machine",
+    "Snap Button Machine (Auto / Manual)",
+    "Eyelet / Rivet Machine",
+    "Zigzag Machine",
+    "Blind Stitch Machine",
+    "Rib Cutter / Bias Binding Machine",
+    "Piping / Tape Binding Machine",
+    "Elastic Attaching Machine",
+    "Auto Pocket Welt Machine",
+    "Pocket Setter / Auto Hemmer",
+    "Pattern Tacker / Programmable",
+    "Collar / Cuff Turning & Blocking",
+    "Heat Seal / Fusing Machine",
+    "Ultrasonic Welding / Seam Sealing",
+    "Thread Trimming / Suction Machine",
+    "Steam Iron / Pressing Table",
+    "Spot Removing / Vacuum Table",
+    "Fabric Spreading / Cutting Machine",
+    "Band Knife Cutting Machine",
+    "Other (Specify)"
   )
-  var formMachineType by rememberSaveable { mutableStateOf("Single Needle Lockstitch (SNLS)") }
+  var formMachineType by rememberSaveable { mutableStateOf("SNLS — Single Needle Lockstitch") }
   var showMachineTypeDropdown by remember { mutableStateOf(false) }
-  var formMachineRef by rememberSaveable { mutableStateOf("SNLS-04") }
+  var formMachineRef by rememberSaveable { mutableStateOf("") }
   var formProcessName by rememberSaveable { mutableStateOf("Collar Attach") }
   var formDescription by rememberSaveable { mutableStateOf("") }
   var formReportedCause by rememberSaveable { mutableStateOf("") }

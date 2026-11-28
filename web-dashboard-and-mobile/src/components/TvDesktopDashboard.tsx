@@ -489,17 +489,6 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               </div>
             </button>
 
-            {isDemoMode && (
-              <button
-                onClick={onToggleDemo}
-                style={{ backgroundColor: WB_THEME.RED, color: 'var(--wb-on-red)' }}
-                className="px-2 py-1 rounded-lg font-black text-[11px] shadow-xs"
-                title="Click to clear Demo Data"
-              >
-                DEMO
-              </button>
-            )}
-
             {/* Live Sync Badge */}
             <span
               style={{ backgroundColor: '#10B98118', color: WB_THEME.GREEN, borderColor: '#10B98140' }}

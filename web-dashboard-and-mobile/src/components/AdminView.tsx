@@ -29,6 +29,7 @@ interface AdminViewProps {
   onBlockUser?: (u: UserAccount, blocked: boolean) => Promise<boolean>;
   onDeleteUser?: (u: UserAccount) => Promise<boolean>;
   onSaveProfile?: (u: UserAccount, designation: string, floorKey: string) => Promise<boolean>;
+  onResetPassword?: (u: UserAccount, newPassword: string) => Promise<{ ok: boolean; message: string }>;
   onClose: () => void;
 }
 
@@ -49,6 +50,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onBlockUser,
   onDeleteUser,
   onSaveProfile,
+  onResetPassword,
   onClose
 }) => {
   const pendingRegistrations = users.filter(u => u.accountStatus === 'PENDING_APPROVAL');
@@ -121,7 +123,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               Administrator Master Console & Data Reset
             </h2>
             <div className="text-xs text-blue-200">
-              Master Data • Cloud Firestore Reset • Demo Lifecycle Management
+              Master Data • Cloud Firestore Reset • User &amp; Line Control
             </div>
           </div>
           <button
@@ -142,7 +144,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 : 'border-transparent text-slate-500'
             }`}
           >
-            Data Reset & Demo Lifecycle
+            Data Reset
           </button>
           <button
             onClick={() => setAdminTab('LINES')}
@@ -178,48 +180,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
 
-          {/* TAB 1: DEMO & FACTORY DATA RESET */}
+          {/* TAB 1: FACTORY DATA RESET */}
           {adminTab === 'DEMO' && (
             <div className="space-y-4">
               <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-3">
                 <h3 className="text-sm font-black text-slate-900">
-                  Live Cloud & Demo Record Inventory
+                  Live Cloud Record Inventory
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Manage sample/demo records or perform a full <b>Factory Reset</b> across both this PC and Cloud Firestore (Phones & Smart TVs) when starting clean production.
+                  Perform a full <b>Factory Reset</b> across both this device and Cloud Firestore (Phones &amp; Smart TVs) when starting clean production.
                 </p>
 
                 <div className="grid grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-center text-xs">
                   <div>
-                    <div className="text-[10px] text-slate-500 font-bold">Targets (Demo / Live)</div>
+                    <div className="text-[10px] text-slate-500 font-bold">Targets</div>
                     <div className="text-lg font-black text-slate-900">
-                      {demoStats.targetsCount} / {liveStats?.targetsCount ?? 0}
+                      {liveStats?.targetsCount ?? 0}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500 font-bold">Output (Demo / Live)</div>
+                    <div className="text-[10px] text-slate-500 font-bold">Output</div>
                     <div className="text-lg font-black text-slate-900">
-                      {demoStats.productionsCount} / {liveStats?.productionsCount ?? 0}
+                      {liveStats?.productionsCount ?? 0}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500 font-bold">Quality (Demo / Live)</div>
+                    <div className="text-[10px] text-slate-500 font-bold">Quality</div>
                     <div className="text-lg font-black text-slate-900">
-                      {demoStats.qualitiesCount} / {liveStats?.qualitiesCount ?? 0}
+                      {liveStats?.qualitiesCount ?? 0}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500 font-bold">Incidents (Demo / Live)</div>
+                    <div className="text-[10px] text-slate-500 font-bold">Incidents</div>
                     <div className="text-lg font-black text-red-600">
-                      {demoStats.incidentsCount} / {liveStats?.incidentsCount ?? 0}
+                      {liveStats?.incidentsCount ?? 0}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between text-xs font-bold text-slate-700 pt-1">
-                  <span>
-                    Active Demo Records: <b className="text-amber-700">{totalDemoRecords}</b>
-                  </span>
                   <span>
                     Live / Cloud Records: <b className="text-blue-700">{totalLiveRecords}</b>
                   </span>
@@ -228,54 +227,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               {/* Action Buttons */}
               <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-4">
-                <h3 className="text-sm font-black text-slate-900">Data Reset & Lifecycle Operations</h3>
-
-                <div className="flex items-center justify-between p-3 border rounded-xl bg-slate-50">
-                  <div>
-                    <div className="text-xs font-bold text-slate-900">Load / Refresh Demo Data</div>
-                    <div className="text-[11px] text-slate-500">
-                      Idempotently seeds all floors with realistic targets, outputs, and live incidents.
-                    </div>
-                  </div>
-                  <button
-                    onClick={handleLoadDemo}
-                    className="bg-[#1976D2] hover:bg-blue-700 text-white font-black text-xs px-4 py-2 rounded-xl shadow transition"
-                  >
-                    Load Demo Data
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between p-3 border rounded-xl bg-amber-50/60 border-amber-200">
-                  <div>
-                    <div className="text-xs font-bold text-amber-950">Clear Demo Data Only</div>
-                    <div className="text-[11px] text-amber-800">
-                      Removes only sample/demo rows ({totalDemoRecords}) and disables auto-seed numbers. Preserves real cloud entries.
-                    </div>
-                  </div>
-                  {!confirmRemoval ? (
-                    <button
-                      onClick={() => setConfirmRemoval(true)}
-                      className="bg-amber-600 hover:bg-amber-700 text-white font-black text-xs px-4 py-2 rounded-xl shadow transition"
-                    >
-                      Clear Demo Data
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setConfirmRemoval(false)}
-                        className="text-xs font-bold px-3 py-1.5 rounded-lg border bg-white text-slate-600"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handleRemoveDemo}
-                        className="bg-amber-700 hover:bg-amber-800 text-white font-black text-xs px-4 py-1.5 rounded-lg shadow"
-                      >
-                        Confirm Clear Demo
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <h3 className="text-sm font-black text-slate-900">Data Reset Operations</h3>
 
                 <div className="flex items-center justify-between p-3.5 border-2 rounded-xl bg-red-50/70 border-red-300">
                   <div className="pr-3">
@@ -283,7 +235,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       Factory Reset All Operational Records (Local + Cloud Firestore)
                     </div>
                     <div className="text-[11px] text-red-800 mt-0.5">
-                      Permanently wipes ALL Production, Quality, NPT Incidents, and Daily Line Setups ({totalLiveRecords} live + {totalDemoRecords} demo) from both this PC and Cloud Firestore so Phones, TVs, and PCs start at 0. User accounts & Line Master are preserved.
+                      Permanently wipes ALL Production, Quality, NPT Incidents, and Daily Line Setups ({totalLiveRecords + totalDemoRecords} records) from both this device and Cloud Firestore so Phones, TVs, and PCs start at 0. User accounts &amp; Line Master are preserved.
                     </div>
                   </div>
                   {!confirmFactoryReset ? (
@@ -366,7 +318,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {adminTab === 'USERS' && (
             <div className="space-y-4">
               {onSaveAccess && onBlockUser && onDeleteUser && (
-                <UserAccessPanel users={users} lines={lines} onSaveAccess={onSaveAccess} onBlock={onBlockUser} onDelete={onDeleteUser} onSaveProfile={onSaveProfile || (async () => false)} />
+                <UserAccessPanel users={users} lines={lines} onSaveAccess={onSaveAccess} onBlock={onBlockUser} onDelete={onDeleteUser} onSaveProfile={onSaveProfile || (async () => false)} onResetPassword={onResetPassword} />
               )}
               {pendingRegistrations.length > 0 && (
                 <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2.5 shadow-sm">

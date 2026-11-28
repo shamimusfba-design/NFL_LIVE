@@ -422,28 +422,6 @@ fun AdminUsersScreen(
                                 )
                             }
 
-                            OutlinedButton(
-                                onClick = { showClearDemoDialog = true },
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, AdminAmber.copy(alpha = 0.6f)),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("admin_clear_demo_button")
-                            ) {
-                                Icon(
-                                    Icons.Default.CleaningServices,
-                                    contentDescription = "Clear Demo Data",
-                                    tint = AdminAmber,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    "Clear Demo Data",
-                                    fontSize = 11.sp,
-                                    color = AdminAmber,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
                             Button(
                                 onClick = { showFactoryResetDialog = true },
                                 shape = RoundedCornerShape(8.dp),

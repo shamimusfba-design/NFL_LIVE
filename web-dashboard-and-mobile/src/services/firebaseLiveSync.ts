@@ -1,6 +1,8 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  inMemoryPersistence,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithCustomToken,
@@ -8,6 +10,7 @@ import {
   onAuthStateChanged,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  deleteUser,
   signOut as firebaseSignOut,
   Auth,
   User as FirebaseUser
@@ -56,11 +59,29 @@ const FIRESTORE_DATABASE_ID = 'ai-studio-android-nfllivea-664f462a-fb9e-483d-956
 
 let dbInstance: Firestore | null = null;
 let authInstance: Auth | null = null;
+let secondaryAuthInstance: Auth | null = null;
+
+function getSecondaryFirebaseAuth(): Auth | null {
+  try {
+    if (secondaryAuthInstance) return secondaryAuthInstance;
+    const existing = getApps().find(a => a.name === 'nfl-admin-pwd-helper');
+    const secApp = existing || initializeApp(FIREBASE_CONFIG, 'nfl-admin-pwd-helper');
+    try {
+      secondaryAuthInstance = initializeAuth(secApp, { persistence: inMemoryPersistence });
+    } catch {
+      secondaryAuthInstance = getAuth(secApp);
+    }
+    return secondaryAuthInstance;
+  } catch (e) {
+    console.warn('Secondary Firebase Auth initialization notice:', e);
+    return null;
+  }
+}
 
 function getDb(): Firestore | null {
   try {
     if (dbInstance) return dbInstance;
-    const app = getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+    const app = getApps().find(a => a.name === '[DEFAULT]') || getApps()[0] || initializeApp(FIREBASE_CONFIG);
     dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID);
     return dbInstance;
   } catch (e) {
@@ -72,7 +93,7 @@ function getDb(): Firestore | null {
 export function getFirebaseAuth(): Auth | null {
   try {
     if (authInstance) return authInstance;
-    const app = getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+    const app = getApps().find(a => a.name === '[DEFAULT]') || getApps()[0] || initializeApp(FIREBASE_CONFIG);
     authInstance = getAuth(app);
     return authInstance;
   } catch (e) {
@@ -137,13 +158,33 @@ export async function signOutWebCloudSession(): Promise<void> {
   }
 }
 
-/** The hidden Firebase e-mail of an employee. Same rule as the Android app. It is never shown and never receives mail. */
-export function employeeEmail(employeeId: string): string {
-  return `${employeeId.trim().toLowerCase()}@staff.nfl-live.app`;
+/** The hidden Firebase e-mail of an employee. Version 1 uses id@staff.nfl-live.app; reset/re-registered versions use id.v2@staff.nfl-live.app etc. */
+export function employeeEmail(employeeId: string, version = 1): string {
+  const clean = employeeId.trim().toLowerCase();
+  return version <= 1 ? `${clean}@staff.nfl-live.app` : `${clean}.v${version}@staff.nfl-live.app`;
+}
+
+function authVersionCacheKey(employeeId: string): string {
+  return `nfl_auth_ver_${employeeId.trim().toLowerCase()}`;
+}
+
+export function saveAuthVersionHint(employeeId: string, version: number): void {
+  try {
+    if (version >= 1) localStorage.setItem(authVersionCacheKey(employeeId), String(version));
+  } catch {}
+}
+
+function readAuthVersionHint(employeeId: string): number {
+  try {
+    const n = Number(localStorage.getItem(authVersionCacheKey(employeeId)) || '0');
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export type EmployeeAuthOutcome =
-  | { ok: true; user: FirebaseUser }
+  | { ok: true; user: FirebaseUser; authVersion?: number; isNewlyCreated?: boolean }
   | { ok: false; message: string; alreadyExists?: boolean };
 
 function describeAuthError(err: any, whenCreating: boolean): EmployeeAuthOutcome {
@@ -151,7 +192,7 @@ function describeAuthError(err: any, whenCreating: boolean): EmployeeAuthOutcome
   if (code === 'auth/network-request-failed') return { ok: false, message: 'No internet connection. This needs internet.' };
   if (code === 'auth/too-many-requests') return { ok: false, message: 'Too many attempts. Wait a few minutes and try again.' };
   if (whenCreating && code === 'auth/email-already-in-use') {
-    return { ok: false, alreadyExists: true, message: 'This Employee ID already has an account. Sign in instead. If you forgot the password, ask the Administrator.' };
+    return { ok: false, alreadyExists: true, message: 'This Employee ID already has an account. Sign in instead. If you forgot the password, ask the Administrator to reset it.' };
   }
   if (whenCreating && code === 'auth/weak-password') return { ok: false, message: 'The password is too weak. Use at least 6 characters.' };
   if (whenCreating) return { ok: false, message: 'Could not create the account. Check the internet and try again.' };
@@ -162,50 +203,156 @@ function describeAuthError(err: any, whenCreating: boolean): EmployeeAuthOutcome
   return { ok: false, message: `Sign-in could not be completed (${code || 'unknown error'}).` };
 }
 
-/** Employee ID + password, checked by Firebase. An e-mail address (owner) is used as typed. */
+/** Employee ID + password, checked by Firebase. Supports versioned accounts after Admin password reset or re-registration. */
 export async function signInWebEmployee(idOrEmail: string, password: string): Promise<EmployeeAuthOutcome> {
   const auth = getFirebaseAuth();
   if (!auth) return { ok: false, message: 'Cloud sign-in is not available. Check the internet connection.' };
   const input = idOrEmail.trim();
-  const email = input.includes('@') ? input : employeeEmail(input);
-  try {
-    const cred = await signInWithEmailAndPassword(auth, email, password.trim());
-    return { ok: true, user: cred.user };
-  } catch (err: any) {
-    return describeAuthError(err, false);
+  const cleanPw = password.trim();
+  if (input.includes('@')) {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, input, cleanPw);
+      return { ok: true, user: cred.user, authVersion: 1 };
+    } catch (err: any) {
+      return describeAuthError(err, false);
+    }
   }
+
+  // Build ordered version list: cached version first, then v1..v6
+  const hint = readAuthVersionHint(input);
+  const candidates: number[] = [];
+  if (hint >= 1) candidates.push(hint);
+  for (let v = 1; v <= 6; v++) {
+    if (!candidates.includes(v)) candidates.push(v);
+  }
+  if (hint > 6 && !candidates.includes(hint + 1)) candidates.push(hint + 1);
+
+  let lastErr: any = null;
+  let staleMatchedUser: FirebaseUser | null = null;
+  let staleMatchedVersion = 1;
+
+  for (const v of candidates) {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, employeeEmail(input, v), cleanPw);
+      // Verify whether this UID actually matches the active Firestore user doc (in case an older password was typed)
+      const rec = await fetchOwnUserRecord(input);
+      if (rec && rec.firebaseUid && rec.firebaseUid !== cred.user.uid) {
+        staleMatchedUser = cred.user;
+        staleMatchedVersion = v;
+        continue;
+      }
+      saveAuthVersionHint(input, v);
+      return { ok: true, user: cred.user, authVersion: v };
+    } catch (err: any) {
+      lastErr = err;
+      const code = String(err?.code || '');
+      if (code === 'auth/network-request-failed' || code === 'auth/too-many-requests' || code === 'auth/user-disabled') {
+        return describeAuthError(err, false);
+      }
+    }
+  }
+
+  if (staleMatchedUser) {
+    // Re-sign-in or return stale match so LoginView can show the exact mismatch message
+    return { ok: true, user: staleMatchedUser, authVersion: staleMatchedVersion };
+  }
+  return describeAuthError(lastErr, false);
 }
 
 /**
  * Sends a password-reset link to a real e-mail address (the project owner / Administrator).
- * Employee accounts have no mailbox: for them the Administrator resets the account.
+ * Employee accounts have no mailbox: for them the Administrator resets the password in Access Control.
  */
 export async function sendOwnerPasswordReset(email: string): Promise<{ ok: boolean; message: string }> {
   const auth = getFirebaseAuth();
   if (!auth) return { ok: false, message: 'Cloud is not available. Check the internet connection.' };
   const clean = email.trim();
-  if (!clean.includes('@')) return { ok: false, message: 'Type your e-mail address in the Employee ID box first.' };
+  if (!clean.includes('@')) return { ok: false, message: 'Type your Administrator e-mail address (with @) first.' };
   try {
     await sendPasswordResetEmail(auth, clean);
-    return { ok: true, message: 'If this e-mail has an account, a password reset link was sent. Check your inbox and spam folder.' };
+    return { ok: true, message: `Password reset email sent to ${clean}. Please check your Inbox and Spam folder.` };
   } catch (err: any) {
     const code = String(err?.code || '');
     if (code === 'auth/invalid-email') return { ok: false, message: 'That e-mail address is not valid.' };
+    if (code === 'auth/user-not-found') return { ok: false, message: 'No Administrator account was found for that e-mail address.' };
     if (code === 'auth/network-request-failed') return { ok: false, message: 'No internet connection. Try again.' };
-    return { ok: false, message: 'Could not send the reset link. Try again later.' };
+    return { ok: false, message: `Could not send the reset link (${code || 'error'}). Try again later.` };
   }
 }
 
-/** Creates the Firebase account of a new employee. It has no access until the Administrator approves it. */
+/** Deletes the currently signed-in Firebase Auth user (used to roll back an unused auth account if Firestore rejects registration). */
+export async function deleteCurrentAuthUser(): Promise<void> {
+  const auth = getFirebaseAuth();
+  const u = auth?.currentUser;
+  if (!u) return;
+  try {
+    await deleteUser(u);
+  } catch (e) {
+    console.warn('deleteCurrentAuthUser notice:', e);
+  }
+}
+
+/**
+ * Creates the Firebase account of a new employee (or re-registers a deleted employee with a new versioned auth alias).
+ * Firestore security rules guarantee an active employee's ID can never be overwritten.
+ */
 export async function createWebEmployeeAccount(employeeId: string, password: string): Promise<EmployeeAuthOutcome> {
   const auth = getFirebaseAuth();
   if (!auth) return { ok: false, message: 'Cloud sign-in is not available. Check the internet connection.' };
+  const cleanId = employeeId.trim();
+  const cleanPw = password.trim();
+
+  // Try v1 first
   try {
-    const cred = await createUserWithEmailAndPassword(auth, employeeEmail(employeeId), password.trim());
-    return { ok: true, user: cred.user };
+    const cred = await createUserWithEmailAndPassword(auth, employeeEmail(cleanId, 1), cleanPw);
+    saveAuthVersionHint(cleanId, 1);
+    return { ok: true, user: cred.user, authVersion: 1, isNewlyCreated: true };
   } catch (err: any) {
-    return describeAuthError(err, true);
+    const code = String(err?.code || '');
+    if (code !== 'auth/email-already-in-use') {
+      return describeAuthError(err, true);
+    }
   }
+
+  // v1 already exists in Firebase Auth.
+  // Case A: User typed their same old password after Admin deleted their Firestore profile -> reuse v1.
+  try {
+    const existingCred = await signInWithEmailAndPassword(auth, employeeEmail(cleanId, 1), cleanPw);
+    const rec = await fetchOwnUserRecord(cleanId);
+    if (rec === null) {
+      saveAuthVersionHint(cleanId, 1);
+      return { ok: true, user: existingCred.user, authVersion: 1, isNewlyCreated: false };
+    }
+    await firebaseSignOut(auth);
+    return {
+      ok: false,
+      alreadyExists: true,
+      message: 'This Employee ID already has an account. Sign in instead.'
+    };
+  } catch {
+    // Password did not match v1 (e.g. deleted user chose a new password, or active user ID).
+    // Try creating a fresh versioned alias (v2..v12). Firestore create rules will allow it ONLY if users/{id} does NOT exist!
+  }
+
+  for (let v = 2; v <= 12; v++) {
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, employeeEmail(cleanId, v), cleanPw);
+      saveAuthVersionHint(cleanId, v);
+      return { ok: true, user: cred.user, authVersion: v, isNewlyCreated: true };
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/email-already-in-use') {
+        continue;
+      }
+      return describeAuthError(err, true);
+    }
+  }
+
+  return {
+    ok: false,
+    alreadyExists: true,
+    message: 'This Employee ID already has too many previous accounts. Please contact the Administrator.'
+  };
 }
 
 /** Resolves with the signed-in Firebase user (the browser remembers the sign-in) or null. Waits up to 12 seconds on a slow phone. */
@@ -311,6 +458,7 @@ export interface WebRegistrationInput {
   physicalFloor: string | 'FINISHING';
   scopeName: string;           // FloorScope name, e.g. SEW_2 or ALL
   scopeDisplay: string;        // e.g. "Sew 2" or "All Floor"
+  authVersion?: number;
 }
 
 /** Writes the pending user record and the approval request. Must be called while signed in as the new account. */
@@ -330,39 +478,48 @@ export async function submitWebRegistration(input: WebRegistrationInput): Promis
       isActive: false, accountStatus: 'PENDING_APPROVAL', isAdmin: false, mustChangePassword: false,
       activeSessionId: '', authorizedDeviceId: '', authorizedDeviceName: '', rejectionReason: '',
       createdAtMillis: now, updatedAtMillis: now, approvedBy: '', approvedAtMillis: 0,
-      firebaseUid: uid, googleEmail: '', fcmToken: '', fcmDeviceId: '', fcmUpdatedAtMillis: 0,
+      firebaseUid: uid, authVersion: input.authVersion || 1, googleEmail: '', fcmToken: '', fcmDeviceId: '', fcmUpdatedAtMillis: 0,
       canViewDashboard: true, canViewTvDashboard: true, canViewMonthlyEfficiency: true, canViewMonthlyDhu: true,
       canViewMonthlyOql: true, canViewLineDeepDive: true, canViewAuditLogs: false, canExportReports: false,
       canProductionWrite: ['SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER', 'IE'].includes(input.role),
-      canFinishingWrite: input.scopeName === 'FINISHING',
+      canFinishingWrite: input.scopeName === 'FINISHING' || input.role === 'IE',
       canQualityWrite: ['QUALITY_REPORTER', 'AUDITOR', 'QUALITY_MANAGER', 'IE'].includes(input.role),
-      canOqlWrite: ['QUALITY_REPORTER', 'AUDITOR', 'QUALITY_MANAGER', 'IE'].includes(input.role),
+      canOqlWrite: input.role === 'AUDITOR' || input.role === 'IE',
       canNptWrite: true,
       canMorningTargetWrite: ['IE', 'PRODUCTION_REPORTER', 'SUPERVISOR', 'PRODUCTION_MANAGER'].includes(input.role),
       canMonthlyTargetWrite: input.role === 'IE',
       canTargetRevisionWrite: input.role === 'IE',
       isDeleted: false
     });
-    const requestId = `REG_${id}`;
-    await setDoc(doc(db, 'registration_requests', requestId), {
-      requestId, employeeId: id, name: input.name.trim(), requestedRole: input.role,
-      assignedFloor: input.scopeDisplay, department: input.department, status: 'PENDING',
-      requestedByUid: uid, createdAtMillis: now, updatedAtMillis: now
-    }, { merge: true });
-    const notifId = `NOTIF_${requestId}`;
-    await setDoc(doc(db, 'admin_notifications', notifId), {
-      notificationId: notifId, requestId, requestType: 'EMPLOYEE_REGISTRATION', targetUserId: id,
-      title: 'New Employee Registration',
-      summary: `${input.name.trim()} (ID: ${id}) • ${input.designationName} • ${input.scopeDisplay}`,
-      requestedRoleOrDevice: input.designationName, requestedFloor: input.scopeDisplay,
-      status: 'PENDING', createdByUid: uid, createdAtMillis: now
-    }, { merge: true });
+    // Use unique timestamped requestId so re-registration after deletion never collides with legacy request docs
+    const requestId = `REG_${docId}_${now}`;
+    try {
+      await setDoc(doc(db, 'registration_requests', requestId), {
+        requestId, employeeId: id, name: input.name.trim(), requestedRole: input.role,
+        assignedFloor: input.scopeDisplay, department: input.department, status: 'PENDING',
+        requestedByUid: uid, createdAtMillis: now, updatedAtMillis: now
+      });
+    } catch (reqErr) {
+      console.warn('registration_requests write notice:', reqErr);
+    }
+    try {
+      const notifId = `NOTIF_${requestId}`;
+      await setDoc(doc(db, 'admin_notifications', notifId), {
+        notificationId: notifId, requestId, requestType: 'EMPLOYEE_REGISTRATION', targetUserId: id,
+        title: 'New Employee Registration',
+        summary: `${input.name.trim()} (ID: ${id}) • ${input.designationName} • ${input.scopeDisplay}`,
+        requestedRoleOrDevice: input.designationName, requestedFloor: input.scopeDisplay,
+        status: 'PENDING', createdByUid: uid, createdAtMillis: now
+      });
+    } catch (notifErr) {
+      console.warn('admin_notifications write notice:', notifErr);
+    }
     return { ok: true, message: `Registration submitted for Employee ID ${id}. Waiting for Admin approval.` };
   } catch (e: any) {
     console.warn('submitWebRegistration notice:', e);
     const code = String(e?.code || '');
     if (code === 'permission-denied') {
-      return { ok: false, message: 'This Employee ID is already registered. Ask the Administrator.' };
+      return { ok: false, message: 'This Employee ID is already registered. Sign in instead or ask the Administrator.' };
     }
     return { ok: false, message: 'Could not send the registration. Check the internet and try again.' };
   }
@@ -914,6 +1071,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
               permissions: Array.isArray(data.permissions) ? data.permissions.map(String) : null,
               allowedLines: Array.isArray(data.allowedLines) ? data.allowedLines.map(String) : null,
               firebaseUid: String(data.firebaseUid || ''),
+              authVersion: Number(data.authVersion || 1),
               rejectionReason: String(data.rejectionReason || ''),
               updatedAtMillis: Number(data.updatedAtMillis || 0)
             });
@@ -1364,12 +1522,101 @@ export async function setCloudUserBlocked(userId: string, blocked: boolean, by: 
   }
 }
 
-/** Admin: delete a person. Their record and sign-in link are removed, so they have no access. */
+/** Admin: reset an employee's password using a secondary in-memory Firebase Auth instance (keeps Admin signed in and never stores plaintext passwords in Firestore). */
+export async function resetEmployeePasswordByAdmin(
+  userId: string,
+  newPassword: string,
+  currentAuthVersion = 1,
+  oldFirebaseUid?: string,
+  by = 'Admin'
+): Promise<{ ok: boolean; message: string; newUid?: string; authVersion?: number }> {
+  const db = getDb();
+  const secAuth = getSecondaryFirebaseAuth();
+  if (!db || !secAuth) {
+    return { ok: false, message: 'Cloud service is not available. Check the internet connection.' };
+  }
+  const cleanId = userId.trim().replace(/\//g, '_');
+  const cleanPw = newPassword.trim();
+  if (cleanPw.length < 6) {
+    return { ok: false, message: 'New password must be at least 6 characters long.' };
+  }
+
+  let newUid = '';
+  let usedVersion = Math.max(2, (Number(currentAuthVersion) || 1) + 1);
+  let createdOk = false;
+  let lastErr: any = null;
+
+  for (let v = usedVersion; v <= usedVersion + 12; v++) {
+    try {
+      const cred = await createUserWithEmailAndPassword(secAuth, employeeEmail(cleanId, v), cleanPw);
+      newUid = cred.user.uid;
+      usedVersion = v;
+      createdOk = true;
+      await firebaseSignOut(secAuth).catch(() => {});
+      break;
+    } catch (err: any) {
+      lastErr = err;
+      if (String(err?.code || '') === 'auth/email-already-in-use') {
+        continue;
+      }
+      return { ok: false, message: `Could not create new login (${err?.code || 'error'}).` };
+    }
+  }
+
+  if (!createdOk || !newUid) {
+    return { ok: false, message: `Could not reset password (${lastErr?.code || 'limit reached'}).` };
+  }
+
+  try {
+    const now = Date.now();
+    await setDoc(
+      doc(db, 'users', cleanId),
+      {
+        firebaseUid: newUid,
+        authVersion: usedVersion,
+        password: '',
+        passwordResetBy: by,
+        passwordResetAtMillis: now,
+        updatedAtMillis: now
+      },
+      { merge: true }
+    );
+    if (oldFirebaseUid && oldFirebaseUid !== newUid) {
+      try {
+        await deleteDoc(doc(db, 'auth_bindings', oldFirebaseUid));
+      } catch {}
+    }
+    await setDoc(
+      doc(db, 'auth_bindings', newUid),
+      {
+        uid: newUid,
+        firebaseUid: newUid,
+        employeeId: cleanId,
+        email: employeeEmail(cleanId, usedVersion),
+        boundAtMillis: now,
+        updatedAtMillis: now
+      },
+      { merge: true }
+    );
+    return {
+      ok: true,
+      message: `New password set for Employee ID ${cleanId}. They can sign in immediately with this password.`,
+      newUid,
+      authVersion: usedVersion
+    };
+  } catch (e: any) {
+    console.warn('resetEmployeePasswordByAdmin Firestore update error:', e);
+    return { ok: false, message: 'Password created, but could not update Firestore user record. Check permissions.' };
+  }
+}
+
+/** Admin: delete a person. Their record, sign-in link, and legacy request docs are removed so they can re-register cleanly. */
 export async function deleteCloudUser(userId: string, firebaseUid?: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
+  const cleanId = userId.trim().replace(/\//g, '_');
   try {
-    await deleteDoc(doc(db, 'users', userId));
+    await deleteDoc(doc(db, 'users', cleanId));
   } catch (e) {
     console.warn('deleteCloudUser error:', e);
     return false;
@@ -1377,6 +1624,9 @@ export async function deleteCloudUser(userId: string, firebaseUid?: string): Pro
   if (firebaseUid) {
     try { await deleteDoc(doc(db, 'auth_bindings', firebaseUid)); } catch {}
   }
+  try { await deleteDoc(doc(db, 'registration_requests', `REG_${cleanId}`)); } catch {}
+  try { await deleteDoc(doc(db, 'registration_requests', `reg_${cleanId}`)); } catch {}
+  try { await deleteDoc(doc(db, 'admin_notifications', `NOTIF_REG_${cleanId}`)); } catch {}
   return true;
 }
 

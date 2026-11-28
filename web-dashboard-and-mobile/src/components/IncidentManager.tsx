@@ -1,6 +1,6 @@
 import { AlertComment, UserAccount } from '../types';
 import { CommentThread, formatCommentAgo } from './CommentThread';
-import { lineDisplayName, nptCategoriesFor } from '../data/masterData';
+import { lineDisplayName, nptCategoriesFor, SEWING_MACHINES } from '../data/masterData';
 import { formatUserDesignation, resolveCommentDesignation } from '../data/designations';
 import { NflLogo } from './NflLogo';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -30,6 +30,8 @@ interface IncidentManagerProps {
   auditFails?: Array<{ key: string; lineId: string; floor: string; date: string; hourLabel: string; oqlPct: number; checked: number; defective: number; auditor: string; timestamp: number }>;
   /** A floor-bound person reports only for their own floor */
   lockedFloor?: string | null;
+  /** Optional initial tab when opening the modal (e.g. 'REPORT' for direct Line-Wise NPT Entry) */
+  initialTab?: 'ACTIVE' | 'REPORT' | 'INBOX' | 'HISTORY';
   /** Purge all old demo/test alerts from storage and cloud */
   onPurgeDemoAlerts?: () => void;
   onClose: () => void;
@@ -51,16 +53,26 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   highOqlLines = [],
   auditFails = [],
   lockedFloor = null,
+  initialTab = 'ACTIVE',
   onPurgeDemoAlerts,
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<'ACTIVE' | 'REPORT' | 'INBOX' | 'HISTORY'>('ACTIVE');
+  const [activeTab, setActiveTab] = useState<'ACTIVE' | 'REPORT' | 'INBOX' | 'HISTORY'>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   // Form State
-  const [formFloor, setFormFloor] = useState<string>(lockedFloor || 'Sew 2');
-  const [formLine, setFormLine] = useState('K1');
+  const initialIncFloor = lockedFloor || 'Sew 2';
+  const [formFloor, setFormFloor] = useState<string>(initialIncFloor);
+  const [formLine, setFormLine] = useState<string>(() => {
+    const first = lines.find(l => l.floor === initialIncFloor && l.isActive && !/^(IRON|PACK)-/.test(l.id));
+    return first?.id || lines.find(l => l.floor === initialIncFloor)?.id || 'K1';
+  });
   const [formCategory, setFormCategory] = useState<IncidentCategory>('MACHINE_BREAKDOWN');
-  const [formMachineRef, setFormMachineRef] = useState('SNLS-04');
+  const [formMachineCategory, setFormMachineCategory] = useState('');
+  const [formMachineCustom, setFormMachineCustom] = useState('');
+  const [formMachineNo, setFormMachineNo] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formCause, setFormCause] = useState('');
   const [formImpact, setFormImpact] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'FULL_LINE'>('HIGH');
@@ -178,10 +190,9 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   };
 
   const isRoleTargeted = (cat: IncidentCategory): boolean => {
-    if (currentUserRole === 'ADMIN' || currentUserRole === 'MANAGEMENT_VIEW') return true;
+    if (currentUserRole === 'ADMIN' || currentUserRole === 'MANAGEMENT_VIEW' || currentUserRole === 'IE') return true;
     if (cat === 'MACHINE_BREAKDOWN' && currentUserRole === 'MECHANIC') return true;
     if (cat === 'QUALITY_PROBLEM' && (currentUserRole === 'QUALITY_MANAGER' || currentUserRole === 'QUALITY_REPORTER')) return true;
-    if (cat === 'LINE_BALANCING' && currentUserRole === 'IE') return true;
     if (cat === 'INPUT_MATERIAL' && currentUserRole === 'INPUT_MATERIAL') return true;
     if (cat === 'LOW_PRODUCTION' && (currentUserRole === 'PRODUCTION_MANAGER' || currentUserRole === 'PRODUCTION_REPORTER')) return true;
     if (currentUserRole === 'SUPERVISOR') return true;
@@ -192,15 +203,32 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   const roleInboxIncidents = openIncidents.filter(i => isRoleTargeted(i.category));
   const resolvedIncidents = incidents.filter(i => i.status === 'RESOLVED');
 
+  const floorAvailableLines = useMemo(
+    () => lines.filter(l => l.floor === formFloor && l.isActive && !/^(IRON|PACK)-/.test(l.id)),
+    [lines, formFloor]
+  );
+  const safeFormLine = floorAvailableLines.some(l => l.id === formLine)
+    ? formLine
+    : (floorAvailableLines[0]?.id || formLine);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formDescription.trim()) return;
 
+    const resolvedMachineRef =
+      formMachineCategory === 'Other (Specify)'
+        ? formMachineCustom.trim()
+        : formMachineCategory
+        ? formMachineNo.trim()
+          ? `${formMachineCategory} (${formMachineNo.trim()})`
+          : formMachineCategory
+        : '';
+
     onReportIncident({
       floor: formFloor as any,
-      lineId: formLine,
+      lineId: safeFormLine,
       category: formCategory,
-      machineRef: formMachineRef,
+      machineRef: resolvedMachineRef,
       description: formDescription,
       reportedCause: formCause,
       impactLevel: formImpact,
@@ -209,6 +237,9 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
       isDemo: false
     });
 
+    setFormMachineCategory('');
+    setFormMachineCustom('');
+    setFormMachineNo('');
     setFormDescription('');
     setFormCause('');
     setSubmitSuccess(true);
@@ -237,21 +268,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {onPurgeDemoAlerts && (currentUserRole === 'ADMIN' || currentUserRole === 'MANAGEMENT_VIEW') && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('Delete all old demo/test notifications so only real data is tracked?')) {
-                    onPurgeDemoAlerts();
-                  }
-                }}
-                title="Delete all demo/test alerts"
-                className="text-xs bg-red-600/90 hover:bg-red-700 text-white font-bold px-3 py-1.5 rounded-lg shadow transition flex items-center gap-1.5"
-              >
-                <span>🗑️</span>
-                <span className="hidden sm:inline">Delete Demo Alerts</span>
-              </button>
-            )}
             <button
               onClick={onClose}
               className="text-white/80 hover:text-white bg-blue-900/60 hover:bg-blue-800 p-1.5 rounded-lg text-lg font-bold transition w-8 h-8 flex items-center justify-center"
@@ -287,7 +303,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
-            <span>➕ Report Problem</span>
+            <span>➕ Line-Wise NPT Entry</span>
           </button>
 
           <button
@@ -546,7 +562,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
           {activeTab === 'REPORT' && (
             <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm">
               <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2">
-                Supervisor Problem Reporting & Route Dispatch
+                Line-Wise NPT &amp; Problem Entry (IE · Supervisor · Operations)
               </h3>
 
               <div className="grid grid-cols-2 gap-4">
@@ -573,17 +589,15 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Line Affected</label>
                   <select
-                    value={formLine}
+                    value={safeFormLine}
                     onChange={e => setFormLine(e.target.value)}
                     className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
                   >
-                    {lines
-                      .filter(l => l.floor === formFloor)
-                      .map(l => (
-                        <option key={l.id} value={l.id}>
-                          {lineDisplayName(l.id)}
-                        </option>
-                      ))}
+                    {floorAvailableLines.map(l => (
+                      <option key={l.id} value={l.id}>
+                        {lineDisplayName(l.id)}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -604,15 +618,39 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Machine Reference / ID (if applicable)
+                    Machine Category (Sewing Machine)
                   </label>
-                  <input
-                    type="text"
-                    value={formMachineRef}
-                    onChange={e => setFormMachineRef(e.target.value)}
-                    placeholder="e.g. SNLS-04, Overlock-02"
-                    className="w-full text-xs border border-slate-300 rounded-lg p-2"
-                  />
+                  <select
+                    value={formMachineCategory}
+                    onChange={e => {
+                      setFormMachineCategory(e.target.value);
+                      if (e.target.value !== 'Other (Specify)') setFormMachineCustom('');
+                    }}
+                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
+                  >
+                    <option value="">-- Select Sewing Machine (if applicable) --</option>
+                    {SEWING_MACHINES.map(m => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                  {formMachineCategory === 'Other (Specify)' && (
+                    <input
+                      type="text"
+                      value={formMachineCustom}
+                      onChange={e => setFormMachineCustom(e.target.value)}
+                      placeholder="Enter machine name / ID..."
+                      className="w-full mt-1.5 text-xs border border-slate-300 rounded-lg p-2"
+                    />
+                  )}
+                  {formMachineCategory && formMachineCategory !== 'Other (Specify)' && (
+                    <input
+                      type="text"
+                      value={formMachineNo}
+                      onChange={e => setFormMachineNo(e.target.value)}
+                      placeholder="Machine No. / Asset ID (Optional, e.g. #04)"
+                      className="w-full mt-1.5 text-xs border border-slate-300 rounded-lg p-2"
+                    />
+                  )}
                 </div>
               </div>
 

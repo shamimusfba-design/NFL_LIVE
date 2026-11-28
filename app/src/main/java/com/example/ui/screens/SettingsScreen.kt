@@ -347,66 +347,19 @@ fun SettingsScreen(
         }
       }
 
-      // 3. Demo Data Lifecycle Management Card
+      // 3. Data Reset Card (Admin)
       Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(2.dp)
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Demo Data Lifecycle (Admin)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF102A43))
+          Text("Data Reset (Admin)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF102A43))
           Text(
-            text = "Demo data provides realistic test metrics across Sew 1, Sew 2, and Sew 3. Demo rows are isolated from real Google Sheet entries.",
+            text = "Reset operational records across local storage and Cloud Firestore while preserving user accounts and line master.",
             fontSize = 11.sp,
             color = Color(0xFF546E7A)
           )
-
-          Surface(
-            color = Color(0xFFF8FAFC),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text("Current Demo Inventory:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF263238))
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Demo Line Targets: $demoTargetsCount", fontSize = 10.sp, color = Color.Gray)
-                Text("Demo Output Entries: $demoProdsCount", fontSize = 10.sp, color = Color.Gray)
-              }
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Demo Quality Logs: $demoQasCount", fontSize = 10.sp, color = Color.Gray)
-                Text("Demo Active Incidents: $demoIncsCount", fontSize = 10.sp, color = Color.Gray)
-              }
-              Text(
-                text = "Total Demo Records: $totalDemoRows",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                color = if (isDemoMode) Color(0xFF1976D2) else Color.Gray
-              )
-            }
-          }
-
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-              onClick = {
-                repository.loadSeedDemoData()
-                statusMessage = "✓ Demo data loaded idempotently across all floors!"
-              },
-              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
-              shape = RoundedCornerShape(8.dp),
-              modifier = Modifier.weight(1f)
-            ) {
-              Text("Load Demo Data", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Button(
-              onClick = { confirmPurgeDialog = true },
-              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
-              shape = RoundedCornerShape(8.dp),
-              modifier = Modifier.weight(1f)
-            ) {
-              Text("Clear Demo Data", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-          }
 
           Button(
             onClick = { confirmFactoryResetDialog = true },
@@ -416,7 +369,7 @@ fun SettingsScreen(
           ) {
             Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Factory Reset All Records ($totalLiveRows Live + $totalDemoRows Demo)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Factory Reset All Records ($totalLiveRows Live)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
         }
       }

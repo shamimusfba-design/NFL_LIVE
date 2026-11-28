@@ -3,6 +3,7 @@ import { UserAccount } from '../types';
 import {
   signInWebEmployee,
   createWebEmployeeAccount,
+  deleteCurrentAuthUser,
   sendOwnerPasswordReset,
   fetchOwnUserRecord,
   bootstrapOwnerAdminRecord,
@@ -62,17 +63,18 @@ const ICON = {
 };
 
 const fieldStyle: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 12, background: '#F8FAFC', border: '1.5px solid #DCE5F2',
-  borderRadius: 16, padding: '0 14px', height: 56
+  display: 'flex', alignItems: 'center', gap: 10, background: '#F8FAFC', border: '1.5px solid #DCE5F2',
+  borderRadius: 13, padding: '0 12px', height: 46, width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box'
 };
 const bareInput: React.CSSProperties = {
-  flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: '#0F172A', fontSize: 15.5, height: '100%'
+  flex: 1, minWidth: 0, width: '100%', maxWidth: '100%', background: 'transparent', border: 0, outline: 'none',
+  color: '#0F172A', fontSize: 14.5, height: '100%', boxSizing: 'border-box'
 };
 
 /** A field with a left icon, like the Android app. Password fields get an eye button. */
 const Field: React.FC<{
   icon: string; value: string; placeholder: string; onChange: (v: string) => void;
-  type?: 'text' | 'password'; autoComplete?: string;
+  type?: 'text' | 'password' | 'email'; autoComplete?: string;
   id?: string; name?: string;
 }> = ({ icon, value, placeholder, onChange, type = 'text', autoComplete = 'off', id, name }) => {
   const [show, setShow] = useState(false);
@@ -81,12 +83,12 @@ const Field: React.FC<{
   const isPassword = type === 'password';
   return (
     <div style={{ ...fieldStyle, borderColor: focus ? '#0755F5' : '#DCE5F2', boxShadow: focus ? '0 0 0 3px rgba(7,85,245,.12)' : 'none' }}>
-      <span style={{ color: focus ? '#0755F5' : '#64748B', display: 'grid' }}><Icon d={icon} /></span>
+      <span style={{ color: focus ? '#0755F5' : '#64748B', display: 'grid', flexShrink: 0 }}><Icon d={icon} size={19} /></span>
       <input
         ref={inputRef}
         id={id}
         name={name}
-        type={isPassword && !show ? 'password' : 'text'}
+        type={isPassword ? (show ? 'text' : 'password') : type}
         value={value}
         placeholder={placeholder}
         autoComplete={autoComplete}
@@ -107,9 +109,9 @@ const Field: React.FC<{
             setShow(v => !v);
             setTimeout(() => inputRef.current?.focus(), 50);
           }}
-          style={{ background: 'none', border: 0, color: '#64748B', cursor: 'pointer', display: 'grid', padding: 4, borderRadius: 8 }}
+          style={{ background: 'none', border: 0, color: '#64748B', cursor: 'pointer', display: 'grid', padding: 4, borderRadius: 8, flexShrink: 0 }}
         >
-          <Icon d={show ? ICON.eyeOff : ICON.eye} />
+          <Icon d={show ? ICON.eyeOff : ICON.eye} size={19} />
         </button>
       )}
     </div>
@@ -117,38 +119,43 @@ const Field: React.FC<{
 };
 
 const primaryBtn: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, height: 54, width: '100%', border: 0,
-  borderRadius: 16, background: '#0755F5', color: '#fff', fontSize: 16, fontWeight: 800, cursor: 'pointer',
-  boxShadow: '0 6px 16px rgba(7,85,245,.27)'
+  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, width: '100%', maxWidth: '100%',
+  boxSizing: 'border-box', border: 0, borderRadius: 13, background: '#0755F5', color: '#fff',
+  fontSize: 14.5, fontWeight: 800, cursor: 'pointer', padding: '0 12px',
+  boxShadow: '0 5px 14px rgba(7,85,245,.25)'
 };
 const outlineBtn: React.CSSProperties = {
-  ...primaryBtn, background: '#fff', color: '#1D4ED8', border: '2px solid #0755F5', boxShadow: 'none'
+  ...primaryBtn, background: '#fff', color: '#1D4ED8', border: '1.8px solid #0755F5', boxShadow: 'none'
 };
 
 const Tile: React.FC<{ color: string; icon: string; label: string }> = ({ color, icon, label }) => (
-  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center', padding: '0 4px' }}>
-    <span style={{ width: 46, height: 46, borderRadius: 12, display: 'grid', placeItems: 'center', color: '#fff', background: color }}>
-      <Icon d={icon} size={24} />
+  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center', padding: '0 3px' }}>
+    <span style={{ width: 38, height: 38, borderRadius: 10, display: 'grid', placeItems: 'center', color: '#fff', background: color }}>
+      <Icon d={icon} size={20} />
     </span>
-    <b style={{ fontSize: 11, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.25 }}>{label}</b>
+    <b style={{ fontSize: 10, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.2 }}>{label}</b>
   </div>
 );
 
-const Message: React.FC<{ kind: 'error' | 'info'; text: string }> = ({ kind, text }) => (
+const Message: React.FC<{ kind: 'error' | 'info' | 'success'; text: string }> = ({ kind, text }) => (
   <div style={{
-    background: kind === 'error' ? '#FEF2F2' : '#FFFBEB', border: `1px solid ${kind === 'error' ? '#FCA5A5' : '#FCD34D'}`,
-    color: kind === 'error' ? '#7F1D1D' : '#92400E', borderRadius: 12, padding: '10px 14px', fontSize: 13.5
+    background: kind === 'error' ? '#FEF2F2' : kind === 'success' ? '#ECFDF5' : '#FFFBEB',
+    border: `1px solid ${kind === 'error' ? '#FCA5A5' : kind === 'success' ? '#6EE7B7' : '#FCD34D'}`,
+    color: kind === 'error' ? '#7F1D1D' : kind === 'success' ? '#065F46' : '#92400E',
+    borderRadius: 11, padding: '9px 12px', fontSize: 12.5, lineHeight: 1.4, wordBreak: 'break-word', boxSizing: 'border-box', width: '100%'
   }}>{text}</div>
 );
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
   const isDemoLink = isClientDemoUrl();
-  const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER' | 'FORGOT'>('LOGIN');
   // Pre-filled with DEMO / demo1234 when opened via the Client Demo link (/demo/ or ?demo=client).
   const [usernameInput, setUsernameInput] = useState(() => (isDemoLink ? CLIENT_DEMO_ID : ''));
   const [passwordInput, setPasswordInput] = useState(() => (isDemoLink ? CLIENT_DEMO_PASS : ''));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(notice ?? null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [forgotEmail, setForgotEmail] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [regName, setRegName] = useState('');
@@ -215,7 +222,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
       }
       if (rec.firebaseUid && rec.firebaseUid !== uid) {
         await signOutWebCloudSession();
-        setErrorMessage('This Employee ID is registered to a different account. Please contact the Administrator.');
+        setErrorMessage('This password belongs to an older or replaced login. Please use your new password or ask the Administrator to reset it.');
         return;
       }
       const status = String(rec.accountStatus || '');
@@ -246,18 +253,35 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
     }
   };
 
-  const handleForgotPassword = async () => {
+  const openForgotMode = () => {
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setSuccessMessage(null);
+    if (usernameInput.trim().includes('@')) {
+      setForgotEmail(usernameInput.trim());
+    }
+    setMode('FORGOT');
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (busy) return;
     setErrorMessage(null);
-    const input = usernameInput.trim();
+    setInfoMessage(null);
+    setSuccessMessage(null);
+    const input = forgotEmail.trim();
     if (!input.includes('@')) {
-      setInfoMessage('Employees: ask the Administrator to reset your password. Administrator: type your e-mail address in the Employee ID box, then press Forgot password.');
+      setErrorMessage('Please enter a valid Administrator email address (e.g. name@gmail.com). Employee accounts must be reset by the Administrator.');
       return;
     }
     setBusy(true);
     const res = await sendOwnerPasswordReset(input);
     setBusy(false);
-    if (res.ok) { setInfoMessage(res.message); } else { setInfoMessage(null); setErrorMessage(res.message); }
+    if (res.ok) {
+      setSuccessMessage(res.message);
+    } else {
+      setErrorMessage(res.message);
+    }
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -282,6 +306,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
     setBusy(true);
     setErrorMessage(null);
     setInfoMessage(null);
+    setSuccessMessage(null);
     try {
       const created = await createWebEmployeeAccount(id, pw);
       if (!created.ok) {
@@ -290,14 +315,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
       }
       const sent = await submitWebRegistration({
         employeeId: id, name, designationName: d.name, department: d.department, role: d.role,
-        physicalFloor: physical, scopeName, scopeDisplay
+        physicalFloor: physical, scopeName, scopeDisplay, authVersion: created.authVersion || 1
       });
-      await signOutWebCloudSession();
       if (!sent.ok) {
+        // Roll back newly created temporary Firebase Auth user if Firestore rejected duplicate Employee ID
+        if (created.isNewlyCreated) {
+          await deleteCurrentAuthUser();
+        }
+        await signOutWebCloudSession();
         setErrorMessage(sent.message);
         return;
       }
-      setInfoMessage(sent.message);
+      await signOutWebCloudSession();
+      setSuccessMessage(sent.message);
       setUsernameInput(id);
       setRegName(''); setRegId(''); setRegPassword(''); setRegConfirm('');
       setMode('LOGIN');
@@ -308,7 +338,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
 
   const d = DESIGNATIONS.find(x => x.name === regDesignation);
   const bg = `${import.meta.env.BASE_URL}login-bg.jpg`;
-  const selectStyle: React.CSSProperties = { ...fieldStyle, width: '100%', color: '#0F172A', fontSize: 15.5, outline: 'none', appearance: 'auto' };
+  const selectStyle: React.CSSProperties = {
+    ...fieldStyle, width: '100%', maxWidth: '100%', boxSizing: 'border-box',
+    color: '#0F172A', fontSize: 14.5, outline: 'none', appearance: 'auto'
+  };
   React.useEffect(() => {
     if (!isDemoLink) {
       try {
@@ -320,59 +353,68 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
   const showDemoBrand = isDemoLink;
 
   return (
-    <div style={{ minHeight: '100vh', background: '#061B43', position: 'relative', overflow: 'hidden' }}>
+    <div style={{ minHeight: '100dvh', width: '100%', maxWidth: '100vw', background: '#061B43', position: 'relative', overflowX: 'hidden', boxSizing: 'border-box' }}>
       <div style={{
-        position: 'absolute', left: 0, right: 0, top: 0, height: 'clamp(180px, 35vh, 310px)',
+        position: 'absolute', left: 0, right: 0, top: 0, height: 'clamp(140px, 28vh, 250px)',
         background: `linear-gradient(180deg, rgba(6,27,67,.2), rgba(6,27,67,.53), rgba(6,27,67,.93), #061B43), url(${bg}) center/cover no-repeat`
       }} />
-      <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '34px 20px 26px', minHeight: '100vh' }}>
-        <div style={{ width: 86, height: 86, borderRadius: '50%', background: '#fff', boxShadow: '0 8px 22px rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', overflow: 'hidden' }}>
-          <NflLogo size={72} demoMode={showDemoBrand} />
+      <div style={{
+        position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        padding: '18px 14px 20px', minHeight: '100dvh', width: '100%', boxSizing: 'border-box'
+      }}>
+        <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#fff', boxShadow: '0 6px 18px rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', overflow: 'hidden', flexShrink: 0 }}>
+          <NflLogo size={54} demoMode={showDemoBrand} />
         </div>
-        <div style={{ fontSize: 34, fontWeight: 900, letterSpacing: 1.2, color: '#fff', margin: '14px 0 20px', lineHeight: 1 }}>
+        <div style={{ fontSize: 'clamp(22px, 6.2vw, 28px)', fontWeight: 900, letterSpacing: 1, color: '#fff', margin: '10px 0 14px', lineHeight: 1 }}>
           {showDemoBrand ? 'DEMO' : 'NFL'} <span style={{ color: '#1677FF' }}>LIVE</span>
         </div>
 
-        <div style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 26, padding: '24px 22px', boxShadow: '0 18px 50px rgba(0,0,0,.6)', color: '#0F172A' }}>
+        <div style={{
+          width: '100%', maxWidth: 376, background: '#fff', borderRadius: 20, padding: '18px 16px',
+          boxShadow: '0 14px 38px rgba(0,0,0,.55)', color: '#0F172A', boxSizing: 'border-box', overflow: 'hidden'
+        }}>
           {mode === 'LOGIN' ? (
-            <form onSubmit={handleLoginSubmit} style={{ display: 'grid', gap: 14 }} autoComplete="off">
+            <form onSubmit={handleLoginSubmit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 11, width: '100%', boxSizing: 'border-box' }} autoComplete="off">
               {showDemoBrand && (
                 <div style={{
                   background: 'linear-gradient(135deg, #0A2558 0%, #1D4ED8 100%)',
                   color: '#fff',
-                  borderRadius: 16,
-                  padding: '14px 16px',
-                  boxShadow: '0 8px 20px rgba(29,78,216,.28)',
-                  border: '1px solid rgba(96,165,250,.45)'
+                  borderRadius: 14,
+                  padding: '12px 13px',
+                  boxShadow: '0 6px 16px rgba(29,78,216,.25)',
+                  border: '1px solid rgba(96,165,250,.45)',
+                  boxSizing: 'border-box',
+                  width: '100%'
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: 0.8, textTransform: 'uppercase', background: '#F59E0B', color: '#0F172A', padding: '2px 8px', borderRadius: 999 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 5, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: 0.6, textTransform: 'uppercase', background: '#F59E0B', color: '#0F172A', padding: '2px 7px', borderRadius: 999 }}>
                       ✨ Client Demo Edition
                     </span>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#93C5FD' }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: '#93C5FD' }}>
                       🔥 Firebase Connected
                     </span>
                   </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 4 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 4 }}>
                     Pre-Built Client Credentials (Read-Only Entry Preview)
                   </div>
-                  <div style={{ display: 'flex', gap: 10, fontSize: 12.5, background: 'rgba(255,255,255,.12)', padding: '7px 10px', borderRadius: 10, marginBottom: 10 }}>
-                    <span>ID: <b style={{ color: '#FDE047', fontFamily: 'monospace', fontSize: 13.5 }}>{CLIENT_DEMO_ID}</b></span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, background: 'rgba(255,255,255,.12)', padding: '6px 9px', borderRadius: 9, marginBottom: 8 }}>
+                    <span>ID: <b style={{ color: '#FDE047', fontFamily: 'monospace', fontSize: 12.5 }}>{CLIENT_DEMO_ID}</b></span>
                     <span>•</span>
-                    <span>Password: <b style={{ color: '#FDE047', fontFamily: 'monospace', fontSize: 13.5 }}>{CLIENT_DEMO_PASS}</b></span>
+                    <span>Password: <b style={{ color: '#FDE047', fontFamily: 'monospace', fontSize: 12.5 }}>{CLIENT_DEMO_PASS}</b></span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       onClick={handleEnterClientDemo}
                       style={{
                         flex: 1,
+                        minWidth: 130,
                         background: '#10B981',
                         color: '#052E22',
                         border: 0,
-                        borderRadius: 10,
-                        padding: '8px 10px',
-                        fontSize: 12.5,
+                        borderRadius: 9,
+                        padding: '7px 9px',
+                        fontSize: 12,
                         fontWeight: 900,
                         cursor: 'pointer'
                       }}
@@ -387,9 +429,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                         background: '#14A800',
                         color: '#fff',
                         textDecoration: 'none',
-                        borderRadius: 10,
-                        padding: '8px 12px',
-                        fontSize: 12,
+                        borderRadius: 9,
+                        padding: '7px 10px',
+                        fontSize: 11.5,
                         fontWeight: 900,
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -401,9 +443,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                   </div>
                 </div>
               )}
-              <Field id="login_employee_id" name="username" icon={ICON.id} value={usernameInput} placeholder="Employee ID" autoComplete="username" onChange={v => { setUsernameInput(v); setErrorMessage(null); }} />
-              <Field id="login_password" name="password" icon={ICON.lock} type="password" autoComplete="current-password" value={passwordInput} placeholder="Password" onChange={v => { setPasswordInput(v); setErrorMessage(null); }} />
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: isDemoLink ? 'space-between' : 'flex-end', gap: 8 }}>
+              <Field id="login_employee_id" name="username" icon={ICON.id} value={usernameInput} placeholder="Employee ID" autoComplete="username" onChange={v => { setUsernameInput(v); setErrorMessage(null); setSuccessMessage(null); }} />
+              <Field id="login_password" name="password" icon={ICON.lock} type="password" autoComplete="current-password" value={passwordInput} placeholder="Password" onChange={v => { setPasswordInput(v); setErrorMessage(null); setSuccessMessage(null); }} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: isDemoLink ? 'space-between' : 'flex-end', gap: 8, flexWrap: 'wrap', width: '100%' }}>
                 {isDemoLink && (
                   <button
                     type="button"
@@ -412,32 +454,73 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                       setPasswordInput(CLIENT_DEMO_PASS);
                       setErrorMessage(null);
                     }}
-                    style={{ background: 'none', border: 0, color: '#0D8A55', fontWeight: 800, fontSize: 12, textAlign: 'left', cursor: 'pointer', padding: 0 }}
+                    style={{ background: 'none', border: 0, color: '#0D8A55', fontWeight: 800, fontSize: 11.5, textAlign: 'left', cursor: 'pointer', padding: 0 }}
                   >
-                    👁️ Fill Demo (ID: DEMO / Pass: demo1234)
+                    👁️ Fill Demo (DEMO / demo1234)
                   </button>
                 )}
-                <button type="button" onClick={handleForgotPassword} style={{ background: 'none', border: 0, color: '#1D4ED8', fontWeight: 700, fontSize: 13, textAlign: 'right', cursor: 'pointer', padding: 0 }}>Forgot password?</button>
+                <button type="button" onClick={openForgotMode} style={{ background: 'none', border: 0, color: '#1D4ED8', fontWeight: 700, fontSize: 12.5, textAlign: 'right', cursor: 'pointer', padding: '2px 0' }}>Forgot password?</button>
               </div>
+              {successMessage && <Message kind="success" text={successMessage} />}
               {infoMessage && <Message kind="info" text={infoMessage} />}
               {errorMessage && <Message kind="error" text={errorMessage} />}
               <button type="submit" disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.65 : 1 }}>
-                <Icon d={ICON.login} /> <span>{busy ? 'Checking...' : 'Sign In'}</span>
+                <Icon d={ICON.login} size={19} /> <span>{busy ? 'Checking...' : 'Sign In'}</span>
               </button>
-              <button type="button" style={outlineBtn} onClick={() => { setMode('REGISTER'); setErrorMessage(null); setInfoMessage(null); }}>
-                <Icon d={ICON.addUser} /> <span>New Employee? Create Account</span>
+              <button type="button" style={outlineBtn} onClick={() => { setMode('REGISTER'); setErrorMessage(null); setInfoMessage(null); setSuccessMessage(null); }}>
+                <Icon d={ICON.addUser} size={19} /> <span>New Employee? Create Account</span>
+              </button>
+            </form>
+          ) : mode === 'FORGOT' ? (
+            <form onSubmit={handleForgotSubmit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 11, width: '100%', boxSizing: 'border-box' }} autoComplete="off">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '-4px 0 2px' }}>
+                <button type="button" aria-label="Back to Sign In" onClick={() => { setMode('LOGIN'); setErrorMessage(null); setInfoMessage(null); setSuccessMessage(null); }}
+                  style={{ background: 'none', border: 0, color: '#0F172A', cursor: 'pointer', display: 'grid', padding: 6, borderRadius: 9 }}>
+                  <Icon d={ICON.back} size={20} />
+                </button>
+                <div>
+                  <b style={{ display: 'block', fontSize: 15 }}>Reset Password</b>
+                  <small style={{ color: '#64748B', fontSize: 11 }}>Employee &amp; Administrator recovery</small>
+                </div>
+              </div>
+
+              <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 12, padding: '10px 12px', fontSize: 12, color: '#1E3A8A', lineHeight: 1.45 }}>
+                <b style={{ display: 'block', marginBottom: 4 }}>For Employees (Employee ID):</b>
+                Employee accounts do not use email. Ask your Administrator to open <b>Admin → Users → Access → Reset Password</b> to set a new password for your Employee ID immediately.
+              </div>
+
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#334155', marginTop: 2 }}>
+                For Administrator (Email Reset Link):
+              </div>
+              <Field
+                id="forgot_admin_email"
+                name="email"
+                type="email"
+                icon={ICON.user}
+                value={forgotEmail}
+                placeholder="Enter Administrator email address"
+                autoComplete="email"
+                onChange={v => { setForgotEmail(v); setErrorMessage(null); setSuccessMessage(null); }}
+              />
+              {successMessage && <Message kind="success" text={successMessage} />}
+              {errorMessage && <Message kind="error" text={errorMessage} />}
+              <button type="submit" disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.65 : 1 }}>
+                {busy ? 'Sending...' : 'Send Password Reset Email'}
+              </button>
+              <button type="button" style={outlineBtn} onClick={() => { setMode('LOGIN'); setErrorMessage(null); setSuccessMessage(null); }}>
+                Back to Sign In
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} style={{ display: 'grid', gap: 12 }} autoComplete="off">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '-6px 0 2px' }}>
+            <form onSubmit={handleRegisterSubmit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10, width: '100%', boxSizing: 'border-box' }} autoComplete="off">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '-4px 0 2px' }}>
                 <button type="button" aria-label="Back to Sign In" onClick={() => { setMode('LOGIN'); setErrorMessage(null); }}
-                  style={{ background: 'none', border: 0, color: '#0F172A', cursor: 'pointer', display: 'grid', padding: 8, borderRadius: 10 }}>
-                  <Icon d={ICON.back} />
+                  style={{ background: 'none', border: 0, color: '#0F172A', cursor: 'pointer', display: 'grid', padding: 6, borderRadius: 9 }}>
+                  <Icon d={ICON.back} size={20} />
                 </button>
                 <div>
-                  <b style={{ display: 'block', fontSize: 16 }}>Employee Registration</b>
-                  <small style={{ color: '#64748B', fontSize: 11.5 }}>Create your official account for approval</small>
+                  <b style={{ display: 'block', fontSize: 15 }}>Employee Registration</b>
+                  <small style={{ color: '#64748B', fontSize: 11 }}>Create your official account for approval</small>
                 </div>
               </div>
               <Field icon={ICON.user} value={regName} placeholder="Enter your full official name" onChange={v => { setRegName(v); setErrorMessage(null); }} />
@@ -446,12 +529,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                 {DESIGNATIONS.map(x => <option key={x.name} value={x.name}>{x.name}</option>)}
               </select>
               {d && d.scope === null ? (
-                <select value={regFloor} onChange={e => setRegFloor(e.target.value as string)} style={selectStyle}>
-                  {FLOOR_CHOICES.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
-                </select>
+                <>
+                  <select value={regFloor} onChange={e => setRegFloor(e.target.value as string)} style={selectStyle}>
+                    {FLOOR_CHOICES.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                  </select>
+                  <div style={{ fontSize: 11, color: '#64748B', margin: '-4px 4px 0' }}>
+                    Department: <b style={{ color: '#0F172A' }}>{d.department}</b>
+                  </div>
+                </>
               ) : (
-                <div style={{ fontSize: 11.5, color: '#64748B', margin: '0 4px' }}>
-                  Dept: {d?.department} · Auto-Scope: {d?.scope === 'ALL' ? 'All Floor' : 'Finishing'}
+                <div style={{ fontSize: 11, color: '#64748B', margin: '0 4px' }}>
+                  Department: <b style={{ color: '#0F172A' }}>{d?.department}</b> · Auto-Scope: {d?.scope === 'ALL' ? 'All Floor' : 'Finishing'}
                 </div>
               )}
               <Field id="reg_password" name="new-password" icon={ICON.lock} type="password" autoComplete="new-password" value={regPassword} placeholder="At least 6 characters" onChange={v => { setRegPassword(v); setErrorMessage(null); }} />
@@ -460,26 +548,27 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
               <button type="submit" disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.65 : 1 }}>
                 {busy ? 'Sending...' : 'Submit Registration for Approval'}
               </button>
-              <div style={{ textAlign: 'center', fontSize: 11.5, color: '#64748B' }}>You get no access until an Administrator approves you.</div>
+              <div style={{ textAlign: 'center', fontSize: 11, color: '#64748B' }}>You get no access until an Administrator approves you.</div>
             </form>
           )}
         </div>
 
         <div style={{
-          width: '100%', maxWidth: 440, marginTop: 24, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
-          background: 'rgba(12,37,86,.65)', border: '1px solid rgba(30,58,138,.45)', borderRadius: 18, padding: '14px 8px'
+          width: '100%', maxWidth: 376, marginTop: 14, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
+          background: 'rgba(12,37,86,.65)', border: '1px solid rgba(30,58,138,.45)', borderRadius: 15, padding: '10px 6px',
+          boxSizing: 'border-box'
         }}>
           <Tile color="#1D72FE" icon={ICON.bars} label="Production Monitoring" />
-          <span style={{ width: 1, alignSelf: 'stretch', margin: '6px 0', background: 'rgba(56,189,248,.25)' }} />
+          <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
           <Tile color="#10B981" icon={ICON.verified} label="Quality Management" />
-          <span style={{ width: 1, alignSelf: 'stretch', margin: '6px 0', background: 'rgba(56,189,248,.25)' }} />
+          <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
           <Tile color="#F59E0B" icon={ICON.gear} label="Operations Control" />
-          <span style={{ width: 1, alignSelf: 'stretch', margin: '6px 0', background: 'rgba(56,189,248,.25)' }} />
+          <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
           <Tile color="#8B5CF6" icon={ICON.sync} label="Real-time Data" />
         </div>
 
-        <div style={{ marginTop: 22, fontSize: 11, letterSpacing: 2, color: '#94A3B8' }}>{showDemoBrand ? 'DEMO GARMENTS LIMITED' : 'NORTHERN FASHIONS LIMITED'}</div>
-        <div style={{ width: 100, height: 3, borderRadius: 2, background: '#1677FF', marginTop: 8 }} />
+        <div style={{ marginTop: 14, fontSize: 10, letterSpacing: 1.8, color: '#94A3B8', textAlign: 'center' }}>{showDemoBrand ? 'DEMO GARMENTS LIMITED' : 'NORTHERN FASHIONS LIMITED'}</div>
+        <div style={{ width: 80, height: 3, borderRadius: 2, background: '#1677FF', marginTop: 6 }} />
       </div>
     </div>
   );

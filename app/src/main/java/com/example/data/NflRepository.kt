@@ -365,22 +365,34 @@ class NflRepository(private val context: Context) {
     if (user == null || !user.isActive || user.accountStatus != AccountStatus.APPROVED || user.isViewOnly) return false
     if (user.isAdmin && user.role == UserRole.ADMIN) return true
     if (user.isAdmin) return true
-    return user.role in setOf(UserRole.AUDITOR, UserRole.QUALITY_REPORTER, UserRole.QUALITY_MANAGER, UserRole.IE) && (user.canOqlWrite || user.canQualityWrite)
+    if (user.role == UserRole.IE) return true
+    return user.role == UserRole.AUDITOR && user.canOqlWrite
   }
 
   val standardDefectTypes = listOf(
-    "Poor Iron",
-    "Part Up-Down",
-    "Cutting Sticker",
+    "Broken Stitch",
     "Skip Stitch",
+    "Open Seam",
     "Uncut Thread",
+    "Part Up Down / Uneven",
+    "Pleat",
+    "Button Problem",
+    "Label Missing / Mistake",
+    "Chap Tuck Missing",
+    "Number Mistake / Shading",
+    "Puckering / Roping",
+    "Rawedge",
+    "Sewing Rejection",
+    "Needle Cut",
+    "Sewing Others",
+    "Fabric Problem",
+    "Cutting Problem",
+    "Print / Emb Problem",
     "Dirty Spot",
     "Oil Spot",
-    "Open Seam",
-    "Broken Stitch",
-    "Puckering",
-    "Pleat",
-    "Shading"
+    "Poor Shape",
+    "Poor Iron",
+    "Others"
   )
 
   // Reactive state
@@ -5259,7 +5271,7 @@ class NflRepository(private val context: Context) {
   // Incident Actions
   fun reportIncident(item: IncidentItem): IncidentItem {
     val u = _currentUser.value
-    if (u == null || (!u.isAdmin && !u.canNptWrite)) {
+    if (u == null || (!u.isAdmin && u.role != UserRole.IE && !u.canNptWrite)) {
       _syncStatusBanner.value = "⚠️ Access Denied: You do not have permission for NPT Entry"
       return item
     }
@@ -5289,7 +5301,7 @@ class NflRepository(private val context: Context) {
 
   fun startMaintenanceIncident(id: String, mechanicName: String) {
     val u = getAuthoritativeCurrentUser()
-    if (u == null || (!u.isAdmin && !u.canNptWrite)) {
+    if (u == null || (!u.isAdmin && u.role != UserRole.IE && !u.canNptWrite)) {
       _syncStatusBanner.value = "⚠️ Access Denied: You do not have permission to update NPT incidents"
       return
     }
@@ -5337,7 +5349,7 @@ class NflRepository(private val context: Context) {
 
   fun acknowledgeIncident(id: String, ackBy: String) {
     val u = _currentUser.value
-    if (u == null || (!u.isAdmin && !u.canNptWrite)) {
+    if (u == null || (!u.isAdmin && u.role != UserRole.IE && !u.canNptWrite)) {
       _syncStatusBanner.value = "⚠️ Access Denied: You do not have permission to acknowledge NPT incidents"
       return
     }
@@ -5369,7 +5381,7 @@ class NflRepository(private val context: Context) {
 
   fun resolveIncident(id: String, resolvedBy: String, note: String) {
     val u = _currentUser.value
-    if (u == null || (!u.isAdmin && !u.canNptWrite)) {
+    if (u == null || (!u.isAdmin && u.role != UserRole.IE && !u.canNptWrite)) {
       _syncStatusBanner.value = "⚠️ Access Denied: You do not have permission to resolve NPT incidents"
       return
     }

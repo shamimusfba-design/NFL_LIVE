@@ -432,27 +432,15 @@ fun HomeScreen(
         }
       }
 
-      // Admin-only data reset controls: Clear Demo Data or Factory Reset All Operational Records (Local + Cloud).
+      // Admin-only Factory Reset control
       if (isAdminUser) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          OutlinedButton(
-            onClick = { showClearSampleDataDialog = true },
-            modifier = Modifier.weight(1f).testTag("home_clear_demo_button"),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB45309)),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFCD34D)),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-          ) {
-            Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Clear Demo Data", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-          }
-
           Button(
             onClick = { showFactoryResetDialog = true },
-            modifier = Modifier.weight(1f).testTag("home_factory_reset_button"),
+            modifier = Modifier.fillMaxWidth().testTag("home_factory_reset_button"),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C)),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)

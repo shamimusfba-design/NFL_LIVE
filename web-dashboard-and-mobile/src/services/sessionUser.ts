@@ -20,7 +20,7 @@ function toFloorId(raw: string): FloorId {
 /** Turns an approved cloud user record into the account the web app works with. */
 export function accountFromRecord(rec: Record<string, any>, fallbackId: string): UserAccount {
   const id = String(rec.id || fallbackId);
-  const role = (KNOWN_ROLES as string[]).includes(String(rec.role))
+  let role = (KNOWN_ROLES as string[]).includes(String(rec.role))
     ? (String(rec.role) as UserRole)
     : ('MANAGEMENT_VIEW' as UserRole); // unknown role: view only
   const rawFloor = String(rec.authorizedFloorScope || rec.floor || 'ALL');
@@ -33,6 +33,18 @@ export function accountFromRecord(rec: Record<string, any>, fallbackId: string):
     department,
     floor: rawFloor
   });
+  if (role !== 'ADMIN' && role !== 'QUALITY_MANAGER') {
+    const isAuditDesignation =
+      /audit/i.test(designation) ||
+      /audit/i.test(rawDesig || '') ||
+      (department && /^audit$/i.test(department.trim()));
+    if (isAuditDesignation) {
+      role = 'AUDITOR';
+    } else if (role === 'AUDITOR') {
+      // Non-audit Quality designations (e.g. Quality Officer, Quality Controller in Quality dept) map to QUALITY_REPORTER
+      role = 'QUALITY_REPORTER';
+    }
+  }
   return {
     id,
     name: String(rec.name || fallbackId),

@@ -59,12 +59,17 @@ enum class EmployeeDesignation(
   REPORTER("Reporter", "IE & Planning", UserRole.PRODUCTION_REPORTER, null, true, true),
   PRODUCTION_SUPERVISOR("Production Supervisor", "Production", UserRole.SUPERVISOR, null, true, true),
   PRODUCTION_OFFICER("Production Officer", "Production", UserRole.SUPERVISOR, null, true, true),
+  QUALITY_SUPERVISOR_SEWING("Quality Supervisor (Sewing)", "Quality", UserRole.QUALITY_REPORTER, null, true, true),
+  QUALITY_SUPERVISOR_FINISHING("Quality Supervisor (Finishing)", "Finishing", UserRole.QUALITY_REPORTER, FloorScope.FINISHING, false, true),
+  QUALITY_SUPERVISOR_AUDIT("Quality Supervisor (Audit)", "Audit", UserRole.AUDITOR, null, true, true),
   QUALITY_SUPERVISOR("Quality Supervisor", "Quality", UserRole.QUALITY_REPORTER, null, true, true),
-  QUALITY_OFFICER("Quality Officer", "Quality", UserRole.AUDITOR, null, true, true),
-  QUALITY_CONTROLLER("Quality Controller", "Quality", UserRole.AUDITOR, null, true, true),
-  QUALITY_CONTROLLER_AUDIT("Quality Controller (Audit)", "Audit", UserRole.AUDITOR, null, true, true),
-  AUDITOR("Auditor", "Quality", UserRole.AUDITOR, null, true, true),
+  QUALITY_OFFICER("Quality Officer", "Quality", UserRole.QUALITY_REPORTER, null, true, true),
+  QUALITY_CONTROLLER("Quality Controller", "Quality", UserRole.QUALITY_REPORTER, null, true, true),
   QUALITY_INSPECTOR("QI (Quality Inspector)", "Quality", UserRole.QUALITY_REPORTER, null, true, true),
+  AUDITOR("Auditor", "Audit", UserRole.AUDITOR, null, true, true),
+  AUDIT_QI("Audit QI", "Audit", UserRole.AUDITOR, null, true, true),
+  AUDIT_CONTROLLER("Audit Controller", "Audit", UserRole.AUDITOR, null, true, true),
+  QUALITY_CONTROLLER_AUDIT("Quality Controller (Audit)", "Audit", UserRole.AUDITOR, null, true, true),
   FINISHING_SUPERVISOR("Finishing Supervisor", "Finishing", UserRole.SUPERVISOR, FloorScope.FINISHING, false, true),
   FINISHING_IN_CHARGE("Finishing In-charge", "Finishing", UserRole.SUPERVISOR, FloorScope.FINISHING, false, true),
   FINISHING_MANAGER("Finishing Manager", "Finishing", UserRole.PRODUCTION_MANAGER, FloorScope.FINISHING, false, true),
@@ -105,7 +110,8 @@ object DesignationPolicy {
   fun isFinishingDesignation(designation: EmployeeDesignation): Boolean {
     return designation == EmployeeDesignation.FINISHING_SUPERVISOR ||
         designation == EmployeeDesignation.FINISHING_IN_CHARGE ||
-        designation == EmployeeDesignation.FINISHING_MANAGER
+        designation == EmployeeDesignation.FINISHING_MANAGER ||
+        designation == EmployeeDesignation.QUALITY_SUPERVISOR_FINISHING
   }
 
   fun sanitizePhysicalFloor(
@@ -310,7 +316,11 @@ object DesignationPolicy {
         canMonthlyTargetWrite = false,
         canTargetRevisionWrite = false
       )
+      EmployeeDesignation.QUALITY_SUPERVISOR_SEWING,
+      EmployeeDesignation.QUALITY_SUPERVISOR_FINISHING,
       EmployeeDesignation.QUALITY_SUPERVISOR,
+      EmployeeDesignation.QUALITY_OFFICER,
+      EmployeeDesignation.QUALITY_CONTROLLER,
       EmployeeDesignation.QUALITY_INSPECTOR -> base.copy(
         designation = designation.displayName,
         department = designation.department,
@@ -329,14 +339,15 @@ object DesignationPolicy {
         canProductionWrite = false,
         canFinishingWrite = false,
         canQualityWrite = true,
-        canOqlWrite = true,
+        canOqlWrite = false,
         canNptWrite = true,
         canMorningTargetWrite = false,
         canMonthlyTargetWrite = false,
         canTargetRevisionWrite = false
       )
-      EmployeeDesignation.QUALITY_OFFICER,
-      EmployeeDesignation.QUALITY_CONTROLLER,
+      EmployeeDesignation.QUALITY_SUPERVISOR_AUDIT,
+      EmployeeDesignation.AUDIT_QI,
+      EmployeeDesignation.AUDIT_CONTROLLER,
       EmployeeDesignation.QUALITY_CONTROLLER_AUDIT,
       EmployeeDesignation.AUDITOR -> base.copy(
         designation = designation.displayName,

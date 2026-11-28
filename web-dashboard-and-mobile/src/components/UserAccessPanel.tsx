@@ -11,10 +11,11 @@ interface Props {
   onBlock: (u: UserAccount, blocked: boolean) => Promise<boolean>;
   onDelete: (u: UserAccount) => Promise<boolean>;
   onSaveProfile: (u: UserAccount, designation: string, floorKey: string) => Promise<boolean>;
+  onResetPassword?: (u: UserAccount, newPassword: string) => Promise<{ ok: boolean; message: string }>;
 }
 
-/** Admin: for every registered person, which entry modules and lines they may use; block or delete. */
-export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, onBlock, onDelete, onSaveProfile }) => {
+/** Admin: for every registered person, which entry modules and lines they may use; block, reset password, or delete. */
+export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, onBlock, onDelete, onSaveProfile, onResetPassword }) => {
   const [desig, setDesig] = useState('');
   const [fkey, setFkey] = useState('SEW_2');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -22,6 +23,10 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
   const [lineSel, setLineSel] = useState<string[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [resetPw, setResetPw] = useState('');
+  const [showResetPw, setShowResetPw] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState<{ ok: boolean; text: string; sharedId?: string; sharedPw?: string } | null>(null);
 
   const people = useMemo(
     () => users
@@ -32,7 +37,13 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
   );
 
   const open = (u: UserAccount) => {
-    if (openId === u.id) { setOpenId(null); return; }
+    if (openId === u.id) {
+      setOpenId(null);
+      setResetPw('');
+      setShowResetPw(false);
+      setResetNotice(null);
+      return;
+    }
     setOpenId(u.id);
     setMods(Array.isArray(u.permissions) ? [...u.permissions] : null);
     setLineSel(Array.isArray(u.allowedLines) && u.allowedLines.length > 0 ? [...u.allowedLines] : null);
@@ -40,6 +51,9 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
     const f = FLOOR_CHOICES.find(c => c.label === u.floor);
     setFkey(f ? f.key : 'SEW_2');
     setMsg(null);
+    setResetPw('');
+    setShowResetPw(false);
+    setResetNotice(null);
   };
   const floorLines = (u: UserAccount) =>
     lines.filter(l => l.isActive && !isFinishingUnit(l.id) && (!u.floor || u.floor === 'Factory' || u.floor === 'All Sewing' || l.floor === u.floor));
@@ -51,7 +65,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or ID" className="rounded-lg border border-slate-300 p-2 text-xs" />
       </div>
       <div className="text-[11px] text-slate-500">
-        Everyone can see the dashboards. Here you choose, for each person, the entry modules they may write and the lines they may enter for. Rules in the database enforce it.
+        Everyone can see the dashboards. Here you choose, for each person, the entry modules they may write, reset their password, or block/delete their account.
       </div>
       {msg && <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">{msg}</div>}
       <div className="divide-y divide-slate-100">
@@ -77,8 +91,11 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                     </button>
                     <button type="button"
                       onClick={async () => {
-                        if (!window.confirm(`Delete ${u.name} (${u.id})? They lose all access. To register again with this ID, their sign-in must also be removed in Firebase Authentication.`)) return;
-                        if (await onDelete(u)) setMsg(`${u.name} deleted.`);
+                        if (!window.confirm(`Delete ${u.name} (${u.id})? They will immediately lose all access, and can register again with Employee ID ${u.id} if needed.`)) return;
+                        if (await onDelete(u)) {
+                          if (openId === u.id) setOpenId(null);
+                          setMsg(`${u.name} (${u.id}) deleted. They can re-register anytime with the same Employee ID.`);
+                        }
                       }}
                       className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-black text-white">Delete</button>
                   </>
@@ -105,6 +122,75 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                         className="rounded-lg bg-[#1976D2] px-3 py-2 text-xs font-black text-white">Save designation</button>
                     </div>
                   </div>
+
+                  {onResetPassword && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                      <div>
+                        <div className="text-xs font-black text-amber-950">🔑 Password Management (Reset Employee Password)</div>
+                        <div className="text-[11px] text-amber-900/80 mt-0.5">
+                          For account security, existing passwords are encrypted and cannot be viewed. If {u.name} forgot their password, set a new password below and share it with them.
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex-1 min-w-[180px]">
+                          <input
+                            type={showResetPw ? 'text' : 'password'}
+                            value={resetPw}
+                            onChange={e => { setResetPw(e.target.value); setResetNotice(null); }}
+                            placeholder="New password (min 6 characters)"
+                            autoComplete="new-password"
+                            className="w-full rounded-lg border border-amber-300 bg-white py-2 pl-2.5 pr-14 text-xs font-bold text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => setShowResetPw(s => !s)}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-[10px] font-black text-slate-600 hover:bg-slate-100"
+                          >
+                            {showResetPw ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={resetBusy || resetPw.trim().length < 6}
+                          onClick={async () => {
+                            const pw = resetPw.trim();
+                            if (pw.length < 6) {
+                              setResetNotice({ ok: false, text: 'Password must be at least 6 characters.' });
+                              return;
+                            }
+                            setResetBusy(true);
+                            setResetNotice(null);
+                            try {
+                              const res = await onResetPassword(u, pw);
+                              if (res.ok) {
+                                setResetNotice({ ok: true, text: res.message, sharedId: u.id, sharedPw: pw });
+                                setResetPw('');
+                              } else {
+                                setResetNotice({ ok: false, text: res.message });
+                              }
+                            } finally {
+                              setResetBusy(false);
+                            }
+                          }}
+                          className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-400 px-3 py-2 text-xs font-black text-white shrink-0"
+                        >
+                          {resetBusy ? 'Updating...' : 'Set New Password'}
+                        </button>
+                      </div>
+                      {resetNotice && (
+                        <div className={`rounded-lg px-2.5 py-2 text-[11px] font-bold border ${resetNotice.ok ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-red-50 border-red-300 text-red-800'}`}>
+                          <div>{resetNotice.text}</div>
+                          {resetNotice.ok && resetNotice.sharedPw && (
+                            <div className="mt-1 rounded bg-white/90 px-2 py-1 font-mono text-xs text-slate-900 border border-emerald-200">
+                              Employee ID: <b>{resetNotice.sharedId}</b> · New Password: <b>{resetNotice.sharedPw}</b>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <label className="flex items-center gap-2 text-xs font-bold text-slate-800">
                       <input type="checkbox" checked={mods === null} onChange={e => setMods(e.target.checked ? null : [])} />

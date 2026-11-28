@@ -33,6 +33,7 @@ export interface UserAccount {
   /** Admin-set lines this person may enter for. null or empty = all lines of the floor. */
   allowedLines?: string[] | null;
   firebaseUid?: string;
+  authVersion?: number;
   authorizedDeviceId?: string;
   authorizedDeviceName?: string;
   rejectionReason?: string;

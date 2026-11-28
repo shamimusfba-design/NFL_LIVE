@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nfl-live-desktop-v61';
+const CACHE_NAME = 'nfl-live-desktop-v62';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FloorId,
   LinePerformanceSummary,
@@ -9,8 +9,13 @@ import {
   WeeklyQualityRecord,
   UserRole
 } from '../types';
-import { formatHourSlot12h,
-  hourLabelOfSlot, isAuditEntry, lineDisplayName } from '../data/masterData';
+import {
+  STANDARD_DEFECT_TYPES,
+  floorMatches,
+  hourLabelOfSlot,
+  isAuditEntry,
+  lineDisplayName
+} from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import { WeeklyBsOqlChart } from './TvDesktopDashboard';
 
@@ -24,6 +29,8 @@ interface ReportsViewProps {
   incidents: IncidentRecord[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
   currentUserRole?: UserRole;
+  canEditQuality?: (q: QualityEntryRecord) => boolean;
+  onEditQuality?: (q: QualityEntryRecord) => void;
   onDeleteProduction?: (id: string, reason: string) => void;
   onDeleteQuality?: (id: string, reason: string) => void;
   onClose: () => void;
@@ -38,6 +45,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   weeklyQuality = [],
   incidents,
   currentUserRole = 'ADMIN',
+  canEditQuality,
+  onEditQuality,
   onDeleteProduction,
   onDeleteQuality,
   onClose
@@ -49,6 +58,46 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [weeklyMetric, setWeeklyMetric] = useState<'PASS_RATE' | 'OQL' | 'BOTH'>('BOTH');
 
   const isAdmin = currentUserRole === 'ADMIN';
+  const showLogActionCol = isAdmin || Boolean(onEditQuality);
+
+  // Filter quality records to the active floor view
+  const floorQualities = useMemo(
+    () => qualities.filter(q => floorMatches(q.floor, selectedFloor)),
+    [qualities, selectedFloor]
+  );
+
+  // Full 23-category defect breakdown (Northern Fashions End Line Inspection Format) + any custom defects
+  const fullDefectCategoryRows = useMemo(() => {
+    const countsByNorm = new Map<string, { label: string; count: number }>();
+    STANDARD_DEFECT_TYPES.forEach(name => {
+      countsByNorm.set(name.toLowerCase(), { label: name, count: 0 });
+    });
+    let totalChecked = 0;
+    let totalDefectSum = 0;
+    floorQualities.forEach(q => {
+      totalChecked += q.checkedGarments || 0;
+      (q.defects || []).forEach(d => {
+        const rawName = String(d.defectType || '').trim();
+        const cnt = Number(d.count || 0);
+        if (!rawName || cnt <= 0) return;
+        const key = rawName.toLowerCase();
+        const existing = countsByNorm.get(key);
+        if (existing) {
+          existing.count += cnt;
+        } else {
+          countsByNorm.set(key, { label: rawName, count: cnt });
+        }
+        totalDefectSum += cnt;
+      });
+    });
+    const rows = Array.from(countsByNorm.values()).map(item => ({
+      defect: item.label,
+      count: item.count,
+      sharePct: totalDefectSum > 0 ? Number(((item.count / totalDefectSum) * 100).toFixed(1)) : 0,
+      dhuPct: totalChecked > 0 ? Number(((item.count / totalChecked) * 100).toFixed(2)) : 0
+    }));
+    return { rows, totalChecked, totalDefectSum };
+  }, [floorQualities]);
 
   // Latest weekly quality benchmark
   const latestWeeklyRecord = weeklyQuality.length > 0 ? weeklyQuality[weeklyQuality.length - 1] : null;
@@ -110,24 +159,37 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         'Sew Bal',
         'Spot Sent',
         'Spot Recv',
-        'Spot Bal'
+        'Spot Bal',
+        ...STANDARD_DEFECT_TYPES
       ];
-      rows = lineSummaries.map(l => [
-        l.floor,
-        l.lineId,
-        l.styleNumber,
-        l.checkedGarments,
-        l.defectiveGarments,
-        l.totalDefects,
-        l.todayOqlPct !== null ? `${l.todayOqlPct}%` : 'N/A',
-        l.dhu !== null ? `${l.dhu}%` : 'N/A',
-        l.sewSent,
-        l.sewRecv,
-        l.sewBal,
-        l.spotSent,
-        l.spotRecv,
-        l.spotBal
-      ]);
+      rows = lineSummaries.map(l => {
+        const lineDefectMap = new Map<string, number>();
+        floorQualities
+          .filter(q => q.lineId === l.lineId)
+          .forEach(q => {
+            (q.defects || []).forEach(d => {
+              const k = String(d.defectType || '').trim().toLowerCase();
+              if (k) lineDefectMap.set(k, (lineDefectMap.get(k) || 0) + (Number(d.count) || 0));
+            });
+          });
+        return [
+          l.floor,
+          l.lineId,
+          l.styleNumber,
+          l.checkedGarments,
+          l.defectiveGarments,
+          l.totalDefects,
+          l.todayOqlPct !== null ? `${l.todayOqlPct}%` : 'N/A',
+          l.dhu !== null ? `${l.dhu}%` : 'N/A',
+          l.sewSent,
+          l.sewRecv,
+          l.sewBal,
+          l.spotSent,
+          l.spotRecv,
+          l.spotBal,
+          ...STANDARD_DEFECT_TYPES.map(cat => lineDefectMap.get(cat.toLowerCase()) || 0)
+        ];
+      });
     } else if (reportSection === 'HOURLY_LOG') {
       headers = [
         'Record Type',
@@ -239,7 +301,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               Production, Quality, OQL Audit &amp; History Ledger
             </h2>
             <div className="text-xs text-blue-200">
-              Hour numbers (1st hr, 2nd hr…) • CSV / Excel Export • Admin Record Correction
+              Hour numbers (1st hr, 2nd hr…) • CSV / Excel Export • Edit &amp; Record Correction
             </div>
           </div>
           <button
@@ -434,7 +496,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <th className="py-2.5 px-3">Category</th>
                       <th className="py-2.5 px-3">Details</th>
                       <th className="py-2.5 px-3">Reported By</th>
-                      {isAdmin && <th className="py-2.5 px-3 text-right">Admin Action</th>}
+                      {showLogActionCol && <th className="py-2.5 px-3 text-right">Action</th>}
                     </tr>
                   )}
                   {reportSection === 'WEEKLY_OQL' && (
@@ -495,49 +557,68 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           <td className="py-2 px-3 text-blue-700">1-Hr Production</td>
                           <td className="py-2 px-3">Output: {p.outputQty} pcs ({p.styleNumber})</td>
                           <td className="py-2 px-3">{p.reportedBy}</td>
-                          {isAdmin && (
+                          {showLogActionCol && (
                             <td className="py-2 px-3 text-right">
-                              <button
-                                onClick={() =>
-                                  onDeleteProduction?.(p.id, 'Admin deleted from Web Ledger')
-                                }
-                                className="text-red-600 hover:underline font-bold text-[11px]"
-                              >
-                                Delete
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  onClick={() =>
+                                    onDeleteProduction?.(p.id, 'Admin deleted from Web Ledger')
+                                  }
+                                  className="text-red-600 hover:underline font-bold text-[11px]"
+                                >
+                                  Delete
+                                </button>
+                              )}
                             </td>
                           )}
                         </tr>
                       ))}
-                      {qualities.slice(0, 40).map(q => (
-                        <tr key={q.id}>
-                          <td className="py-2 px-3 font-black text-[#002D62]">{lineDisplayName(q.lineId)}</td>
-                          <td className="py-2 px-3">{q.date}</td>
-                          <td className="py-2 px-3 font-black">{hourLabelOfSlot(q.lineId, q.hourSlot)}</td>
-                          <td className="py-2 px-3 text-emerald-700">
-                            {isAuditEntry(q)
-                              ? 'Hourly OQL Audit'
-                              : '1-Hr Quality DHU'}
-                          </td>
-                          <td className="py-2 px-3">
-                            Checked: {q.checkedGarments} · Defective: {q.defectiveGarments} · Defects:{' '}
-                            {q.totalDefects}
-                          </td>
-                          <td className="py-2 px-3">{q.reportedBy}</td>
-                          {isAdmin && (
-                            <td className="py-2 px-3 text-right">
-                              <button
-                                onClick={() =>
-                                  onDeleteQuality?.(q.id, 'Admin deleted from Web Ledger')
-                                }
-                                className="text-red-600 hover:underline font-bold text-[11px]"
-                              >
-                                Delete
-                              </button>
+                      {qualities.slice(0, 80).map(q => {
+                        const editable = Boolean(onEditQuality && (!canEditQuality || canEditQuality(q)));
+                        return (
+                          <tr key={q.id}>
+                            <td className="py-2 px-3 font-black text-[#002D62]">{lineDisplayName(q.lineId)}</td>
+                            <td className="py-2 px-3">{q.date}</td>
+                            <td className="py-2 px-3 font-black">{hourLabelOfSlot(q.lineId, q.hourSlot)}</td>
+                            <td className="py-2 px-3 text-emerald-700">
+                              {isAuditEntry(q)
+                                ? 'Hourly OQL Audit'
+                                : '1-Hr Quality DHU'}
                             </td>
-                          )}
-                        </tr>
-                      ))}
+                            <td className="py-2 px-3">
+                              Checked: {q.checkedGarments} · Defective: {q.defectiveGarments} · Defects:{' '}
+                              {q.totalDefects}
+                            </td>
+                            <td className="py-2 px-3">{q.reportedBy}</td>
+                            {showLogActionCol && (
+                              <td className="py-2 px-3 text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  {editable && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onEditQuality?.(q)}
+                                      className="rounded-md border border-blue-300 bg-blue-50 px-2.5 py-1 text-[11px] font-black text-blue-800 hover:bg-blue-100"
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onDeleteQuality?.(q.id, 'Admin deleted from Web Ledger')
+                                      }
+                                      className="text-red-600 hover:underline font-bold text-[11px]"
+                                    >
+                                      Delete
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
                     </>
                   )}
 
@@ -575,6 +656,50 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
+
+          {/* Full End Line Defect Category Breakdown (All 23 Standard Categories) inside Quality Report */}
+          {reportSection === 'QUALITY' && (
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-4 py-2.5 border-b border-slate-200">
+                <div>
+                  <div className="text-xs font-black text-[#002D62]">
+                    End Line Defect Category Report ({selectedFloor}) — All {STANDARD_DEFECT_TYPES.length} Standard Categories
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Total Checked: <b>{fullDefectCategoryRows.totalChecked}</b> · Total Category Defects: <b>{fullDefectCategoryRows.totalDefectSum}</b>
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 font-extrabold border-b">
+                    <tr>
+                      <th className="py-2 px-3 w-10">#</th>
+                      <th className="py-2 px-3">Defect Category</th>
+                      <th className="py-2 px-3 text-right">Defect Qty</th>
+                      <th className="py-2 px-3 text-right">Share %</th>
+                      <th className="py-2 px-3 text-right">DHU %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-semibold">
+                    {fullDefectCategoryRows.rows.map((row, idx) => (
+                      <tr key={row.defect} className={row.count > 0 ? 'bg-amber-50/50' : ''}>
+                        <td className="py-1.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                        <td className={`py-1.5 px-3 ${row.count > 0 ? 'font-black text-slate-900' : 'text-slate-600'}`}>
+                          {row.defect}
+                        </td>
+                        <td className={`py-1.5 px-3 text-right ${row.count > 0 ? 'font-black text-red-700' : 'text-slate-400'}`}>
+                          {row.count}
+                        </td>
+                        <td className="py-1.5 px-3 text-right text-slate-600">{row.sharePct}%</td>
+                        <td className="py-1.5 px-3 text-right text-slate-700">{row.dhuPct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
