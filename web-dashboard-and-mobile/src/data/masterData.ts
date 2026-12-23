@@ -50,7 +50,9 @@ export const ALL_FACTORY_LINES: LineMasterItem[] = [
   { id: 'N1', floor: 'Sew 2', isActive: true }, { id: 'N2', floor: 'Sew 2', isActive: true },
   { id: 'O1', floor: 'Sew 2', isActive: true }, { id: 'O2', floor: 'Sew 2', isActive: true },
   { id: 'P1', floor: 'Sew 2', aliases: ['P'], isActive: true }, { id: 'P2', floor: 'Sew 2', aliases: ['P'], isActive: true },
-  { id: 'Q1', floor: 'Sew 2', isActive: true }, { id: 'Q2', floor: 'Sew 2', isActive: true },
+  { id: 'Q1A', floor: 'Sew 2', isActive: true }, { id: 'Q1B', floor: 'Sew 2', isActive: true },
+  // No longer used. They stay here so their past records keep a line.
+  { id: 'Q1', floor: 'Sew 2', isActive: false, closedOn: '2026-12-23' }, { id: 'Q2', floor: 'Sew 2', isActive: false, closedOn: '2026-12-23' },
   { id: 'R1', floor: 'Sew 2', aliases: ['R'], isActive: true },
 
   // Sew 3 (23 lines)
@@ -507,19 +509,12 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
   const productions: ProductionEntryRecord[] = [];
   const qualities: QualityEntryRecord[] = [];
 
-  const demoSlots = [
-    '08:00 - 09:00',
-    '09:00 - 10:00',
-    '10:00 - 11:00',
-    '11:00 - 12:00',
-    '12:00 - 13:00',
-    '14:00 - 15:00',
-    '15:00 - 16:00'
-  ];
-
-  ALL_FACTORY_LINES.forEach((line, idx) => {
+  ALL_FACTORY_LINES.filter(l => l.isActive).forEach((line, idx) => {
     const styleObj = STANDARD_STYLES[idx % STANDARD_STYLES.length];
-    const dailyTarget = 480 + (idx % 6) * 40;
+    // Hours of the line's own shift, so far
+    const demoSlots = hourOptionsForLine(line.id).slice(0, 7).map(h => h.key);
+    // Iron and packing work for the whole floor, not for one line.
+    const dailyTarget = (480 + (idx % 6) * 40) * (isFinishingUnit(line.id) ? 15 : 1);
     const hourlyTarget = Math.round(dailyTarget / 8);
 
     targets.push({
@@ -742,8 +737,8 @@ export type LineShiftType = 'GENERAL' | 'SHIFT_A' | 'SHIFT_B';
 
 // Shift lines (FA is the first shift, FB the second shift of the same pair). Every other line is General.
 // If a line moves between General and Shift, change only these two lists.
-const SHIFT_A_LINES = new Set(['D1A', 'D2A', 'E1A', 'E2A', 'FA', 'G1A', 'G2A', 'H1A', 'H2A', 'V1A', 'W1A', 'W2A', 'ZA1A', 'ZA2A']);
-const SHIFT_B_LINES = new Set(['D1B', 'D2B', 'E1B', 'E2B', 'FB', 'G1B', 'G2B', 'H1B', 'H2B', 'V1B', 'W1B', 'W2B', 'ZA1B', 'ZA2B']);
+const SHIFT_A_LINES = new Set(['D1A', 'D2A', 'E1A', 'E2A', 'FA', 'G1A', 'G2A', 'H1A', 'H2A', 'Q1A', 'V1A', 'W1A', 'W2A', 'ZA1A', 'ZA2A']);
+const SHIFT_B_LINES = new Set(['D1B', 'D2B', 'E1B', 'E2B', 'FB', 'G1B', 'G2B', 'H1B', 'H2B', 'Q1B', 'V1B', 'W1B', 'W2B', 'ZA1B', 'ZA2B']);
 
 export function lineShiftType(lineId: string): LineShiftType {
   const id = String(lineId || '').trim().toUpperCase();

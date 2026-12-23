@@ -108,7 +108,7 @@ export const Donut: React.FC<{ parts: Array<{ name: string; value: number; class
 export interface TrendSeries { name: string; color: 1 | 2 | 3; values: Array<number | null> }
 
 /** Lines over the last days. Dots and texts are placed over the drawing, so they keep their shape on every screen. */
-export const TrendChart: React.FC<{ title: string; days: string[]; series: TrendSeries[]; mark: number | null; markLabel: string; format: (v: number | null) => string }> = ({ title, days, series, mark, markLabel, format }) => {
+export const TrendChart: React.FC<{ title: string; days: string[]; series: TrendSeries[]; mark: number | null; markLabel: string; format: (v: number | null) => string; empty?: string }> = ({ title, days, series, mark, markLabel, format, empty = 'No entries in the last 7 days.' }) => {
   const top = Math.max(mark || 0, ...series.flatMap(s => s.values.map(v => v || 0))) * 1.2 || 1;
   const x = (i: number) => ((i + 0.5) / days.length) * 100;
   const y = (v: number) => 100 - (v / top) * 100;
@@ -124,7 +124,7 @@ export const TrendChart: React.FC<{ title: string; days: string[]; series: Trend
   return (
     <div className="ltv-panel ltv-chart ltv-trend">
       <h2>{title}{mark !== null && <span><i />{markLabel}</span>}</h2>
-      {ends.length === 0 ? <p>No entries in the last 7 days.</p> : (
+      {ends.length === 0 ? <p>{empty}</p> : (
         <>
           <div className="ltv-trend-body">
             <div className="ltv-trend-plot">

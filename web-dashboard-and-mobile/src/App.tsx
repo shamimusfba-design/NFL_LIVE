@@ -26,7 +26,7 @@ import {
   hourLabelOfSlot,
   normalizeHourSlot24h,
   mergeWithSeededWeekly,
-  SEEDED_WEEKLY_QUALITY
+  isFinishingUnit
 } from './data/masterData';
 import { CalculationEngine } from './services/calculationEngine';
 import {
@@ -40,6 +40,7 @@ import {
   updateCloudUserProfile,
   signOutWebCloudSession,
   restoreWebSession,
+  setDemoSession,
   pushProductionToCloud,
   pushQualityToCloud,
   pushIncidentToCloud,
@@ -59,7 +60,7 @@ import {
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
-import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
+import { goFullScreen, LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -70,6 +71,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
+import { applySavedLines, withAddedLines } from './services/lineList';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
 import {
@@ -107,27 +109,10 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
 }
 
 export default function App() {
-  const [lines, setLines] = useState<LineMasterItem[]>(() => {
+  const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
     try {
-      const saved = localStorage.getItem('nfl_desktop_line_master_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved) as LineMasterItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const map = new Map<string, LineMasterItem>();
-          ALL_FACTORY_LINES.forEach(l => map.set(l.id, { ...l }));
-          parsed.forEach(p => {
-            if (p && p.id) {
-              const existing = map.get(p.id);
-              if (existing) {
-                map.set(p.id, { ...existing, ...p });
-              } else {
-                map.set(p.id, p);
-              }
-            }
-          });
-          return Array.from(map.values());
-        }
-      }
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.LINE_MASTER) || '[]');
+      if (Array.isArray(saved)) return applySavedLines(ALL_FACTORY_LINES, saved);
     } catch (e) {
       console.warn('Failed to parse line master from storage:', e);
     }
@@ -176,7 +161,20 @@ export default function App() {
     }
     if (url.href !== window.location.href) window.history.replaceState(null, '', url);
   }, [lineTv]);
-  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
+  // The browser's back button leaves the line page the same way it was opened.
+  useEffect(() => {
+    const back = () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      setLineTv(readLineTvAddress());
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  const openLinePage = (lineId: string) => {
+    goFullScreen();
+    window.history.pushState(null, '', window.location.href);
+    setLineTv(prev => ({ ...prev, lineId: lineId.toUpperCase() }));
+  };
 
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
@@ -202,6 +200,8 @@ export default function App() {
   });
 
   const [targets, setTargets] = useState<LineTargetConfig[]>([]);
+  const lines = useMemo(() => withAddedLines(lineList, targets), [lineList, targets]);
+  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
   const [productions, setProductions] = useState<ProductionEntryRecord[]>([]);
   const [allQualities, setQualities] = useState<QualityEntryRecord[]>([]);
   // Every floor figure is end-line DHU plus audits. In-line checks are used only by the entry form and the line TV.
@@ -260,6 +260,16 @@ export default function App() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   const isClientDemo = isClientDemoUser(currentUser);
+  // Records the cloud refused. The screen must never say "Saved" about something nobody else will see.
+  const [refused, setRefused] = useState<string[]>([]);
+  const confirmSaved = (saving: Promise<boolean>, what: string, undo?: () => void) => {
+    void saving.then(ok => {
+      if (ok) return;
+      undo?.();
+      setRefused(prev => [what, ...prev.filter(x => x !== what)]);
+    });
+  };
+
   const showReadOnlyNotice = (actionLabel: string) => {
     setClientDemoToast(`🔒 Client Demo Mode (Read-Only): "${actionLabel}" is preview-only. Saving or modifying live database records is disabled.`);
     setTimeout(() => setClientDemoToast(null), 4000);
@@ -386,6 +396,9 @@ export default function App() {
     } catch {}
   }, [monthlyTargets, isClientDemo]);
 
+  // Comes before every effect that reads the cloud: the demo account never touches the factory's records.
+  useEffect(() => { setDemoSession(isClientDemo); }, [isClientDemo]);
+
   // Populate rich showcase dataset whenever Client Demo Viewer signs in
   useEffect(() => {
     if (!isClientDemo) return;
@@ -432,11 +445,29 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // A line's TV reads only its own line (see LineTv), not the whole factory. Once the dashboard has been open
+  // its listeners stay on, so looking at a line and coming back does not read everything again.
+  const [dashboardOpened, setDashboardOpened] = useState(false);
+  useEffect(() => { if (!lineTvLine) setDashboardOpened(true); }, [lineTvLine]);
+
+  // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
+  const [entriesReady, setEntriesReady] = useState(false);
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    if (!showQuickEntry || entriesReady) return;
+    const timer = window.setTimeout(() => setWaitedLong(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [showQuickEntry, entriesReady]);
+
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    // A line's TV reads only its own line (see LineTv), not the whole factory.
-    if (!currentUser || lineTvLine) return;
+    if (!currentUser || isClientDemo || !dashboardOpened) return;
+    const waiting = new Set(['production', 'quality']);
     const unsubscribe = startLiveFirestoreListeners({
+      onEntriesSynced: what => {
+        waiting.delete(what);
+        if (waiting.size === 0) setEntriesReady(true);
+      },
       onStatusChanged: status => setCloudConnected(isClientDemo || status.startsWith('Live')),
       onConnectionChange: connected => setCloudConnected(isClientDemo || connected),
       onProductionUpdated: remoteProds => {
@@ -520,19 +551,8 @@ export default function App() {
       onDemoModeUpdated: enabled => { demoSwitchRef.current(enabled); },
       onLineMasterUpdated: (cloudLines: LineMasterItem[]) => {
         if (!cloudLines || !Array.isArray(cloudLines)) return;
-        setLines(prev => {
-          const map = new Map<string, LineMasterItem>();
-          prev.forEach(l => map.set(l.id, l));
-          let changed = false;
-          cloudLines.forEach(cl => {
-            const cur = map.get(cl.id);
-            if (cur && cur.isActive !== (cl.isActive !== false)) {
-              map.set(cl.id, { ...cur, isActive: cl.isActive !== false });
-              changed = true;
-            }
-          });
-          if (!changed) return prev;
-          const next = Array.from(map.values());
+        setLineList(prev => {
+          const next = applySavedLines(prev, cloudLines);
           try {
             localStorage.setItem(STORAGE_KEYS.LINE_MASTER, JSON.stringify(next));
           } catch {}
@@ -550,7 +570,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id, Boolean(lineTvLine)]);
+  }, [lastResetMs, currentUser?.id, isClientDemo, dashboardOpened]);
 
   const triggerBeep = () => {
     try {
@@ -690,7 +710,10 @@ export default function App() {
   const sewingView: FloorId = selectedFloor === 'Factory' ? 'All Sewing' : selectedFloor;
 
   const targetedConfigs = useMemo(() => {
-    const all = CalculationEngine.getTargetedLines(lines, targets, sewingView, todayIso, !isDemoMode);
+    // A closed line still counts in the days it worked, otherwise the floor's totals would lose its output.
+    const worked = new Set([...productions, ...qualities].filter(r => CalculationEngine.isDateInPeriod(r.date, todayIso, selectedPeriod)).map(r => r.lineId));
+    const counted = lines.map(l => (l.closedOn && l.isActive === false && worked.has(l.id) ? { ...l, isActive: true } : l));
+    const all = CalculationEngine.getTargetedLines(counted, targets, sewingView, todayIso, !isDemoMode);
     if (isDemoMode) return all;
     // Include any line that has a morning target OR any production, DHU, or OQL audit record in the selected period
     // so OQL by Line, DHU by Line, and KPIs always display reported lines even before morning target setup is entered.
@@ -714,9 +737,11 @@ export default function App() {
       qualities,
       incidents,
       todayIso,
-      selectedPeriod
+      selectedPeriod,
+      monthlyTargets,
+      targets
     );
-  }, [targetedConfigs, productions, qualities, incidents, todayIso, selectedPeriod]);
+  }, [targetedConfigs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets, targets]);
 
   const floorKpis = useMemo(() => {
     return CalculationEngine.computeFloorKpis(
@@ -725,9 +750,10 @@ export default function App() {
       monthlyTargets,
       sewingView,
       floorTotals,
-      todayIso
+      todayIso,
+      selectedPeriod
     );
-  }, [lineSummaries, incidents, monthlyTargets, sewingView, floorTotals, todayIso]);
+  }, [lineSummaries, incidents, monthlyTargets, sewingView, floorTotals, todayIso, selectedPeriod]);
 
   const floorBenchmarks = useMemo(() => {
     const scopes: Array<{ id: FloorId; label: string }> = [
@@ -744,13 +770,15 @@ export default function App() {
         qualities,
         incidents,
         todayIso,
-        selectedPeriod
+        selectedPeriod,
+        monthlyTargets,
+        targets
       );
-      const k = CalculationEngine.computeFloorKpis(sums, incidents, monthlyTargets, sc.id, floorTotals, todayIso);
+      const k = CalculationEngine.computeFloorKpis(sums, incidents, monthlyTargets, sc.id, floorTotals, todayIso, selectedPeriod);
       return {
         floor: sc.label,
         todayEff: k.todayEfficiencyPct,
-        monthEff: k.monthlyEfficiencyPct
+        monthEff: k.monthlyEfficiencyPct ?? 0
       };
     });
   }, [lines, targets, productions, qualities, incidents, monthlyTargets, todayIso, selectedPeriod, isDemoMode, floorTotals]);
@@ -780,7 +808,7 @@ export default function App() {
           productions.some(p => !p.isDemo && p.lineId === c.lineId && CalculationEngine.isDateInPeriod(p.date, todayIso, selectedPeriod)) ||
           qualities.some(q => !q.isDemo && q.lineId === c.lineId && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
       );
-      const sums = CalculationEngine.computeLineSummaries(cfgs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets);
+      const sums = CalculationEngine.computeLineSummaries(cfgs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets, targets);
       const target = sums.reduce((a, x) => a + (x.target || 0), 0);
       const output = sums.reduce((a, x) => a + (x.output || 0), 0);
       const checked = sums.reduce((a, x) => a + (x.checkedGarments || 0), 0);
@@ -828,7 +856,7 @@ export default function App() {
         : {})
     };
     setIncidents(prev => [inc, ...prev]);
-    pushIncidentToCloud(inc);
+    confirmSaved(pushIncidentToCloud(inc), `NPT, line ${lineDisplayName(inc.lineId)}`, () => setIncidents(prev => prev.filter(i => i.id !== inc.id)));
   };
 
   const handleMuteAlarm = (id: string) => {
@@ -888,12 +916,6 @@ export default function App() {
     setLastResetMs(Date.now());
     await purgeAllDemoAlertsFromCloud();
   };
-
-  useEffect(() => {
-    if (cloudConnected) {
-      purgeAllDemoAlertsFromCloud().catch(() => {});
-    }
-  }, [cloudConnected]);
 
   // Turns the demo data on or off on THIS screen only. Used for the Admin's own click and for the shared switch.
   const applyDemo = (on: boolean) => {
@@ -996,7 +1018,8 @@ export default function App() {
         p => !(p.lineId === newRecord.lineId && p.date === newRecord.date && normalizeHourSlot24h(p.hourSlot) === normSlot)
       )
     ]);
-    pushProductionToCloud(newRecord);
+    confirmSaved(pushProductionToCloud(newRecord), `Production, line ${lineDisplayName(newRecord.lineId)}, ${hourLabelOfSlot(newRecord.lineId, normSlot)}`, () =>
+      setProductions(prev => [...(prevExisting ? [prevExisting] : []), ...prev.filter(p => p.submissionId !== newRecord.submissionId)]));
   };
 
   const handleSaveQuality = (
@@ -1034,15 +1057,9 @@ export default function App() {
         )
       )
     ]);
-    pushQualityToCloud(newRecord);
+    confirmSaved(pushQualityToCloud(newRecord), `${kind === 'AUDIT' ? 'Audit' : 'Quality'}, line ${lineDisplayName(newRecord.lineId)}, ${hourLabelOfSlot(newRecord.lineId, normSlot)}`, () =>
+      setQualities(prev => [...(prevExisting ? [prevExisting] : []), ...prev.filter(q => q.submissionId !== newRecord.submissionId)]));
   };
-
-  // Auto-sync seeded weekly quality data to cloud in background
-  useEffect(() => {
-    SEEDED_WEEKLY_QUALITY.forEach(rec => {
-      pushWeeklyQualityToCloud(rec).catch(() => {});
-    });
-  }, []);
 
   const handleSaveWeeklyQuality = (record: WeeklyQualityRecord) => {
     if (isClientDemo) {
@@ -1053,7 +1070,7 @@ export default function App() {
       const filtered = prev.filter(w => w.weekKey !== record.weekKey);
       return [...filtered, record].sort((a, b) => a.weekKey.localeCompare(b.weekKey));
     });
-    pushWeeklyQualityToCloud(record);
+    confirmSaved(pushWeeklyQualityToCloud(record), `Weekly OQL, ${record.weekKey}`);
   };
 
   const handleSaveMonthlyTarget = (target: MonthlyTargetConfig) => {
@@ -1065,7 +1082,7 @@ export default function App() {
       const filtered = prev.filter(m => m.id !== target.id);
       return [...filtered, target];
     });
-    pushMonthlyTargetToCloud(target);
+    confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
   };
 
   const handleSaveMonthlyTargets = (targetsToSave: MonthlyTargetConfig[]) => {
@@ -1079,7 +1096,7 @@ export default function App() {
       return [...remaining, ...targetsToSave];
     });
     targetsToSave.forEach(target => {
-      pushMonthlyTargetToCloud(target);
+      confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
     });
   };
 
@@ -1178,7 +1195,7 @@ export default function App() {
       return;
     }
     setFloorTotals(prev => [record, ...prev.filter(r => !(r.floor === record.floor && r.date === record.date))]);
-    void pushFloorManpowerToCloud(record);
+    confirmSaved(pushFloorManpowerToCloud(record), `Floor manpower, ${record.floor}`);
   };
 
   const handleSaveSetup = (setup: LineTargetConfig) => {
@@ -1190,7 +1207,7 @@ export default function App() {
       const filtered = prev.filter(t => !(t.lineId === setup.lineId && t.date === setup.date));
       return [setup, ...filtered];
     });
-    pushSetupToCloud(setup);
+    confirmSaved(pushSetupToCloud(setup), `Target, line ${lineDisplayName(setup.lineId)}`);
   };
 
   const handleToggleLineActive = (lineId: string) => {
@@ -1198,8 +1215,11 @@ export default function App() {
       showReadOnlyNotice('Toggle Line Master Status');
       return;
     }
-    setLines(prev => {
-      const next = prev.map(l => (l.id === lineId ? { ...l, isActive: !l.isActive } : l));
+    const line = lines.find(l => l.id === lineId);
+    if (!line) return;
+    const changed: LineMasterItem = { ...line, isActive: !line.isActive, closedOn: getBangladeshTodayIso() };
+    setLineList(prev => {
+      const next = applySavedLines(prev, [changed]);
       try {
         localStorage.setItem(STORAGE_KEYS.LINE_MASTER, JSON.stringify(next));
       } catch (e) {
@@ -1319,6 +1339,11 @@ export default function App() {
           onStationChange={station => setLineTv(prev => ({ ...prev, station }))}
           onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
           onChangeLine={() => setShowLinePicker(true)}
+          onStep={by => {
+            const floor = lines.filter(l => l.floor === lineTvLine.floor && l.isActive !== false && !isFinishingUnit(l.id));
+            const next = floor[(floor.indexOf(lineTvLine) + by + floor.length) % floor.length];
+            if (next) setLineTv(prev => ({ ...prev, lineId: next.id.toUpperCase() }));
+          }}
           onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
           demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
         />
@@ -1425,7 +1450,7 @@ export default function App() {
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l5 5v13H7V3zM14 3v5h5M10 13h6M10 17h6" /></svg>
-            <span className="flex-1">Reports / Excel</span>
+            <span className="flex-1">Reports &amp; Excel export</span>
           </button>
       {currentUser?.role === 'ADMIN' && (
         <>
@@ -1506,7 +1531,7 @@ export default function App() {
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
-          <div className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[15px] font-extrabold md:text-[16px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap text-[15px] font-extrabold md:text-[16px]">
             <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-white shadow-sm">
               <NflLogo size={22} demoMode={isClientDemo} />
             </span>
@@ -1553,7 +1578,7 @@ export default function App() {
           )}
           <span
             title={`Live Bangladesh Time (AM/PM) · Cloud: ${cloudConnected ? 'Synced' : 'Local'}`}
-            className="whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-black text-emerald-300 flex items-center gap-1.5 shadow-sm"
+            className="whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-black text-emerald-300 hidden sm:flex items-center gap-1.5 shadow-sm"
           >
             <span
               className="inline-block h-2 w-2 rounded-full animate-pulse shrink-0"
@@ -1703,6 +1728,7 @@ export default function App() {
               openIncidents={openIncidents}
               allIncidents={incidents}
               onOpenIncidentPanel={() => setShowIncidentModal(true)}
+              onOpenLine={openLinePage}
               onNavigateToReports={() => setShowReportsModal(true)}
             />
           </div>
@@ -1734,6 +1760,7 @@ export default function App() {
             openIncidents={openIncidents}
             allIncidents={incidents}
             onOpenIncidentPanel={() => setShowIncidentModal(true)}
+            onOpenLine={openLinePage}
           />
         )}
       </main>
@@ -1809,8 +1836,27 @@ export default function App() {
         />
       )}
 
-      {showQuickEntry && (
+      {refused.length > 0 && (
+        <div role="alert" className="fixed inset-x-2 top-2 z-[90] mx-auto flex max-w-xl items-start gap-3 rounded-xl bg-red-700 p-4 text-white shadow-2xl">
+          <div className="min-w-0 flex-1 text-sm font-bold">
+            <p className="text-base font-black">Not saved</p>
+            <p className="mt-0.5">{refused.slice(0, 4).join('; ')}{refused.length > 4 ? ` and ${refused.length - 4} more` : ''}</p>
+            <p className="mt-1 font-semibold">The server refused it. You may not have permission for this line or for changing a saved entry. Ask an Admin or IE to enter it.</p>
+          </div>
+          <button type="button" onClick={() => setRefused([])} className="min-h-[44px] shrink-0 rounded-lg bg-white px-4 text-sm font-black text-red-800">Close</button>
+        </div>
+      )}
+
+      {showQuickEntry && !entriesReady && !waitedLong && !isClientDemo && (
+        <div role="dialog" aria-modal="true" aria-label="Quick entry" className="fixed inset-0 z-50 grid place-items-center bg-slate-100 p-6 text-center text-slate-900">
+          <div><p className="text-lg font-black">Loading today's entries</p><p className="mt-1 text-sm font-semibold text-slate-600">The hours already saved will show in a moment.</p>
+            <button type="button" onClick={() => setShowQuickEntry(false)} className="mt-4 min-h-[44px] rounded-xl bg-slate-800 px-5 text-sm font-black text-white">Close</button></div>
+        </div>
+      )}
+
+      {showQuickEntry && (entriesReady || waitedLong || isClientDemo) && (
         <QuickEntry
+          notSaved={refused.length > 0}
           user={currentUser}
           lines={lines}
           lockedFloor={lockedFloor}
@@ -1859,6 +1905,10 @@ export default function App() {
       {/* MODAL 4: REPORTS & CSV EXPORT */}
       {showReportsModal && (
         <ReportsView
+          lines={lines}
+          exportRecords={{ productions, qualities: allQualities, setups: targets, incidents, floorManpower: floorTotals, weekly: weeklyQuality, monthly: monthlyTargets }}
+          selectedPeriod={selectedPeriod}
+          onSelectPeriod={setSelectedPeriod}
           selectedFloor={selectedFloor}
           kpis={floorKpis}
           lineSummaries={lineSummaries}

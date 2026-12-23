@@ -20,9 +20,12 @@ import {
 import { HourlyWallboardBucket, FinishingFloorSummary } from '../services/calculationEngine';
 import { formatHourSlot12h,
   hourLabelOfSlot, isAuditEntry, floorMatches, lineDisplayName, isDepartmentFloor, unitWord,
-  AUDIT_PASS_OQL_PCT, auditResultOf, getBangladeshTodayIso, hourOptionsForLine, normalizeHourSlot24h } from '../data/masterData';
-import { CalculationEngine as CalcForPeriod } from '../services/calculationEngine';
+  AUDIT_PASS_OQL_PCT, auditResultOf, getBangladeshTodayIso, hourOptionsForLine, normalizeHourSlot24h,
+  hourNoOfSlot
+} from '../data/masterData';
+import { CalculationEngine as CalcForPeriod, dhakaDate } from '../services/calculationEngine';
 import { NflLogo } from './NflLogo';
+import { FloorOverview } from './FloorOverview';
 import { isClientDemoSession } from '../data/clientDemo';
 
 export type WbPageId = 'PRODUCTION' | 'QUALITY' | 'FINISHING' | 'ALL' | 'TABLE';
@@ -72,6 +75,8 @@ interface TvDesktopDashboardProps {
   pageRequest?: { page: WbPageId; n: number };
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  /** Opens a sewing line's own full-screen page */
+  onOpenLine: (lineId: string) => void;
 }
 
 function effColor(val: number | null, target = 75): string {
@@ -103,6 +108,10 @@ function oqlColor(oql: number | null, target = 4.5): string {
   return WB_THEME.RED;
 }
 
+/** Kept while a line's page covers the dashboard, so coming back shows the same page. */
+let lastPage: WbPageId = 'ALL';
+let lastRequest = 0;
+
 export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   pageRequest,
   selectedFloor,
@@ -126,18 +135,24 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   departmentSummaries = [],
   finishing = [],
   theme = 'light',
-  onToggleTheme
+  onToggleTheme,
+  onOpenLine
 }) => {
-  const [page, setPage] = useState<WbPageId>('ALL');
+  const [page, setPage] = useState<WbPageId>(lastPage);
+  useEffect(() => { lastPage = page; }, [page]);
   // A page chosen in the side menu is shown at once.
   useEffect(() => {
-    if (pageRequest) setPage(pageRequest.page);
+    if (!pageRequest || pageRequest.n === lastRequest) return;
+    lastRequest = pageRequest.n;
+    setPage(pageRequest.page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageRequest?.n]);
   const [intervalIdx, setIntervalIdx] = useState(0);
   const interval = WB_INTERVALS[intervalIdx];
   const [countdown, setCountdown] = useState(WB_INTERVALS[0]);
   const [deepDiveLine, setDeepDiveLine] = useState<LinePerformanceSummary | null>(null);
+  // Cutting, print and embroidery units have no line page, so they keep the small window.
+  const openLine = (l: LinePerformanceSummary) => (isDepartmentFloor(l.floor) ? setDeepDiveLine(l) : onOpenLine(l.lineId));
   const [weeklyMetric, setWeeklyMetric] = useState<'OQL' | 'PASS_RATE' | 'BOTH'>('BOTH');
   // Cutting, Print and Embroidery get their own page: no sewing cards (DHU, OQL, operator vs machine, efficiency).
   // TV fit mode: when active, dynamically fits all cards and charts into one single screen height (zero vertical scroll).
@@ -266,7 +281,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   }, [interval, page, isDept, selectedFloor]);
 
   const activeLines = useMemo(
-    () => lineSummaries.filter(l => l.target > 0 || l.output !== null || l.checkedGarments > 0),
+    () => lineSummaries.filter(l => l.target > 0 || l.output !== null || l.checkedGarments > 0 || l.auditChecked > 0),
     [lineSummaries]
   );
 
@@ -276,9 +291,9 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     l => l.achievementPct !== null && l.achievementPct >= 80 && l.achievementPct < 95
   ).length;
   const farBehindCount = activeLines.filter(
-    l => l.achievementPct !== null && l.achievementPct < 80
+    l => l.output && l.achievementPct !== null && l.achievementPct < 80
   ).length;
-  const noOutputCount = activeLines.filter(l => l.output === null).length;
+  const noOutputCount = activeLines.filter(l => !l.output).length;
   const notRunningCount = Math.max(0, lineSummaries.length - activeLines.length);
 
   // Downtime by Cause
@@ -286,7 +301,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     const map: Record<string, number> = {};
     const list = allIncidents.length > 0 ? allIncidents : openIncidents;
     list
-      .filter(i => floorMatches(i.floor, selectedFloor))
+      .filter(i => floorMatches(i.floor, selectedFloor) && (i.status !== 'RESOLVED' || CalcForPeriod.isDateInPeriod(dhakaDate(i.startTimeMillis), todayW, selectedPeriod)))
       .forEach(i => {
         const mins = Math.max(1, Math.round(((i.endTimeMillis || Date.now()) - i.startTimeMillis) / 60000));
         const label = i.category.replace(/_/g, ' ');
@@ -296,14 +311,14 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       .map(([cause, mins]) => ({ cause, mins }))
       .sort((a, b) => b.mins - a.mins)
       .slice(0, 5);
-  }, [allIncidents, openIncidents, selectedFloor]);
+  }, [allIncidents, openIncidents, selectedFloor, todayW, selectedPeriod]);
 
   // Worst lines for main defect
-  const mainDefectName = topDefects[0]?.defect || 'Uncut thread';
+  const mainDefectName = topDefects[0]?.defect || '';
   const mainDefectWorstLines = useMemo(() => {
     const map: Record<string, number> = {};
     qualities
-      .filter(q => floorMatches(q.floor, selectedFloor))
+      .filter(q => mainDefectName && floorMatches(q.floor, selectedFloor) && CalcForPeriod.isDateInPeriod(q.date, todayW, selectedPeriod))
       .forEach(q => {
         q.defects.forEach(d => {
           if (d.defectType.toLowerCase() === mainDefectName.toLowerCase()) {
@@ -315,7 +330,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       .map(([line, count]) => ({ line, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-  }, [qualities, selectedFloor, mainDefectName]);
+  }, [qualities, selectedFloor, mainDefectName, todayW, selectedPeriod]);
 
   const sortedWeekly = useMemo(() => {
     return [...weeklyQuality]
@@ -657,7 +672,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 <HourlyOutputWallboardChart buckets={hourlySeries} />
               </WbPanel>
               <WbPanel title={`${unit} Target vs Achievement`} sub={`Each ${unit.toLowerCase()} · Grey: target · Coloured: output · % below`} className="lg:col-span-5">
-                <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} />
+                <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={openLine} />
               </WbPanel>
               {hasQc && (
                 <WbPanel title="Hourly Checked vs QC Pass" sub="By hour of work · Blue: checked · Green: QC pass · pcs" className="lg:col-span-7">
@@ -833,9 +848,9 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             />
             <WbTile
               label="Monthly Efficiency"
-              value={kpis.monthlyEfficiencyPct > 0 ? `${kpis.monthlyEfficiencyPct.toFixed(1)}%` : '—'}
-              color={effColor(kpis.monthlyEfficiencyPct > 0 ? kpis.monthlyEfficiencyPct : null, kpis.targetEfficiencyPct)}
-              sub={`Δ ${kpis.monthlyEfficiencyDelta >= 0 ? '+' : ''}${kpis.monthlyEfficiencyDelta.toFixed(1)} pp vs target`}
+              value={kpis.monthlyEfficiencyPct !== null ? `${kpis.monthlyEfficiencyPct.toFixed(1)}%` : '—'}
+              color={effColor(kpis.monthlyEfficiencyPct, kpis.targetEfficiencyPct)}
+              sub={kpis.monthlyEfficiencyPct === null ? 'Not entered this month' : `${(kpis.monthlyEfficiencyPct - kpis.targetEfficiencyPct >= 0 ? '+' : '')}${(kpis.monthlyEfficiencyPct - kpis.targetEfficiencyPct).toFixed(1)} points against target`}
               compact={tvFit}
             />
             <WbTile
@@ -879,7 +894,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="lg:col-span-5"
               compact={tvFit}
             >
-              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} plotH={chartPlotH} />
+              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={openLine} plotH={chartPlotH} />
             </WbPanel>
 
             <WbPanel
@@ -888,7 +903,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="lg:col-span-4"
               compact={tvFit}
             >
-              <EfficiencyByLineChart lines={activeLines} targetEff={kpis.targetEfficiencyPct} onSelectLine={setDeepDiveLine} plotH={chartPlotH} />
+              <EfficiencyByLineChart lines={activeLines} targetEff={kpis.targetEfficiencyPct} onSelectLine={openLine} plotH={chartPlotH} />
             </WbPanel>
 
             <WbPanel
@@ -945,7 +960,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           <div className="mt-2">
             <LiveLinePerformanceTable
               lines={lineSummaries}
-              onSelectLine={setDeepDiveLine}
+              onSelectLine={openLine}
               selectedFloor={selectedFloor}
               selectedPeriod={selectedPeriod}
             />
@@ -961,17 +976,17 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             {/* 1. Today OQL */}
             <WbTile
               label="Today OQL"
-              value={kpis.checkedGarments > 0 ? `${kpis.todayOqlPct.toFixed(2)}%` : '—'}
-              color={oqlColor(kpis.checkedGarments > 0 ? kpis.todayOqlPct : null, kpis.oqlCommitmentPct)}
-              sub={`Limit ≤ ${kpis.oqlCommitmentPct.toFixed(1)}% · ${kpis.defectiveGarments} def`}
+              value={kpis.todayOqlPct !== null ? `${kpis.todayOqlPct.toFixed(2)}%` : '—'}
+              color={oqlColor(kpis.todayOqlPct, kpis.oqlCommitmentPct)}
+              sub={kpis.todayOqlPct === null ? 'No audit yet' : `Limit ≤ ${kpis.oqlCommitmentPct.toFixed(1)}% · ${kpis.auditDefective} of ${kpis.auditChecked} pcs`}
               compact={tvFit}
             />
 
             {/* 2. Monthly OQL */}
             <WbTile
               label="Monthly OQL"
-              value={kpis.monthlyOqlPct !== undefined && kpis.monthlyOqlPct !== null ? `${kpis.monthlyOqlPct.toFixed(2)}%` : (kpis.todayOqlPct > 0 ? `${kpis.todayOqlPct.toFixed(2)}%` : '—')}
-              color={oqlColor(kpis.monthlyOqlPct ?? kpis.todayOqlPct, kpis.oqlCommitmentPct)}
+              value={kpis.monthlyOqlPct !== null ? `${kpis.monthlyOqlPct.toFixed(2)}%` : '—'}
+              color={oqlColor(kpis.monthlyOqlPct, kpis.oqlCommitmentPct)}
               sub={`Commitment ≤ ${kpis.oqlCommitmentPct.toFixed(1)}%`}
               compact={tvFit}
             />
@@ -988,8 +1003,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             {/* 4. Monthly DHU */}
             <WbTile
               label="Monthly DHU"
-              value={kpis.monthlyDhuPct !== undefined && kpis.monthlyDhuPct !== null ? `${kpis.monthlyDhuPct.toFixed(2)}%` : (kpis.todayDhuPct > 0 ? `${kpis.todayDhuPct.toFixed(2)}%` : '—')}
-              color={dhuColor(kpis.monthlyDhuPct ?? kpis.todayDhuPct, kpis.dhuLimitPct)}
+              value={kpis.monthlyDhuPct !== null ? `${kpis.monthlyDhuPct.toFixed(2)}%` : '—'}
+              color={dhuColor(kpis.monthlyDhuPct, kpis.dhuLimitPct)}
               sub={`Floor Limit ≤ ${kpis.dhuLimitPct.toFixed(1)}%`}
               compact={tvFit}
             />
@@ -997,7 +1012,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             {/* 5. Inspection Pass % */}
             <WbTile
               label="Inspection Pass %"
-              value={auditPassStats.rate !== null ? `${auditPassStats.rate.toFixed(1)}%` : (kpis.friPassRatePct > 0 ? `${kpis.friPassRatePct.toFixed(1)}%` : '—')}
+              value={auditPassStats.rate !== null ? `${auditPassStats.rate.toFixed(1)}%` : '—'}
               color={auditPassStats.rate === null ? WB_THEME.GREY : auditPassStats.rate >= 90 ? WB_THEME.GREEN : auditPassStats.rate >= 75 ? WB_THEME.AMBER : WB_THEME.RED}
               sub={`${auditPassStats.passed} pass / ${auditPassStats.done} audits (${auditPassStats.failed} fail)`}
               compact={tvFit}
@@ -1006,7 +1021,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             {/* 6. BS QA OQL */}
             <WbTile
               label="BS QA OQL"
-              value={`${kpis.bsQaOqlPct.toFixed(2)}%`}
+              value={kpis.bsQaOqlPct !== null ? `${kpis.bsQaOqlPct.toFixed(2)}%` : '—'}
               color={oqlColor(kpis.bsQaOqlPct, kpis.oqlCommitmentPct)}
               sub={`Target ≤ ${kpis.oqlCommitmentPct.toFixed(1)}%`}
               compact={tvFit}
@@ -1036,7 +1051,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 getColor={v => dhuColor(v, kpis.dhuLimitPct)}
                 formatVal={v => v.toFixed(1)}
                 limitVal={kpis.dhuLimitPct}
-                onSelectLine={setDeepDiveLine}
+                onSelectLine={openLine}
                 plotH={chartPlotH}
               />
             </WbPanel>
@@ -1053,7 +1068,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 getColor={v => oqlColor(v, kpis.oqlCommitmentPct)}
                 formatVal={v => `${v.toFixed(1)}%`}
                 limitVal={kpis.oqlCommitmentPct}
-                onSelectLine={setDeepDiveLine}
+                onSelectLine={openLine}
                 plotH={chartPlotH}
               />
             </WbPanel>
@@ -1097,7 +1112,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
             <WbPanel
               title="Main Defect, Worst Lines"
-              sub={`Top contributor: ${mainDefectName}`}
+              sub={mainDefectName ? `Top contributor: ${mainDefectName}` : 'No defects entered yet'}
               className="lg:col-span-3"
               compact={tvFit}
             >
@@ -1179,193 +1194,13 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         </div>
       )}
 
-      {/* ==================== PAGE 3: ALL (EXECUTIVE COMBINED SEWING WALLBOARD) ==================== */}
+      {/* ==================== PAGE 3: ALL (THE WHOLE FLOOR ON ONE SCREEN) ==================== */}
       {!isDept && page === 'ALL' && (
-        <div className={`flex-1 flex flex-col ${tvFit ? 'gap-1.5' : 'gap-2'}`}>
-          {/* Top 6 KPI Cards: Today Eff, Up-to-Date Eff, Today DHU, Up-to-Date DHU, Today OQL, Up-to-Date OQL */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {/* 1. Today Efficiency */}
-            <WbTile
-              label="Today Efficiency"
-              value={kpis.reportedLinesCount > 0 ? `${kpis.todayEfficiencyPct.toFixed(1)}%` : '—'}
-              color={effColor(kpis.reportedLinesCount > 0 ? kpis.todayEfficiencyPct : null, kpis.targetEfficiencyPct)}
-              sub={`Target: ${kpis.targetEfficiencyPct.toFixed(0)}%`}
-              compact={tvFit}
-            />
-
-            {/* 2. Monthly Efficiency */}
-            <WbTile
-              label="Monthly Efficiency"
-              value={kpis.monthlyEfficiencyPct > 0 ? `${kpis.monthlyEfficiencyPct.toFixed(1)}%` : '—'}
-              color={effColor(kpis.monthlyEfficiencyPct > 0 ? kpis.monthlyEfficiencyPct : null, kpis.targetEfficiencyPct)}
-              sub={`Target: ${kpis.targetEfficiencyPct.toFixed(0)}%`}
-              compact={tvFit}
-            />
-
-            {/* 3. Today DHU */}
-            <WbTile
-              label="Today DHU"
-              value={kpis.checkedGarments > 0 ? `${kpis.todayDhuPct.toFixed(2)}%` : '—'}
-              color={dhuColor(kpis.checkedGarments > 0 ? kpis.todayDhuPct : null, kpis.dhuLimitPct)}
-              sub={`Limit ≤ ${kpis.dhuLimitPct.toFixed(1)}% · ${kpis.totalDefects} defects`}
-              compact={tvFit}
-            />
-
-            {/* 4. Monthly DHU */}
-            <WbTile
-              label="Monthly DHU"
-              value={kpis.monthlyDhuPct !== undefined && kpis.monthlyDhuPct !== null ? `${kpis.monthlyDhuPct.toFixed(2)}%` : (kpis.todayDhuPct > 0 ? `${kpis.todayDhuPct.toFixed(2)}%` : '—')}
-              color={dhuColor(kpis.monthlyDhuPct ?? kpis.todayDhuPct, kpis.dhuLimitPct)}
-              sub={`Limit ≤ ${kpis.dhuLimitPct.toFixed(1)}%`}
-              compact={tvFit}
-            />
-
-            {/* 5. Today OQL */}
-            <WbTile
-              label="Today OQL"
-              value={kpis.checkedGarments > 0 ? `${kpis.todayOqlPct.toFixed(2)}%` : '—'}
-              color={oqlColor(kpis.checkedGarments > 0 ? kpis.todayOqlPct : null, kpis.oqlCommitmentPct)}
-              sub={`Commitment ≤ ${kpis.oqlCommitmentPct.toFixed(1)}%`}
-              compact={tvFit}
-            />
-
-            {/* 6. Monthly OQL */}
-            <WbTile
-              label="Monthly OQL"
-              value={kpis.monthlyOqlPct !== undefined && kpis.monthlyOqlPct !== null ? `${kpis.monthlyOqlPct.toFixed(2)}%` : (kpis.todayOqlPct > 0 ? `${kpis.todayOqlPct.toFixed(2)}%` : '—')}
-              color={oqlColor(kpis.monthlyOqlPct ?? kpis.todayOqlPct, kpis.oqlCommitmentPct)}
-              sub={`Commitment ≤ ${kpis.oqlCommitmentPct.toFixed(1)}%`}
-              compact={tvFit}
-            />
-          </div>
-
-          {/* Body Row 1: Line-wise Target vs Achievement + NPT (Non-Productive Time) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 flex-1">
-            <WbPanel
-              title="Line-wise Target vs Achievement"
-              sub={`Target vs Output · ${kpis.todayOutputPcs.toLocaleString()} / ${kpis.todayTargetPcs.toLocaleString()} pcs (${kpis.achievementPct.toFixed(0)}%)`}
-              right={
-                <div className="flex gap-1">
-                  <WbBadge text="≥95%" bg={WB_THEME.GREEN} fg="var(--wb-on-green)" />
-                  <WbBadge text="80-95%" bg={WB_THEME.AMBER} fg="var(--wb-on-amber)" />
-                  <WbBadge text="<80%" bg={WB_THEME.RED} fg="var(--wb-on-red)" />
-                </div>
-              }
-              className="lg:col-span-8"
-              compact={tvFit}
-            >
-              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} plotH={tvFit ? '140px' : '160px'} />
-            </WbPanel>
-
-            <WbPanel
-              top
-              title="NPT (Non-Productive Time) & Stoppages"
-              sub={`Total ${kpis.downtimeMinutes} min elapsed today`}
-              right={
-                <WbBadge
-                  text={`${openIncidents.length} open`}
-                  bg={openIncidents.length > 0 ? WB_THEME.RED : WB_THEME.GREEN}
-                  fg={openIncidents.length > 0 ? 'var(--wb-on-red)' : 'var(--wb-on-green)'}
-                />
-              }
-              className="lg:col-span-4"
-              compact={tvFit}
-            >
-              <div className="flex flex-col justify-between h-full gap-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <div className="text-[10px] font-extrabold uppercase mb-1" style={{ color: WB_THEME.MUTED }}>
-                      Downtime by Cause
-                    </div>
-                    <HorizontalRankBars
-                      rows={downtimeByCause.length > 0 ? downtimeByCause.map(d => ({
-                        label: d.cause,
-                        value: d.mins,
-                        text: `${d.mins}m`,
-                        color: WB_THEME.RED
-                      })) : [{ label: 'No downtime', value: 0, text: '0m', color: WB_THEME.GREEN }]}
-                      maxVal={Math.max(1, ...downtimeByCause.map(d => d.mins))}
-                    />
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-extrabold uppercase mb-1" style={{ color: WB_THEME.MUTED }}>
-                      Stoppages Status
-                    </div>
-                    <div className="flex flex-col justify-center h-full">
-                      {openIncidents.length === 0 ? (
-                        <div className="text-emerald-700 dark:text-emerald-400 font-black text-xs">
-                          ✓ All lines running smoothly (0 active stoppages)
-                        </div>
-                      ) : (
-                        <div className="text-red-700 dark:text-red-400 font-black text-xs">
-                          ⚠️ {openIncidents.length} line{openIncidents.length > 1 ? 's' : ''} currently stopped
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </WbPanel>
-          </div>
-
-          {/* Body Row 2: Weekly Quality Trend (Pass Rate & OQL Side-by-Side in Dual View) */}
-          <div className="flex-1 min-h-0">
-            <WbPanel
-              title="Weekly Quality Trend (BSBD QA/QC vs AQC)"
-              right={
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setWeeklyMetric('PASS_RATE')}
-                    className={`px-2.5 py-1 text-xs font-black rounded-md transition-all ${
-                      weeklyMetric === 'PASS_RATE'
-                        ? 'bg-[#002D62] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    🎯 Pass Rate %
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWeeklyMetric('OQL')}
-                    className={`px-2.5 py-1 text-xs font-black rounded-md transition-all ${
-                      weeklyMetric === 'OQL'
-                        ? 'bg-[#002D62] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    📉 OQL %
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWeeklyMetric('BOTH')}
-                    className={`px-2.5 py-1 text-xs font-black rounded-md transition-all ${
-                      weeklyMetric === 'BOTH'
-                        ? 'bg-[#002D62] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    ⊞ Both Graphs
-                  </button>
-                </div>
-              }
-              compact={tvFit}
-            >
-              {weeklyMetric === 'BOTH' ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-                  <div className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30">
-                    <WeeklyBsOqlChart records={sortedWeekly} commitment={kpis.oqlCommitmentPct} compact={true} metric="OQL" />
-                  </div>
-                  <div className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30">
-                    <WeeklyBsOqlChart records={sortedWeekly} commitment={kpis.oqlCommitmentPct} compact={true} metric="PASS_RATE" />
-                  </div>
-                </div>
-              ) : (
-                <WeeklyBsOqlChart records={sortedWeekly} commitment={kpis.oqlCommitmentPct} compact={tvFit} metric={weeklyMetric} />
-              )}
-            </WbPanel>
-          </div>
-        </div>
+        <FloorOverview
+          place={FLOOR_LABEL[selectedFloor]} period={selectedPeriod} kpis={kpis} lines={lineSummaries} hours={hourlySeries} finishing={finishing}
+          topDefects={topDefects} audits={auditPassStats} weekly={sortedWeekly} todayIso={todayW} onOpenLine={openLine} zoom={fitScale}
+          incidents={allIncidents.filter(i => floorMatches(i.floor, selectedFloor) && (i.status !== 'RESOLVED' || CalcForPeriod.isDateInPeriod(dhakaDate(i.startTimeMillis), todayW, selectedPeriod)))}
+        />
       )}
 
       {/* ==================== PAGE 4: TABLE (15-COLUMN LIVE LINE PERFORMANCE TABLE) ==================== */}
@@ -1373,7 +1208,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         <div className="flex-1 min-h-[72vh] overflow-auto">
           <LiveLinePerformanceTable
             lines={lineSummaries}
-            onSelectLine={setDeepDiveLine}
+            onSelectLine={openLine}
             selectedFloor={selectedFloor}
             selectedPeriod={selectedPeriod}
           />
@@ -1391,7 +1226,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             <div className="flex items-center justify-between border-b pb-2 shrink-0" style={{ borderColor: WB_THEME.LINE }}>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-black leading-tight text-white">
+                  <h3 className="text-base sm:text-lg font-black leading-tight">
                     {lineDisplayName(deepDiveLine.lineId)}
                   </h3>
                   <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
@@ -1399,7 +1234,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   </span>
                 </div>
                 <p style={{ color: WB_THEME.MUTED }} className="text-[11px] sm:text-xs mt-0.5 truncate">
-                  {deepDiveLine.styleNumber ? `${deepDiveLine.styleNumber} · ` : ''}SMV {deepDiveLine.smv.toFixed(1)} · Ops {deepDiveLine.operators} · Target {deepDiveLine.hourlyTarget}/hr ({deepDiveLine.target} day)
+                  {deepDiveLine.styleNumber ? `${deepDiveLine.styleNumber} · ` : ''}SMV {deepDiveLine.smv.toFixed(1)} · Ops {deepDiveLine.operators} · Target {deepDiveLine.hourlyTarget}/hr ({deepDiveLine.target} so far)
                 </p>
               </div>
               <button
@@ -1439,7 +1274,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 label="DAY OQL"
                 value={deepDiveLine.todayOqlPct !== null ? `${deepDiveLine.todayOqlPct.toFixed(2)}%` : '—'}
                 color={oqlColor(deepDiveLine.todayOqlPct)}
-                sub={`${deepDiveLine.defectiveGarments} defective`}
+                sub={deepDiveLine.auditChecked > 0 ? `${deepDiveLine.auditDefective} of ${deepDiveLine.auditChecked} pcs` : 'No audit yet'}
                 compact={true}
               />
               <WbTile
@@ -1478,7 +1313,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                       <td className="p-2 font-black whitespace-nowrap" style={{ color: WB_THEME.BLUE }}>
                         {r.label}
                       </td>
-                      <td className="p-2 text-right font-black whitespace-nowrap" style={{ color: r.output !== null ? (r.output >= deepDiveLine.hourlyTarget ? WB_THEME.GREEN : WB_THEME.AMBER) : WB_THEME.MUTED }}>
+                      <td className="p-2 text-right font-black whitespace-nowrap" style={{ color: r.output !== null ? (r.output >= (deepDiveLine.hourTargets?.[(hourNoOfSlot(deepDiveLine.lineId, r.slotKey) ?? 0) - 1] ?? deepDiveLine.hourlyTarget) ? WB_THEME.GREEN : WB_THEME.AMBER) : WB_THEME.MUTED }}>
                         {r.output !== null ? `${r.output} pcs` : '—'}
                       </td>
                       <td className="p-2 text-right font-semibold whitespace-nowrap">

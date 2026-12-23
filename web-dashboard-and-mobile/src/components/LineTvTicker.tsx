@@ -3,7 +3,7 @@ import { LineStation, LineTvStats } from '../services/lineTvStats';
 import { nptName } from '../data/masterData';
 import { DHU_LIMIT, TONE_KEY, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, nptItemTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
-interface News { text: string; tone: Tone }
+export interface News { text: string; tone: Tone }
 
 const POINTS: Array<{ id: LineStation; label: string }> = [
   { id: 'INLINE', label: 'In line' },
@@ -24,7 +24,9 @@ export function lineNews(s: LineTvStats): News[] {
     const gap = s.todayOutput - s.todayTargetDue;
     add(`Output ${num(s.todayOutput)} of ${num(s.todayTargetDue)}, ${gap < 0 ? `${num(-gap)} behind target` : gap > 0 ? `${num(gap)} ahead of target` : 'on target'}`, outputTone(s.todayOutput, s.todayTargetDue));
   }
-  if (s.neededPerHour) add(`${num(s.neededPerHour)} pieces needed every hour to reach ${num(s.dayTarget)} today`, neededTone(s.neededPerHour, s.hours[0]?.target ?? null));
+  if (s.neededPerHour) add(`${num(s.neededPerHour)} pieces needed every hour to reach ${num(s.dayTarget)} today`, neededTone(s.neededPerHour, s.dayTarget !== null ? s.dayTarget / s.plannedHours : null));
+  const next = s.jobs[s.jobs.findIndex(j => j.running) + 1];
+  if (s.jobs.length > 1 && next) add(`Next job ${[next.jobNo, next.styleNo].filter(Boolean).join(', ')}: ${num(next.target)} pieces in ${next.hours} hours`);
   const worked = s.hours.filter(h => h.output !== null).sort((a, b) => b.output! - a.output!);
   if (worked.length > 1) {
     const best = worked[0];
@@ -54,8 +56,9 @@ const SPEED = 6;
 const LETTER = 0.95;
 
 /** News that moves from the left edge to the right. It stays through slide changes, so every item gets its turn. */
-export const LineTvTicker: React.FC<{ stats: LineTvStats }> = ({ stats }) => {
-  const news = useMemo(() => lineNews(stats), [stats]);
+export const LineTvTicker: React.FC<{ stats: LineTvStats }> = ({ stats }) => <NewsTicker news={useMemo(() => lineNews(stats), [stats])} />;
+
+export const NewsTicker: React.FC<{ news: News[] }> = ({ news }) => {
   if (news.length === 0) return null;
   const width = news.reduce((a, n) => a + n.text.length * LETTER + 5, 0);
   // Two equal halves make the loop seamless, so one half must be wider than the screen.

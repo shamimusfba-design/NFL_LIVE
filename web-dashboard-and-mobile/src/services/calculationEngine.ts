@@ -11,6 +11,7 @@ import {
   FloorKpis,
   FloorManpowerRecord
 } from '../types';
+import { dayActuals, jobsOf, plannedJobAt } from './lineJobs';
 import {
   STANDARD_HOUR_SLOTS,
   floorMatches,
@@ -43,6 +44,9 @@ export interface HourlyWallboardBucket {
   dhuPct: number | null;
   oqlPct: number | null;
 }
+
+/** The calendar day in Bangladesh of a moment */
+export const dhakaDate = (millis: number): string => new Date(millis + 6 * 3600000).toISOString().slice(0, 10);
 
 export class CalculationEngine {
   public static isDateInPeriod(dateStr: string, todayIso: string, period: PeriodId): boolean {
@@ -88,7 +92,8 @@ export class CalculationEngine {
           finishingStaffCount: target?.finishingStaffCount || 0,
           includeHelpersInEfficiency: true,
           workingHoursSoFar: target?.workingHoursSoFar || 8,
-          totalShiftHours: target?.totalShiftHours || 8
+          totalShiftHours: target?.totalShiftHours || 8,
+          jobs: target?.jobs
         };
       })
       .filter(cfg => !onlyConfiguredOrReported || cfg.dailyTargetPcs > 0 || true);
@@ -101,16 +106,20 @@ export class CalculationEngine {
     incidents: IncidentRecord[],
     todayIso?: string,
     period: PeriodId = 'Today',
-    monthlyTargets: MonthlyTargetConfig[] = []
+    monthlyTargets: MonthlyTargetConfig[] = [],
+    setups: LineTargetConfig[] = []
   ): LinePerformanceSummary[] {
     return targetedConfigs.map(config => {
       const refDate = todayIso || config.date;
       const lineProds = productions.filter(
         p => p.lineId === config.lineId && (!refDate || this.isDateInPeriod(p.date, refDate, period))
       );
-      const lineQas = qualities.filter(
+      const allQas = qualities.filter(
         q => q.lineId === config.lineId && (!refDate || this.isDateInPeriod(q.date, refDate, period))
       );
+      // DHU comes from the hourly checks, OQL from the audits. The two are never mixed.
+      const lineQas = allQas.filter(q => !isAuditEntry(q));
+      const audits = allQas.filter(q => isAuditEntry(q));
 
       const hasReportedProd = lineProds.length > 0;
       const totalOutput = hasReportedProd
@@ -119,8 +128,20 @@ export class CalculationEngine {
 
       const isConfirmedZero = lineProds.some(p => p.isConfirmedZero || p.outputQty === 0);
 
-      // Distinct hours of production entered so far for this line
-      const reportedHoursCount = new Set(lineProds.map(p => p.hourSlot)).size;
+      // Every day is measured against its own set-up, every hour against the job sewn in it.
+      const ownSetups = setups.filter(t => t.lineId === config.lineId && t.dailyTargetPcs > 0).sort((a, b) => (a.date < b.date ? 1 : -1));
+      const setupOn = (date: string) => (date === config.date ? config : ownSetups.find(t => t.date <= date) || config);
+      const days = Array.from(new Set(lineProds.map(p => p.date))).map(date => {
+        const setup = setupOn(date);
+        const did = dayActuals(jobsOf(setup), config.lineId, lineProds.filter(p => p.date === date));
+        return { ...did, targetDue: Math.min(setup.dailyTargetPcs > 0 ? setup.dailyTargetPcs : Infinity, did.targetDue) };
+      });
+      const over = (pick: (d: (typeof days)[number]) => number) => days.reduce((a, d) => a + pick(d), 0);
+      const reportedHoursCount = over(d => d.hours);
+      const planned = ownSetups.filter(t => this.isDateInPeriod(t.date, refDate, period));
+      const dayPlan = planned.length > 0
+        ? { target: planned.reduce((a, t) => a + t.dailyTargetPcs, 0), hours: planned.reduce((a, t) => a + jobsOf(t).reduce((h, j) => h + j.hours, 0), 0) }
+        : null;
 
       const hourlyTarget =
         config.hourlyTargetPcs > 0
@@ -131,14 +152,11 @@ export class CalculationEngine {
           ? Math.round(config.dailyTargetPcs / 8)
           : 0;
 
-      // Target is dynamic: evaluated strictly for the number of hours of production entered so far
-      const currentTarget =
-        hasReportedProd && reportedHoursCount > 0
-          ? Math.min(
-              config.dailyTargetPcs > 0 ? config.dailyTargetPcs : Infinity,
-              hourlyTarget * reportedHoursCount
-            )
-          : (hasReportedProd ? hourlyTarget : 0);
+      // A line with several jobs today is measured hour by hour against the job sewn in that hour.
+      const dayJobs = period === 'Today' ? jobsOf(config) : [];
+
+      // The target covers only the hours of production entered so far
+      const currentTarget = over(d => d.targetDue);
 
       const targetDue = currentTarget;
 
@@ -147,16 +165,13 @@ export class CalculationEngine {
       const achievementPct =
         totalOutput !== null && currentTarget > 0
           ? Number(((totalOutput / currentTarget) * 100).toFixed(1))
-          : (totalOutput !== null && currentTarget === 0 ? 100 : null);
+          : null;
 
-      const earnedMinutes = totalOutput !== null ? totalOutput * (config.smv || 0) : 0;
-      const effectiveHours = reportedHoursCount > 0 ? reportedHoursCount : 1;
-      const totalManpower =
-        config.operatorsCount + config.helpersCount + (config.finishingStaffCount ?? 0);
-      const availableMinutes = totalManpower * effectiveHours * 60;
+      const earnedMinutes = over(d => d.earned);
+      const availableMinutes = over(d => d.available);
 
       const efficiencyPct =
-        totalOutput !== null && availableMinutes > 0 && config.smv > 0
+        totalOutput !== null && availableMinutes > 0
           ? Number(((earnedMinutes / availableMinutes) * 100).toFixed(1))
           : null;
 
@@ -172,10 +187,9 @@ export class CalculationEngine {
       const spotRecv = lineQas.reduce((s, q) => s + (q.spotReceived || 0), 0);
       const spotBal = Math.max(0, spotSent - spotRecv);
 
-      const todayOqlPct =
-        checkedGarments > 0
-          ? Number(((defectiveGarments / checkedGarments) * 100).toFixed(2))
-          : null;
+      const auditChecked = audits.reduce((s, q) => s + q.checkedGarments, 0);
+      const auditDefective = audits.reduce((s, q) => s + q.defectiveGarments, 0);
+      const todayOqlPct = auditChecked > 0 ? Number(((auditDefective / auditChecked) * 100).toFixed(2)) : null;
 
       const dhu =
         checkedGarments > 0
@@ -188,23 +202,15 @@ export class CalculationEngine {
 
       const cleanLineId = config.lineId.replace(/^Line\s*/i, '').trim();
       const lineMonthly = monthlyTargets.find(
-        m => (m.lineId === config.lineId || m.lineId === cleanLineId || m.lineId === 'Line ' + cleanLineId) && floorMatches(m.floor, config.floor)
+        m => (m.lineId === config.lineId || m.lineId === cleanLineId || m.lineId === 'Line ' + cleanLineId) && m.monthYear === (refDate || '').slice(0, 7) && floorMatches(m.floor, config.floor)
       );
 
-      const monthlyEfficiencyPct = lineMonthly?.actualEfficiencyPct ??
-        (lineMonthly?.targetEfficiencyPct ?? (efficiencyPct !== null ? Math.max(0, Number((efficiencyPct - 1.5).toFixed(1))) : 0));
+      const monthlyEfficiencyPct = lineMonthly?.actualEfficiencyPct ?? null;
+      const monthlyOqlPct = lineMonthly?.actualOqlPct ?? null;
+      const monthlyDhuPct = lineMonthly?.actualDhuPct ?? null;
 
-      const monthlyAchievePct = lineMonthly?.actualAchievePct ??
-        (lineMonthly?.targetAchievePct ?? (achievementPct !== null ? achievementPct : null));
-
-      const monthlyOqlPct = lineMonthly?.actualOqlPct ??
-        (lineMonthly?.targetOqlPct ?? (todayOqlPct !== null ? todayOqlPct : 0));
-
-      const monthlyDhuPct = lineMonthly?.actualDhuPct ??
-        (lineMonthly?.targetDhuPct ?? (dhu !== null ? dhu : 0));
-
-      const auditPassCount = lineQas.filter(q => isAuditEntry(q) && auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) === 'PASS').length;
-      const auditFailCount = lineQas.filter(q => isAuditEntry(q) && auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) === 'FAIL').length;
+      const auditPassCount = audits.filter(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) === 'PASS').length;
+      const auditFailCount = audits.filter(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) === 'FAIL').length;
 
       let reportingStatus: 'Complete' | 'Not reported' | 'In Progress' = 'Not reported';
       if (hasReportedProd) {
@@ -218,7 +224,11 @@ export class CalculationEngine {
         styleNumber: config.styleNumber,
         smv: config.smv,
         hourlyTarget,
+        ...(dayJobs.length > 1 ? { hourTargets: Array.from({ length: 15 }, (_, i) => plannedJobAt(dayJobs, i + 1).hourly) } : {}),
         target: currentTarget,
+        earnedMinutes,
+        availableMinutes,
+        dayPlan,
         dailyTarget: config.dailyTargetPcs,
         hoursReported: reportedHoursCount,
         targetDue,
@@ -231,8 +241,9 @@ export class CalculationEngine {
         todayOqlPct,
         monthlyOqlPct,
         monthlyEfficiencyPct,
-        monthlyAchievePct: monthlyAchievePct ?? undefined,
-        monthlyDhuPct: monthlyDhuPct ?? undefined,
+        monthlyDhuPct,
+        auditChecked,
+        auditDefective,
         auditPassCount,
         auditFailCount,
         dhu,
@@ -248,6 +259,7 @@ export class CalculationEngine {
         operators: config.operatorsCount,
         machines: config.machinesCount,
         helpers: config.helpersCount,
+        finishing: config.finishingStaffCount ?? 0,
         reportingStatus,
         openIncidentsCount: openIncidents,
         lastUpdate: lineProds.length > 0 ? 'Live Synced' : 'Not reported'
@@ -261,10 +273,11 @@ export class CalculationEngine {
     monthlyTargets: MonthlyTargetConfig[] = [],
     floor: FloorId = 'Sew 2',
     floorTotals: FloorManpowerRecord[] = [],
-    dateStr: string = ''
+    dateStr: string = '',
+    period: PeriodId = 'Today'
   ): FloorKpis {
     const totalFloorLinesCount = summaries.length;
-    const activeTargetLines = summaries.filter(s => s.target > 0 || s.output !== null || s.checkedGarments > 0);
+    const activeTargetLines = summaries.filter(s => s.target > 0 || s.output !== null || s.checkedGarments > 0 || s.auditChecked > 0);
     const targetedCount = activeTargetLines.length;
     const reportedSummaries = summaries.filter(s => s.output !== null);
     const reportedCount = reportedSummaries.length;
@@ -296,18 +309,12 @@ export class CalculationEngine {
     const achievementPct =
       todayTargetPcs > 0 ? Number(((todayOutputPcs / todayTargetPcs) * 100).toFixed(1)) : 0;
 
-    const effSum = reportedSummaries.reduce(
-      (s, i) => s + (i.efficiencyPct ? i.efficiencyPct * Math.max(1, i.operators) : 0),
-      0
-    );
-    const activeOps = reportedSummaries.reduce(
-      (s, i) => s + (i.efficiencyPct ? Math.max(1, i.operators) : 0),
-      0
-    );
-    const todayEfficiencyPct = activeOps > 0 ? Number((effSum / activeOps).toFixed(1)) : 0;
+    const earned = reportedSummaries.reduce((s, i) => s + i.earnedMinutes, 0);
+    const available = reportedSummaries.reduce((s, i) => s + i.availableMinutes, 0);
+    const todayEfficiencyPct = available > 0 ? Number(((earned / available) * 100).toFixed(1)) : 0;
 
     const floorMonthly = monthlyTargets.find(
-      m => !m.lineId && floorMatches(m.floor, floor)
+      m => !m.lineId && m.floor === floor && m.monthYear === dateStr.slice(0, 7)
     );
     // Today's target efficiency = weighted average of each line's target %:
     // total target minutes (hourly target x SMV) / total available minutes (manpower x 60), for lines set up today.
@@ -315,7 +322,7 @@ export class CalculationEngine {
     let targetMinutes = 0;
     let availableMinutes = 0;
     summaries.forEach(i => {
-      const manpower = (i.operators || 0) + (i.helpers || 0);
+      const manpower = (i.operators || 0) + (i.helpers || 0) + (i.finishing || 0);
       if (i.hourlyTarget > 0 && i.smv > 0 && manpower > 0) {
         targetMinutes += i.hourlyTarget * i.smv;
         availableMinutes += manpower * 60;
@@ -327,28 +334,20 @@ export class CalculationEngine {
     // Factory standard: DHU target below 4%, OQL target below 4.5%.
     const dhuLimitPct = 4.0;
     const oqlCommitmentPct = 4.5;
-    const bsQaOqlPct = floorMonthly?.bsQaOqlPct ?? 2.4;
-    const friPassRatePct = floorMonthly?.friPassRatePct ?? (reportedCount > 0 ? 98.5 : 0);
-
-    const monthlyEfficiencyPct = floorMonthly?.actualEfficiencyPct ??
-      (floorMonthly?.targetEfficiencyPct ?? (todayEfficiencyPct > 0 ? Number(Math.max(0, todayEfficiencyPct - 1.2).toFixed(1)) : targetEfficiencyPct));
-    const monthlyEfficiencyDelta = todayEfficiencyPct > 0 ? Number((todayEfficiencyPct - monthlyEfficiencyPct).toFixed(1)) : 0;
+    const bsQaOqlPct = floorMonthly?.bsQaOqlPct ?? null;
+    const monthlyEfficiencyPct = floorMonthly?.actualEfficiencyPct ?? null;
+    const monthlyDhuPct = floorMonthly?.actualDhuPct ?? null;
+    const monthlyOqlPct = floorMonthly?.actualOqlPct ?? null;
 
     const checkedGarments = summaries.reduce((s, i) => s + i.checkedGarments, 0);
     const defectiveGarments = summaries.reduce((s, i) => s + i.defectiveGarments, 0);
     const totalDefects = summaries.reduce((s, i) => s + i.totalDefects, 0);
 
-    const todayOqlPct =
-      checkedGarments > 0 ? Number(((defectiveGarments / checkedGarments) * 100).toFixed(2)) : 0;
+    const auditChecked = summaries.reduce((s, i) => s + i.auditChecked, 0);
+    const auditDefective = summaries.reduce((s, i) => s + i.auditDefective, 0);
+    const todayOqlPct = auditChecked > 0 ? Number(((auditDefective / auditChecked) * 100).toFixed(2)) : null;
     const todayDhuPct =
       checkedGarments > 0 ? Number(((totalDefects / checkedGarments) * 100).toFixed(2)) : 0;
-    const monthlyAchievePct = floorMonthly?.actualAchievePct ??
-      floorMonthly?.targetAchievePct ?? (achievementPct > 0 ? achievementPct : 95.0);
-    const monthlyDhuPct = floorMonthly?.actualDhuPct ??
-      floorMonthly?.targetDhuPct ?? (todayDhuPct > 0 ? todayDhuPct : dhuLimitPct);
-    const monthlyOqlPct = floorMonthly?.actualOqlPct ??
-      floorMonthly?.targetOqlPct ?? (todayOqlPct > 0 ? todayOqlPct : oqlCommitmentPct);
-
     const sewSent = summaries.reduce((s, i) => s + i.sewSent, 0);
     const sewRecv = summaries.reduce((s, i) => s + i.sewRecv, 0);
     const sewPending = Math.max(0, sewSent - sewRecv);
@@ -361,7 +360,7 @@ export class CalculationEngine {
     const reportingCoveragePct =
       targetedCount > 0 ? Math.round((reportedCount / targetedCount) * 100) : 0;
 
-    const floorIncidents = incidents.filter(i => floorMatches(i.floor, floor));
+    const floorIncidents = incidents.filter(i => floorMatches(i.floor, floor) && (i.status !== 'RESOLVED' || !dateStr || this.isDateInPeriod(dhakaDate(i.startTimeMillis), dateStr, period)));
     const openIncidentsCount = floorIncidents.filter(i => i.status !== 'RESOLVED').length;
     const downtimeMinutes = floorIncidents.reduce((sum, i) => {
       const end = i.endTimeMillis || Date.now();
@@ -372,8 +371,6 @@ export class CalculationEngine {
       todayEfficiencyPct,
       targetEfficiencyPct,
       monthlyEfficiencyPct,
-      monthlyEfficiencyDelta,
-      monthlyAchievePct,
       monthlyDhuPct,
       monthlyOqlPct,
       todayOutputPcs,
@@ -388,7 +385,8 @@ export class CalculationEngine {
       todayOqlPct,
       oqlCommitmentPct,
       bsQaOqlPct,
-      friPassRatePct,
+      auditChecked,
+      auditDefective,
       checkedGarments,
       defectiveGarments,
       totalDefects,
@@ -420,7 +418,7 @@ export class CalculationEngine {
     const hourlyTargetTotal = activeLines.reduce((s, l) => s + l.hourlyTarget, 0);
 
     const floorProds = productions.filter(
-      p => floorMatches(p.floor, floor) && this.isDateInPeriod(p.date, todayIso, period)
+      p => floorMatches(p.floor, floor) && !isFinishingUnit(p.lineId) && this.isDateInPeriod(p.date, todayIso, period)
     );
     const floorDhuQas = qualities.filter(
       q => !isAuditEntry(q) && floorMatches(q.floor, floor) && this.isDateInPeriod(q.date, todayIso, period)
@@ -448,7 +446,7 @@ export class CalculationEngine {
       // The target of an hour is the sum of the hourly targets of the lines that work that hour.
       const target = activeLines
         .filter(l => hourOptionsForLine(l.lineId).length >= k)
-        .reduce((s, l) => s + l.hourlyTarget, 0);
+        .reduce((s, l) => s + (l.hourTargets?.[k - 1] ?? l.hourlyTarget), 0);
 
       const output = slotProds.reduce((s, p) => s + p.outputQty, 0);
       const dhuChecked = slotDhuQas.reduce((s, q) => s + q.checkedGarments, 0);
@@ -457,33 +455,18 @@ export class CalculationEngine {
 
       const auditChecked = slotAuditQas.reduce((s, q) => s + q.checkedGarments, 0);
       const auditDefective = slotAuditQas.reduce((s, q) => s + q.defectiveGarments, 0);
-      const auditDefects = slotAuditQas.reduce((s, q) => s + q.totalDefects, 0);
 
-      const checked = dhuChecked > 0 ? dhuChecked : auditChecked;
-      const defective = dhuChecked > 0 ? dhuDefective : auditDefective;
-      const defects = dhuChecked > 0 ? dhuDefects : auditDefects;
-
-      const dhuPct =
-        dhuChecked > 0
-          ? Number(((dhuDefects / dhuChecked) * 100).toFixed(2))
-          : auditChecked > 0
-          ? Number(((auditDefects / auditChecked) * 100).toFixed(2))
-          : null;
-      const oqlPct =
-        auditChecked > 0
-          ? Number(((auditDefective / auditChecked) * 100).toFixed(2))
-          : dhuChecked > 0
-          ? Number(((dhuDefective / dhuChecked) * 100).toFixed(2))
-          : null;
+      const dhuPct = dhuChecked > 0 ? Number(((dhuDefects / dhuChecked) * 100).toFixed(2)) : null;
+      const oqlPct = auditChecked > 0 ? Number(((auditDefective / auditChecked) * 100).toFixed(2)) : null;
 
       result.push({
         slot24: String(k),
         label12h: `${ordinalHr(k)} hr`,
         target,
         output,
-        checked,
-        defective,
-        defects,
+        checked: dhuChecked,
+        defective: dhuDefective,
+        defects: dhuDefects,
         dhuPct,
         oqlPct
       });

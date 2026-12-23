@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   FloorId,
+  LineMasterItem,
+  PeriodId,
   LinePerformanceSummary,
   IncidentRecord,
   FloorKpis,
@@ -18,8 +20,16 @@ import {
 } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import { WeeklyBsOqlChart } from './TvDesktopDashboard';
+import { ExportPanel } from './ExportPanel';
+import { ExportRecords } from '../services/exportData';
+import { downloadFile } from '../services/excelFile';
 
 interface ReportsViewProps {
+  lines: LineMasterItem[];
+  /** Everything the app holds, for the Excel export */
+  exportRecords: ExportRecords;
+  selectedPeriod: PeriodId;
+  onSelectPeriod: (p: PeriodId) => void;
   selectedFloor: FloorId;
   kpis: FloorKpis;
   lineSummaries: LinePerformanceSummary[];
@@ -37,6 +47,10 @@ interface ReportsViewProps {
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
+  lines,
+  exportRecords,
+  selectedPeriod,
+  onSelectPeriod,
   selectedFloor,
   kpis,
   lineSummaries,
@@ -51,7 +65,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onDeleteQuality,
   onClose
 }) => {
-  const [periodType, setPeriodType] = useState<'Daily' | 'Weekly' | 'Monthly'>('Daily');
   const [reportSection, setReportSection] = useState<
     'PRODUCTION' | 'QUALITY' | 'HOURLY_LOG' | 'WEEKLY_OQL' | 'INCIDENTS'
   >('PRODUCTION');
@@ -104,6 +117,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const sanitizeCsvField = (val: any): string => {
     const str = String(val ?? '');
+    if (typeof val === 'number') return str;
     if (str.startsWith('=') || str.startsWith('+') || str.startsWith('-') || str.startsWith('@')) {
       return `"'${str.replace(/"/g, '""')}"`;
     }
@@ -272,24 +286,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       });
     }
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [
-        headers.map(sanitizeCsvField).join(','),
-        ...rows.map(r => r.map(sanitizeCsvField).join(','))
-      ].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    const csv = [headers, ...rows].map(r => r.map(sanitizeCsvField).join(',')).join('\n');
     const brand = isClientDemoSession() ? 'DEMO' : 'NFL';
-    link.setAttribute(
-      'download',
-      `${brand}_${reportSection}_${selectedFloor}_${periodType}_12h.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // The mark at the start makes Excel read Bangla and other letters correctly.
+    downloadFile(`${brand}_${reportSection}_${selectedFloor}_${selectedPeriod}.csv`.replace(/\s+/g, '-'), `\ufeff${csv}`, 'text/csv;charset=utf-8');
   };
 
   return (
@@ -316,12 +316,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="bg-slate-50 border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
           <div className="flex items-center gap-1.5">
             <span className="text-slate-500 uppercase">Period:</span>
-            {(['Daily', 'Weekly', 'Monthly'] as const).map(p => (
+            {(['Today', 'Yesterday', 'Week', 'Month'] as const).map(p => (
               <button
                 key={p}
-                onClick={() => setPeriodType(p)}
+                onClick={() => onSelectPeriod(p)}
                 className={`px-2.5 py-1 rounded-lg transition ${
-                  periodType === p
+                  selectedPeriod === p
                     ? 'bg-[#1976D2] text-white shadow-sm'
                     : 'bg-white text-slate-700 border'
                 }`}
@@ -359,12 +359,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             onClick={downloadCsv}
             className="bg-emerald-600 hover:bg-emerald-700 text-white font-black px-4 py-1.5 rounded-lg shadow-sm flex items-center gap-1.5 transition"
           >
-            <span>📥 Export CSV</span>
+            <span>This table (CSV)</span>
           </button>
         </div>
 
         {/* Report Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+          <ExportPanel lines={lines} floor={selectedFloor} loaded={exportRecords} demo={isClientDemoSession()} />
+
           {/* Executive Summary Card */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
             <div>
@@ -383,12 +385,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Today OQL %</div>
-              <div className="text-2xl font-black text-sky-600">{kpis.todayOqlPct}%</div>
+              <div className="text-2xl font-black text-sky-600">{kpis.todayOqlPct === null ? '—' : `${kpis.todayOqlPct}%`}</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Pass Rate (Week)</div>
               <div className="text-2xl font-black text-emerald-600">
-                {latestWeeklyRecord?.bsPassRatePct != null ? `${latestWeeklyRecord.bsPassRatePct.toFixed(1)}%` : '98.6%'}
+                {latestWeeklyRecord?.bsPassRatePct != null ? `${latestWeeklyRecord.bsPassRatePct.toFixed(1)}%` : '—'}
               </div>
               <div className="text-[10px] text-slate-400 font-semibold">Tgt: 100%</div>
             </div>
@@ -529,8 +531,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <td className="py-2 px-3 text-right">{l.hourlyTarget}</td>
                         <td className="py-2 px-3 text-right">{l.target}</td>
                         <td className="py-2 px-3 text-right font-black">{l.output ?? '—'}</td>
-                        <td className="py-2 px-3 text-right">{l.achievementPct ?? '—'}%</td>
-                        <td className="py-2 px-3 text-right font-black">{l.efficiencyPct ?? '—'}%</td>
+                        <td className="py-2 px-3 text-right">{l.achievementPct === null ? '—' : `${l.achievementPct}%`}</td>
+                        <td className="py-2 px-3 text-right font-black">{l.efficiencyPct === null ? '—' : `${l.efficiencyPct}%`}</td>
                       </tr>
                     ))}
 
@@ -540,8 +542,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <td className="py-2 px-3 font-black text-[#002D62]">{l.lineId}</td>
                         <td className="py-2 px-3 text-right">{l.checkedGarments}</td>
                         <td className="py-2 px-3 text-right">{l.defectiveGarments}</td>
-                        <td className="py-2 px-3 text-right font-bold">{l.todayOqlPct ?? '—'}%</td>
-                        <td className="py-2 px-3 text-right font-bold">{l.dhu ?? '—'}%</td>
+                        <td className="py-2 px-3 text-right font-bold">{l.todayOqlPct === null ? '—' : `${l.todayOqlPct}%`}</td>
+                        <td className="py-2 px-3 text-right font-bold">{l.dhu === null ? '—' : `${l.dhu}%`}</td>
                         <td className="py-2 px-3 text-right font-black text-amber-700">{l.sewBal}</td>
                         <td className="py-2 px-3 text-right font-black text-sky-700">{l.spotBal}</td>
                       </tr>

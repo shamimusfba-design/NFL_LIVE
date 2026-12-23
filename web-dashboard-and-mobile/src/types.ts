@@ -45,7 +45,31 @@ export interface LineMasterItem {
   floor: PhysicalFloor;
   aliases?: string[];
   isActive: boolean;
+  /** The day the line was closed. A target saved for a later day opens it again. */
+  closedOn?: string;
   notes?: string;
+}
+
+/** One job in a sewing line's day. Jobs run one after another, each for its own hours. */
+export interface LineJob {
+  jobNo: string;
+  buyer: string;
+  /** Buyer style number */
+  styleNo: string;
+  item: string;
+  smv: number;
+  hours: number;
+  targetPct: number;
+  operators: number;
+  helpers: number;
+  finishing: number;
+  reqOperators: number;
+  reqHelpers: number;
+  orderQty: number;
+  /** Total pieces of this job given to the line up to now */
+  inputQty: number;
+  /** Pieces this line had already made of the job before its Job No was first entered here */
+  earlierOutputQty: number;
 }
 
 export interface LineTargetConfig {
@@ -75,6 +99,8 @@ export interface LineTargetConfig {
   inputQty?: number;
   /** Pieces this line had already made of the job before its Job No was first entered here */
   earlierOutputQty?: number;
+  /** Every job of the day in running order. The fields above then hold the day's totals and averages. */
+  jobs?: LineJob[];
   isDemo?: boolean;
 }
 
@@ -116,6 +142,9 @@ export interface ProductionEntryRecord {
   hourSlot: string;
   styleNumber: string;
   outputQty: number;
+  /** The job sewn in this hour, when the line has more than one today */
+  jobNo?: string;
+  styleNo?: string;
   isConfirmedZero: boolean;
   remarks?: string;
   reportedBy: string;
@@ -211,24 +240,34 @@ export interface LinePerformanceSummary {
   styleNumber: string;
   smv: number;
   hourlyTarget: number;
+  /** Target of each hour of today, first hour first. Differs from hourlyTarget when the line changes job. */
+  hourTargets?: number[];
   target: number;
   dailyTarget?: number;
   hoursReported?: number;
   targetDue: number;
   output: number | null;
+  /** Minutes of work in the pieces made, and minutes the people were there for */
+  earnedMinutes: number;
+  availableMinutes: number;
+  /** Target of the whole day and its hours. Null when no target is set for that day. */
+  dayPlan: { target: number; hours: number } | null;
   isConfirmedZero: boolean;
   gap: number;
   achievementPct: number | null;
   efficiencyPct: number | null;
   targetEfficiencyPct: number;
   todayOqlPct: number | null;
-  monthlyOqlPct: number;
-  monthlyEfficiencyPct: number;
-  monthlyAchievePct?: number;
-  monthlyDhuPct?: number;
+  /** This month's typed figures. Null when nobody has typed them. */
+  monthlyOqlPct: number | null;
+  monthlyEfficiencyPct: number | null;
+  monthlyDhuPct: number | null;
   auditPassCount?: number;
   auditFailCount?: number;
   dhu: number | null;
+  /** Pieces of the hourly checks. Audits are counted apart and give the OQL. */
+  auditChecked: number;
+  auditDefective: number;
   checkedGarments: number;
   defectiveGarments: number;
   totalDefects: number;
@@ -241,6 +280,7 @@ export interface LinePerformanceSummary {
   operators: number;
   machines: number;
   helpers: number;
+  finishing: number;
   reportingStatus: 'Complete' | 'Not reported' | 'In Progress';
   openIncidentsCount: number;
   lastUpdate: string;
@@ -249,11 +289,10 @@ export interface LinePerformanceSummary {
 export interface FloorKpis {
   todayEfficiencyPct: number;
   targetEfficiencyPct: number;
-  monthlyEfficiencyPct: number;
-  monthlyEfficiencyDelta: number;
-  monthlyAchievePct?: number;
-  monthlyDhuPct?: number;
-  monthlyOqlPct?: number;
+  /** This month's typed figures. Null when nobody has typed them. */
+  monthlyEfficiencyPct: number | null;
+  monthlyDhuPct: number | null;
+  monthlyOqlPct: number | null;
   todayOutputPcs: number;
   todayTargetPcs: number;
   todayTargetDuePcs: number;
@@ -263,10 +302,12 @@ export interface FloorKpis {
   helpersCount: number;
   todayDhuPct: number;
   dhuLimitPct: number;
-  todayOqlPct: number;
+  /** From audits only. Null when there was no audit. */
+  todayOqlPct: number | null;
   oqlCommitmentPct: number;
-  bsQaOqlPct: number;
-  friPassRatePct: number;
+  bsQaOqlPct: number | null;
+  auditChecked: number;
+  auditDefective: number;
   checkedGarments: number;
   defectiveGarments: number;
   totalDefects: number;

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineMasterItem } from '../types';
 import { getBangladeshTodayIso, hourNoOfSlot, isDepartmentFloor, isFinishingUnit, nptName } from '../data/masterData';
 import { LineHourRow, LineStation, LineTvStats, computeLineTvStats } from '../services/lineTvStats';
+import { LineTargetPanel } from './LineTargetPanel';
 import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
 import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
@@ -39,10 +40,14 @@ interface TileProps {
   icon?: IconName;
   /** Draws a bar along the foot, filled to this percentage */
   bar?: number | null;
+  /** Makes the whole tile a button */
+  onOpen?: () => void;
 }
 
-const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar }) => (
-  <div className={`ltv-tile ltv-${tone || hue}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
+export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar, onOpen }) => {
+  const Box = onOpen ? 'button' : 'div';
+  return (
+  <Box {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`ltv-tile ltv-${tone || hue}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
@@ -51,10 +56,11 @@ const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, ton
     </div>
     {icon && <Icon name={icon} />}
     {typeof bar === 'number' && <div className="ltv-progress"><i style={{ width: `${Math.max(0, Math.min(100, bar))}%` }} /></div>}
-  </div>
-);
+  </Box>
+  );
+};
 
-const Row: React.FC<{ size: number; columns: string; className?: string; children: React.ReactNode }> = ({ size, columns, className = '', children }) => (
+export const Row: React.FC<{ size: number; columns: string; className?: string; children: React.ReactNode }> = ({ size, columns, className = '', children }) => (
   <div className={`ltv-row ${className}`} style={{ flex: `${size} 1 0`, gridTemplateColumns: columns }}>{children}</div>
 );
 const equal = (n: number) => `repeat(${n}, minmax(0, 1fr))`;
@@ -131,8 +137,8 @@ const HourTable: React.FC<{ stats: LineTvStats; mode: LineTvMode; height: number
 };
 
 /** One column per hour, coloured by result, with the target or limit drawn across it. The table beside it holds the same numbers. */
-const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: number; value: number | null; tone: Tone }>; mark: number | null; format: (v: number | null) => string; /** Shows the target as a pale column behind every hour */ ghost?: boolean }> = ({ title, lineLabel, rows, mark, format, ghost }) => {
-  const top = Math.max(mark || 0, ...rows.map(r => r.value || 0)) * 1.15 || 1;
+export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: number; value: number | null; tone: Tone; /** This hour's own target, when the hours differ */ target?: number }>; mark: number | null; format: (v: number | null) => string; /** Shows the target as a pale column behind every hour */ ghost?: boolean }> = ({ title, lineLabel, rows, mark, format, ghost }) => {
+  const top = Math.max(mark || 0, ...rows.map(r => Math.max(r.value || 0, r.target || 0))) * 1.15 || 1;
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
@@ -140,7 +146,7 @@ const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: 
         {mark !== null && <div className="ltv-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
         {rows.map((r, i) => (
           <div key={r.no} className="ltv-col">
-            {mark !== null && ghost && <div className="ltv-ghost" style={{ height: `${(mark / top) * 100}%` }} />}
+            {ghost && (r.target ?? mark) !== null && <div className="ltv-ghost" style={{ height: `${((r.target ?? mark)! / top) * 100}%` }} />}
             {r.value !== null && (
               <div className={`ltv-bar ltv-${r.tone || 'slate'}`} style={{ height: `${(r.value / top) * 100}%`, animationDelay: `${0.25 + i * 0.07}s` }}>
                 {rows.length <= 10 && <b>{format(r.value)}</b>}
@@ -259,14 +265,14 @@ const TopNpt: React.FC<{ stats: LineTvStats; ring?: boolean }> = ({ stats: s, ri
 };
 
 /** One slide: takes finished numbers and fills the screen with them. */
-export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; currentHour: number | null; station: LineStation; onStation: (station: LineStation) => void; header: React.ReactNode }> = ({ stats: s, mode, currentHour, station, onStation, header }) => {
+export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; currentHour: number | null; station: LineStation; onStation: (station: LineStation) => void; header: React.ReactNode; onTarget?: () => void }> = ({ stats: s, onTarget, mode, currentHour, station, onStation, header }) => {
   const effTone = effToneFor(s.smv, s.targetEfficiencyPct);
   const minus = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
   const partOf = (a: number | null, b: number | null) => (a === null || !b ? null : (a / b) * 100);
   const wip = minus(s.inputQty, s.outputQty);
 
   const achieved = <Tile icon="flag" bar={partOf(s.todayOutput, s.dayTarget)} label="Total achieved" value={s.todayOutput} tone={outputTone(s.todayOutput, s.todayTargetDue)} note={`Day target ${num(s.dayTarget)}`} />;
-  const dueTarget = <Tile icon="target" label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" />;
+  const dueTarget = <Tile icon="target" label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" onOpen={onTarget} />;
   const quantities = (
     <>
       <Tile icon="order" label="Order quantity" value={s.orderQty} hue="slate" note="Whole job" />
@@ -300,8 +306,9 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
     </Row>
   );
   const table = (height: number) => <HourTable stats={s} mode={mode} height={height} currentHour={currentHour} effTone={effTone} />;
+  const hourTargets = new Set(s.hours.map(h => h.target));
   const outputChart = (
-    <HourChart ghost title="Output by hour" lineLabel="Target" mark={s.hours[0]?.target ?? null} format={num}
+    <HourChart ghost title="Output by hour" lineLabel={hourTargets.size > 1 ? 'Average target' : 'Target'} mark={hourTargets.size > 1 && s.dayTarget ? Math.round(s.dayTarget / s.plannedHours) : s.hours[0]?.target ?? null} format={num}
       rows={s.hours.map(h => ({ no: h.no, value: h.output, tone: perfTone(h.performancePct) }))} />
   );
   const stoppage = <Tile icon="clock" label="NPT today" value={s.stoppedMinutes} format={v => `${num(v)} min`} tone={s.openStoppages.length > 0 ? 'bad' : s.stoppedMinutes === 0 ? 'good' : nptTone(s.nptPct) || 'warn'} />;
@@ -342,7 +349,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
               <Tile icon="balance" label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
             </Row>
             <Row size={4.2} columns={equal(5)} className="ltv-slim">
-              <Tile icon="target" label="Day target" value={s.dayTarget} hue="indigo" />
+              <Tile icon="target" label="Day target" value={s.dayTarget} hue="indigo" onOpen={onTarget} />
               <Tile icon="trend" label="Needed per hour" value={s.neededPerHour} hue="violet" tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
               <Tile icon="flag" label="Expected today" value={s.expectedDayOutput} tone={outputTone(s.expectedDayOutput, s.dayTarget)} />
               <Tile icon="check" label="Checked by QC" value={s.checkedPcs} hue="slate" />
@@ -426,10 +433,10 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
     <header className="ltv-head">
       <div className="ltv-sign"><Icon name="machine" />Line {lineId}</div>
       <div className="ltv-facts">
-        <div className="ltv-fact"><span>Job no</span><b>{stats?.jobNo || '—'}</b></div>
+        <div className="ltv-fact"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
         <div className="ltv-fact"><span>Style no</span><b>{stats?.styleNo || '—'}</b></div>
         {stats?.item && <div className="ltv-fact"><span>Item</span><b>{stats.item}</b></div>}
-        {stats?.smv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.smv}</b></div>}
+        {stats?.jobSmv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.jobSmv}</b></div>}
         {stats?.manpower && <div className="ltv-fact ltv-firm"><span>Manpower</span><b>{stats.manpower}</b></div>}
         {stats && <div className="ltv-fact ltv-firm ltv-plan"><span>Planned today</span><b>{stats.hasTargetToday ? `${stats.plannedHours} hours` : 'Not set'}</b></div>}
       </div>
@@ -443,7 +450,7 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
 
 const unit = () => (typeof window === 'undefined' ? 19.2 : window.innerWidth < 768 && window.innerHeight > window.innerWidth ? 11 : Math.min(window.innerWidth / 100, window.innerHeight / 56.25));
 
-const goFullScreen = () => {
+export const goFullScreen = () => {
   try {
     void document.documentElement.requestFullscreen?.()?.catch(() => {});
   } catch {
@@ -460,12 +467,14 @@ interface LineTvProps {
   onStationChange: (station: LineStation) => void;
   onToggleTheme: () => void;
   onChangeLine: () => void;
+  /** Goes to the line before (-1) or after (1) this one on the same floor */
+  onStep: (by: 1 | -1) => void;
   onClose: () => void;
   /** Demo screens show this data and never open the cloud. */
   demoData?: LineLiveData;
 }
 
-export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onClose, demoData }) => {
+export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData }) => {
   // The slide on screen. It moves by itself when a slide time is set, so it is kept apart from the chosen start mode.
   const [mode, setMode] = useState(startMode);
   useEffect(() => setMode(startMode), [startMode]);
@@ -483,6 +492,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   const [u, setU] = useState(unit);
   const [isFull, setIsFull] = useState(() => Boolean(document.fullscreenElement));
   const [controls, setControls] = useState(true);
+  const [showTarget, setShowTarget] = useState(false);
   const hideTimer = useRef<number>();
   const todayIso = useMemo(() => getBangladeshTodayIso(), [Math.floor(now.getTime() / 1000)]);
 
@@ -568,19 +578,26 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   return (
     <div className={`ltv${controls ? '' : ' ltv-quiet'}`} style={{ ['--u' as any]: `${u}px` }}>
       {stats ? (
-        <LineTvBoard stats={stats} mode={mode} station={station} onStation={onStationChange} currentHour={currentHour} header={header} />
+        <LineTvBoard onTarget={() => setShowTarget(true)} stats={stats} mode={mode} station={station} onStation={onStationChange} currentHour={currentHour} header={header} />
       ) : (
         <>{header}<div className="ltv-wait">{connected ? `Loading line ${line.id}…` : 'No connection. This page fills in when the internet is back.'}</div></>
+      )}
+      {showTarget && source && (
+        <LineTargetPanel lineId={line.id} setup={source.setups.find(t => t.lineId === line.id && t.date === todayIso && t.dailyTargetPcs > 0)}
+          productions={source.productions.filter(p => p.lineId === line.id && p.date === todayIso)} onClose={() => setShowTarget(false)} />
       )}
       <div className={`ltv-controls${controls ? ' ltv-show' : ''}`}>
         {MODES.map(m => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => { setMode(m.id); onViewChange(m.id, slideSec); }}>{m.label}</button>)}
         <span className="ltv-gap" />
         {SLIDES.map(x => <button key={x.sec} type="button" aria-pressed={slideSec === x.sec} onClick={() => onViewChange(mode, x.sec)}>{x.label}</button>)}
         <span className="ltv-gap" />
+        <button type="button" onClick={() => setShowTarget(true)}>Target</button>
         <button type="button" onClick={() => (isFull ? void document.exitFullscreen() : goFullScreen())}>{isFull ? 'Exit full screen' : 'Full screen'}</button>
         <button type="button" onClick={onToggleTheme}>Day / night</button>
-        <button type="button" onClick={onChangeLine}>Change line</button>
-        <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); }}>Close</button>
+        <button type="button" onClick={() => onStep(-1)}>Previous line</button>
+        <button type="button" onClick={() => onStep(1)}>Next line</button>
+        <button type="button" onClick={onChangeLine}>Choose line</button>
+        <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); }}>Back to dashboard</button>
       </div>
     </div>
   );
