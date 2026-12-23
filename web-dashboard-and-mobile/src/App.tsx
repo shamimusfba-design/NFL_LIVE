@@ -21,6 +21,7 @@ import {
   floorMatches,
   lineDisplayName,
   isAuditEntry,
+  qualityKindOf,
   auditResultOf,
   hourLabelOfSlot,
   normalizeHourSlot24h,
@@ -57,7 +58,8 @@ import {
 } from './services/firebaseLiveSync';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
-import { LineTv, LineTvMode, LineTvPicker } from './components/LineTv';
+import { LineStation } from './services/lineTvStats';
+import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -91,13 +93,15 @@ const STORAGE_KEYS = {
   LINE_MASTER: 'nfl_desktop_line_master_v1'
 };
 
-/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality */
-function readLineTvAddress(): { lineId: string | null; mode: LineTvMode } {
+/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality&slide=30&at=inline */
+function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSec: LineTvSlide; station: LineStation } {
   const q = new URLSearchParams(window.location.search);
   const mode = (q.get('show') || '').toUpperCase();
   return {
     lineId: q.get('line')?.trim().toUpperCase() || null,
-    mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH'
+    mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH',
+    slideSec: q.get('slide') === 'off' ? 0 : q.get('slide') === '60' ? 60 : 30,
+    station: q.get('at') === 'inline' ? 'INLINE' : 'END'
   };
 }
 
@@ -161,9 +165,13 @@ export default function App() {
     if (lineTv.lineId) {
       url.searchParams.set('line', lineTv.lineId);
       url.searchParams.set('show', lineTv.mode.toLowerCase());
+      url.searchParams.set('at', lineTv.station === 'INLINE' ? 'inline' : 'end');
+      url.searchParams.set('slide', lineTv.slideSec ? String(lineTv.slideSec) : 'off');
     } else if (url.searchParams.has('line')) {
       url.searchParams.delete('line');
       url.searchParams.delete('show');
+      url.searchParams.delete('slide');
+      url.searchParams.delete('at');
     }
     if (url.href !== window.location.href) window.history.replaceState(null, '', url);
   }, [lineTv]);
@@ -194,7 +202,9 @@ export default function App() {
 
   const [targets, setTargets] = useState<LineTargetConfig[]>([]);
   const [productions, setProductions] = useState<ProductionEntryRecord[]>([]);
-  const [qualities, setQualities] = useState<QualityEntryRecord[]>([]);
+  const [allQualities, setQualities] = useState<QualityEntryRecord[]>([]);
+  // Every floor figure is end-line DHU plus audits. In-line checks are used only by the entry form and the line TV.
+  const qualities = useMemo(() => allQualities.filter(q => qualityKindOf(q) !== 'INLINE'), [allQualities]);
   const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
   const [weeklyQuality, setWeeklyQuality] = useState<WeeklyQualityRecord[]>([]);
   const [monthlyTargets, setMonthlyTargets] = useState<MonthlyTargetConfig[]>([]);
@@ -348,9 +358,9 @@ export default function App() {
   useEffect(() => {
     if (isClientDemo) return;
     try {
-      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(qualities));
+      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(allQualities));
     } catch {}
-  }, [qualities, isClientDemo]);
+  }, [allQualities, isClientDemo]);
 
   useEffect(() => {
     if (isClientDemo) return;
@@ -990,13 +1000,13 @@ export default function App() {
       return;
     }
     const normSlot = normalizeHourSlot24h(entry.hourSlot);
-    const entryIsAudit = isAuditEntry({ hourSlot: normSlot, entryType: entry.entryType });
-    const prevExisting = qualities.find(
+    const kind = qualityKindOf({ hourSlot: normSlot, entryType: entry.entryType });
+    const prevExisting = allQualities.find(
       q =>
         q.lineId === entry.lineId &&
         q.date === entry.date &&
         normalizeHourSlot24h(q.hourSlot) === normSlot &&
-        isAuditEntry(q) === entryIsAudit
+        qualityKindOf(q) === kind
     );
     const newRecord: QualityEntryRecord = {
       ...entry,
@@ -1013,7 +1023,7 @@ export default function App() {
           q.lineId === newRecord.lineId &&
           q.date === newRecord.date &&
           normalizeHourSlot24h(q.hourSlot) === normSlot &&
-          isAuditEntry(q) === isAuditEntry(newRecord)
+          qualityKindOf(q) === kind
         )
       )
     ]);
@@ -1296,11 +1306,14 @@ export default function App() {
           key={lineTvLine.id}
           line={lineTvLine}
           mode={lineTv.mode}
-          onModeChange={mode => setLineTv(prev => ({ ...prev, mode }))}
+          slideSec={lineTv.slideSec}
+          onViewChange={(mode, slideSec) => setLineTv(prev => ({ ...prev, mode, slideSec }))}
+          station={lineTv.station}
+          onStationChange={station => setLineTv(prev => ({ ...prev, station }))}
           onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
           onChangeLine={() => setShowLinePicker(true)}
           onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
-          demoData={isClientDemo ? { setups: targets, productions, qualities } : undefined}
+          demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
         />
         {linePicker}
       </>
@@ -1795,7 +1808,7 @@ export default function App() {
           module={entryModule}
           targets={targets}
           productions={productions}
-          qualities={qualities}
+          qualities={allQualities}
           allowedLines={currentUser.allowedLines ?? null}
           lockedFloor={lockedFloor}
           floorTotals={floorTotals}

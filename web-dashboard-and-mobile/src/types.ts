@@ -131,8 +131,9 @@ export interface QualityDefectItem {
 
 /** An operator whose work was found defective in one hour's QC check. */
 export interface DefectiveOperatorItem {
-  operatorId: string;
-  name?: string;
+  name: string;
+  /** The operation the person sews, e.g. "Neck join" */
+  process: string;
   defects: number;
 }
 
@@ -160,8 +161,8 @@ export interface QualityEntryRecord {
   revision: number;
   isDemo?: boolean;
   auditResult?: 'PASS' | 'FAIL';
-  /** 'AUDIT' = hourly OQL audit record, 'DHU' (or missing) = hourly DHU QC record. */
-  entryType?: 'DHU' | 'AUDIT';
+  /** 'AUDIT' = hourly OQL audit, 'INLINE' = hourly in-line DHU check, 'DHU' (or missing) = hourly end-line DHU check. */
+  entryType?: 'DHU' | 'AUDIT' | 'INLINE';
 }
 
 export type IncidentCategory =

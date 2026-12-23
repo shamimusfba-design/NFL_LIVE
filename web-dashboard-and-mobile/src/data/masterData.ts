@@ -185,6 +185,14 @@ export function isAuditEntry(q: { hourSlot: string; entryType?: string | null })
   return q.entryType === 'AUDIT' || isBiHourlyAuditSlot(q.hourSlot);
 }
 
+export type QualityKind = 'END' | 'INLINE' | 'AUDIT';
+
+/** Which check a record belongs to. Hourly DHU records from before in-line entry existed are end-line checks. */
+export function qualityKindOf(q: { hourSlot: string; entryType?: string | null }): QualityKind {
+  if (q.entryType === 'INLINE') return 'INLINE';
+  return isAuditEntry(q) ? 'AUDIT' : 'END';
+}
+
 export function isBiHourlyAuditSlot(rawSlot: string): boolean {
   const parsed = parseSlotHours24(rawSlot);
   if (!parsed) return false;
@@ -580,8 +588,8 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       ],
       totalDefects: defectsCount,
       defectiveOperators: [
-        { operatorId: `OP-${100 + idx}`, defects: defectsCount - 1 },
-        { operatorId: `OP-${200 + idx}`, defects: 1 }
+        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1 },
+        { name: 'Operator B', process: 'Neck join', defects: 1 }
       ],
       defectSent: sewSent,
       defectReceived: sewRecv,
@@ -593,6 +601,27 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       timestamp: Date.now() - 3600_000,
       revision: 1,
       isDemo: true
+    });
+
+    // An in-line check of the same hour
+    qualities.push({
+      ...qualities[qualities.length - 1],
+      id: `demo-inqa-${line.id}-${dateStr}`,
+      submissionId: `demo-inqa-${line.id}-${dateStr}`,
+      entryType: 'INLINE',
+      checkedGarments: 60,
+      defectiveGarments: 2,
+      totalDefects: 3,
+      defects: [
+        { defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length], count: 2 },
+        { defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length], count: 1 }
+      ],
+      defectiveOperators: [{ name: 'Operator C', process: 'Bottom hem', defects: 3 }],
+      defectSent: 0,
+      defectReceived: 0,
+      spotSent: 0,
+      spotReceived: 0,
+      remarks: 'Demo in-line check'
     });
 
     // Also seed a Bi-Hourly Audit (2-Hr OQL) record

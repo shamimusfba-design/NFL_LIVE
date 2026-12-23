@@ -1,5 +1,5 @@
-import { LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
-import { hourNoOfSlot, hourOptionsForLine, isAuditEntry } from '../data/masterData';
+import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
+import { auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** A normal working day. Hours after this are overtime and get a row only once they are worked. */
 const NORMAL_HOURS = 8;
@@ -11,13 +11,11 @@ export interface LineHourRow {
   reported: boolean;
   target: number | null;
   output: number | null;
-  totalTarget: number | null;
-  totalOutput: number | null;
   efficiencyPct: number | null;
   performancePct: number | null;
-  /** A quality check was entered for this hour */
+  /** An end-line check was entered for this hour */
   checkedIn: boolean;
-  dhuPct: number | null;
+  dhuPct: Record<LineStation, number | null>;
   oqlPct: number | null;
   defectSent: number | null;
   defectReceived: number | null;
@@ -26,6 +24,16 @@ export interface LineHourRow {
   spotSent: number | null;
   spotReceived: number | null;
   spotBalance: number | null;
+}
+
+/** One DHU check point of the line */
+export type LineStation = 'INLINE' | 'END';
+
+export interface StationStats {
+  todayDhuPct: number | null;
+  weeklyDhuPct: number | null;
+  topDefects: Array<{ name: string; count: number; dhuPct: number }>;
+  topOperators: Array<{ name: string; process: string; defects: number; dhuPct: number }>;
 }
 
 export interface LineTvStats {
@@ -40,19 +48,32 @@ export interface LineTvStats {
   /** Pieces of the running job made by this line up to now. Null until a Job No is set. */
   outputQty: number | null;
   todayOutput: number | null;
+  /** Target of the hours reported so far */
   todayTargetDue: number | null;
+  dayTarget: number | null;
+  /** Pieces per hour needed in the hours left to reach the day target. Null when the day is over. */
+  neededPerHour: number | null;
+  /** Day total if the line keeps today's average hour */
+  expectedDayOutput: number | null;
+  smv: number | null;
+  manpower: number | null;
+  checkedPcs: number | null;
+  defectivePcs: number | null;
+  qcPassPct: number | null;
+  auditPass: number;
+  auditFail: number;
+  /** Minutes stopped today, all stoppages added up */
+  stoppedMinutes: number;
+  openStoppages: Array<{ id: string; category: string; description: string; minutes: number }>;
   targetEfficiencyPct: number | null;
   todayEfficiencyPct: number | null;
   todayPerformancePct: number | null;
   upToDateEfficiencyPct: number | null;
   /** What "up to date" covers: the running job, or this month when no Job No is set */
   upToDateScope: 'JOB' | 'MONTH';
-  todayDhuPct: number | null;
+  stations: Record<LineStation, StationStats>;
   todayOqlPct: number | null;
-  weeklyDhuPct: number | null;
   weeklyOqlPct: number | null;
-  topDefects: Array<{ name: string; count: number; dhuPct: number }>;
-  topOperators: Array<{ id: string; name: string; defects: number }>;
   defectSent: number;
   defectReceived: number;
   defectBalance: number;
@@ -88,13 +109,43 @@ function efficiencyOver(setups: LineTargetConfig[], productions: ProductionEntry
   return pct(earned, available);
 }
 
+/** DHU, worst defects and worst operators of one check point. `week` holds the last 7 days. */
+function stationStats(week: QualityEntryRecord[], todayIso: string): StationStats {
+  const checks = week.filter(q => q.date === todayIso);
+  const checked = sum(checks, q => q.checkedGarments);
+  const byDefect = new Map<string, number>();
+  const byOperator = new Map<string, { name: string; process: string; defects: number }>();
+  checks.forEach(q => {
+    q.defects.forEach(d => {
+      if (d.count > 0) byDefect.set(d.defectType, (byDefect.get(d.defectType) || 0) + d.count);
+    });
+    (q.defectiveOperators || []).forEach(o => {
+      if (!o.name || !(o.defects > 0)) return;
+      // Without an ID on the form, the same name on the same process is taken as the same person.
+      const key = `${o.name}|${o.process}`.toLowerCase().replace(/\s+/g, ' ');
+      const cur = byOperator.get(key) || { name: o.name, process: o.process, defects: 0 };
+      byOperator.set(key, { ...cur, defects: cur.defects + o.defects });
+    });
+  });
+  return {
+    todayDhuPct: dhuOf(checks),
+    weeklyDhuPct: dhuOf(week),
+    topDefects: Array.from(byDefect, ([name, count]) => ({ name, count, dhuPct: pct(count, checked) ?? 0 }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+    topOperators: Array.from(byOperator.values(), o => ({ ...o, dhuPct: pct(o.defects, checked) ?? 0 })).sort((a, b) => b.defects - a.defects).slice(0, 5)
+  };
+}
+
 export function computeLineTvStats(
   lineId: string,
   floor: string,
   todayIso: string,
   allSetups: LineTargetConfig[],
   allProductions: ProductionEntryRecord[],
-  allQualities: QualityEntryRecord[]
+  allQualities: QualityEntryRecord[],
+  allIncidents: IncidentRecord[],
+  nowMillis: number
 ): LineTvStats {
   const setups = allSetups
     .filter(t => t.lineId === lineId && t.date <= todayIso)
@@ -126,15 +177,19 @@ export function computeLineTvStats(
 
   // ---- today, hour by hour ----
   const prods = productions.filter(p => p.date === todayIso);
-  const checks = week.filter(q => q.date === todayIso && !isAuditEntry(q));
-  const audits = week.filter(q => q.date === todayIso && isAuditEntry(q));
+  const ofKind = (kind: QualityKind) => week.filter(q => qualityKindOf(q) === kind);
+  const onToday = (list: QualityEntryRecord[]) => list.filter(q => q.date === todayIso);
+  // Rectification, checked pieces and pass rate come from the end-line check.
+  const checks = onToday(ofKind('END'));
+  const inline = onToday(ofKind('INLINE'));
+  const audits = onToday(ofKind('AUDIT'));
   const hourly = today ? today.hourlyTargetPcs || Math.round(today.dailyTargetPcs / NORMAL_HOURS) : 0;
   const manpower = today ? manpowerOf(today) : 0;
   const hourEfficiency = (output: number, hours: number) =>
     today && today.smv > 0 ? pct(output * today.smv, manpower * 60 * hours) : null;
 
   const options = hourOptionsForLine(lineId);
-  const lastWorked = Math.max(0, ...[...prods, ...checks, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));
+  const lastWorked = Math.max(0, ...[...prods, ...checks, ...inline, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));
   const rowCount = Math.min(options.length, Math.max(NORMAL_HOURS, lastWorked));
 
   let hoursReported = 0;
@@ -164,12 +219,10 @@ export function computeLineTvStats(
       reported,
       target: hourly > 0 ? hourly : null,
       output: reported ? output : null,
-      totalTarget: reported && hourly > 0 ? hourly * hoursReported : null,
-      totalOutput: reported ? totalOutput : null,
       efficiencyPct: reported ? hourEfficiency(output, 1) : null,
       performancePct: reported ? pct(output, hourly) : null,
       checkedIn,
-      dhuPct: dhuOf(q),
+      dhuPct: { INLINE: dhuOf(inHour(inline)), END: dhuOf(q) },
       oqlPct: oqlOf(inHour(audits)),
       defectSent: checkedIn ? defectSent : null,
       defectReceived: checkedIn ? defectReceived : null,
@@ -180,25 +233,21 @@ export function computeLineTvStats(
     };
   });
 
-  // ---- today's worst defects and operators ----
   const checked = sum(checks, q => q.checkedGarments);
-  const byDefect = new Map<string, number>();
-  const byOperator = new Map<string, { id: string; name: string; defects: number }>();
-  checks.forEach(q => {
-    q.defects.forEach(d => {
-      if (d.count > 0) byDefect.set(d.defectType, (byDefect.get(d.defectType) || 0) + d.count);
-    });
-    (q.defectiveOperators || []).forEach(o => {
-      if (!o.operatorId || !(o.defects > 0)) return;
-      const cur = byOperator.get(o.operatorId) || { id: o.operatorId, name: '', defects: 0 };
-      byOperator.set(o.operatorId, { ...cur, name: cur.name || o.name || '', defects: cur.defects + o.defects });
-    });
-  });
-
   const defectSent = sum(checks, q => q.defectSent);
   const defectReceived = sum(checks, q => q.defectReceived);
   const spotSent = sum(checks, q => q.spotSent);
   const spotReceived = sum(checks, q => q.spotReceived);
+
+  // ---- stoppages: only the minutes that fall inside today (Bangladesh time) ----
+  const dayStart = Date.parse(`${todayIso}T00:00:00+06:00`);
+  const incidents = allIncidents.filter(i => i.lineId === lineId);
+  const minutesFrom = (start: number, i: IncidentRecord) =>
+    Math.max(0, Math.round(((i.endTimeMillis || nowMillis) - start) / 60000));
+
+  const dayTarget = today ? today.dailyTargetPcs || hourly * NORMAL_HOURS : null;
+  const hoursLeft = NORMAL_HOURS - hoursReported;
+  const auditResults = audits.map(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult));
 
   return {
     lineId,
@@ -212,6 +261,20 @@ export function computeLineTvStats(
     outputQty: jobNo ? (job?.earlierOutputQty || 0) + sum(jobProductions, p => p.outputQty) : null,
     todayOutput: hoursReported > 0 ? totalOutput : null,
     todayTargetDue: hoursReported > 0 && hourly > 0 ? hourly * hoursReported : null,
+    dayTarget,
+    neededPerHour: dayTarget !== null && hoursLeft > 0 ? Math.max(0, Math.ceil((dayTarget - totalOutput) / hoursLeft)) : null,
+    expectedDayOutput: hoursReported > 0 ? Math.round((totalOutput / hoursReported) * Math.max(NORMAL_HOURS, hoursReported)) : null,
+    smv: today?.smv || null,
+    manpower: manpower || null,
+    checkedPcs: checks.length > 0 ? checked : null,
+    defectivePcs: checks.length > 0 ? sum(checks, q => q.defectiveGarments) : null,
+    qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),
+    auditPass: auditResults.filter(r => r === 'PASS').length,
+    auditFail: auditResults.filter(r => r === 'FAIL').length,
+    stoppedMinutes: incidents.reduce((a, i) => a + minutesFrom(Math.max(dayStart, i.startTimeMillis), i), 0),
+    openStoppages: incidents
+      .filter(i => i.status !== 'RESOLVED')
+      .map(i => ({ id: i.id, category: i.category, description: i.description, minutes: minutesFrom(i.startTimeMillis, i) })),
     targetEfficiencyPct: today?.targetEfficiencyPct ?? null,
     todayEfficiencyPct: hoursReported > 0 ? hourEfficiency(totalOutput, hoursReported) : null,
     todayPerformancePct: hoursReported > 0 ? pct(totalOutput, hourly * hoursReported) : null,
@@ -219,14 +282,9 @@ export function computeLineTvStats(
       ? efficiencyOver(jobSetups, jobProductions)
       : efficiencyOver(setups.filter(t => t.date.startsWith(month)), productions),
     upToDateScope: jobNo ? 'JOB' : 'MONTH',
-    todayDhuPct: dhuOf(checks),
+    stations: { INLINE: stationStats(ofKind('INLINE'), todayIso), END: stationStats(ofKind('END'), todayIso) },
     todayOqlPct: oqlOf(audits),
-    weeklyDhuPct: dhuOf(week.filter(q => !isAuditEntry(q))),
-    weeklyOqlPct: oqlOf(week.filter(q => isAuditEntry(q))),
-    topDefects: Array.from(byDefect, ([name, count]) => ({ name, count, dhuPct: pct(count, checked) ?? 0 }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5),
-    topOperators: Array.from(byOperator.values()).sort((a, b) => b.defects - a.defects).slice(0, 5),
+    weeklyOqlPct: oqlOf(ofKind('AUDIT')),
     defectSent,
     defectReceived,
     defectBalance: defectSent - defectReceived,
