@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { LineStation, LineTvStats } from '../services/lineTvStats';
-import { DHU_LIMIT, TONE_KEY, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
+import { nptName } from '../data/masterData';
+import { DHU_LIMIT, TONE_KEY, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, nptItemTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
 interface News { text: string; tone: Tone }
 
@@ -31,7 +32,9 @@ export function lineNews(s: LineTvStats): News[] {
     add(`Best hour: ${best.label}, ${num(best.output)} pieces`, perfTone(best.performancePct));
     if (lowest.output !== best.output) add(`Lowest hour: ${lowest.label}, ${num(lowest.output)} pieces`, perfTone(lowest.performancePct));
   }
-  if (s.todayEfficiencyPct !== null) add(`Efficiency ${pc1(s.todayEfficiencyPct)}, target ${pc(0)(s.targetEfficiencyPct)}`, effToneFor(s.targetEfficiencyPct)(s.todayEfficiencyPct));
+  if (s.todayEfficiencyPct !== null) add(`Efficiency ${pc1(s.todayEfficiencyPct)}, target ${pc(0)(s.targetEfficiencyPct)}`, effToneFor(s.smv, s.targetEfficiencyPct)(s.todayEfficiencyPct));
+
+  s.topNpt.slice(0, 3).forEach(n => add(`NPT ${nptName(n.category)}: ${num(n.minutes)} min, ${pc(0)(n.sharePct)} of lost time`, nptItemTone(n.ofWorkPct) || 'warn'));
 
   if (s.auditPass + s.auditFail > 0) add(`Audits today: ${s.auditPass} passed, ${s.auditFail} failed`, auditsTone(s.auditPass, s.auditFail));
   POINTS.forEach(p => {

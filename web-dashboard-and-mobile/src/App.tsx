@@ -69,6 +69,7 @@ import { NflLogo } from './components/NflLogo';
 import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
+import { QuickEntry } from './components/QuickEntry';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
 import {
@@ -224,6 +225,8 @@ export default function App() {
 
   const [showIncidentModal, setShowIncidentModal] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
+  // ?entry in the address opens the entry page straight away, so a phone can keep it as a shortcut.
+  const [showQuickEntry, setShowQuickEntry] = useState(() => new URLSearchParams(window.location.search).has('entry'));
   const [entryModule, setEntryModule] = useState<EntryModuleId | undefined>(undefined);
   const [alertComments, setAlertComments] = useState<AlertComment[]>([]);
   const [floorTotals, setFloorTotals] = useState<FloorManpowerRecord[]>(() => {
@@ -808,7 +811,8 @@ export default function App() {
     );
   }, [incidents, selectedFloor]);
 
-  const handleReportIncident = (newInc: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>) => {
+  /** With `minutes` the stoppage is already over: it is saved as finished now, so it raises no alarm. */
+  const handleReportIncident = (newInc: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>, minutes: number | null = null) => {
     if (isClientDemo) {
       showReadOnlyNotice('Report NPT Incident');
       return;
@@ -818,7 +822,10 @@ export default function App() {
       id: `inc-${Date.now()}`,
       startTimeMillis: Date.now(),
       status: 'OPEN',
-      isMutedOnCurrentDevice: false
+      isMutedOnCurrentDevice: false,
+      ...(minutes
+        ? { startTimeMillis: Date.now() - minutes * 60000, endTimeMillis: Date.now(), status: 'RESOLVED' as const, resolvedBy: newInc.reportedBy, resolutionNote: 'Entered after it was over' }
+        : {})
     };
     setIncidents(prev => [inc, ...prev]);
     pushIncidentToCloud(inc);
@@ -1385,6 +1392,13 @@ export default function App() {
             <span className="flex-1">Compact view</span>
           </button>
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Data entry</div>
+          <button
+            onClick={() => { closeMenu(); setShowQuickEntry(true); }}
+            className="flex w-full items-center gap-3 rounded-lg bg-[#1A62D6] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1550b5]"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+            <span className="flex-1">Quick entry</span>
+          </button>
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
@@ -1499,6 +1513,10 @@ export default function App() {
             <span className="md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
             <span className="hidden md:inline">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'} Production &amp; Quality</span>
           </div>
+          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1A62D6] px-3 text-[12px] font-bold text-white hover:bg-[#1550b5]">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+            Entry
+          </button>
           {/* Two clear choices; the one in use is filled. */}
           <div
             role="group"
@@ -1777,7 +1795,7 @@ export default function App() {
           currentUserRole={currentUser.role}
           currentUserName={currentUser.name}
           currentUserDesignation={currentUser.designation}
-          onReportIncident={handleReportIncident}
+          onReportIncident={inc => handleReportIncident(inc)}
           onMuteDeviceAlarm={handleMuteAlarm}
           onAcknowledgeIncident={handleAcknowledgeIncident}
           onResolveIncident={handleResolveIncident}
@@ -1788,6 +1806,26 @@ export default function App() {
           auditFails={auditFailsToday}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
           onClose={() => setShowIncidentModal(false)}
+        />
+      )}
+
+      {showQuickEntry && (
+        <QuickEntry
+          user={currentUser}
+          lines={lines}
+          lockedFloor={lockedFloor}
+          targets={targets}
+          productions={productions}
+          qualities={allQualities}
+          incidents={incidents}
+          onSaveProduction={handleSaveProduction}
+          onSaveQuality={handleSaveQuality}
+          onSaveSetup={handleSaveSetup}
+          onSaveNpt={handleReportIncident}
+          onResolveNpt={handleResolveIncident}
+          onOpenTarget={() => { setShowQuickEntry(false); setEntryModule('TARGET'); setShowEntryModal(true); }}
+          readOnlyDemo={isClientDemo}
+          onClose={() => setShowQuickEntry(false)}
         />
       )}
 

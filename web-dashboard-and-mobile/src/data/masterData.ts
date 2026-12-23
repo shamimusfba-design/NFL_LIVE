@@ -903,8 +903,18 @@ export function nptCategoriesFor(floor: string): Array<{ id: string; label: stri
     { id: 'LINE_BALANCING', label: 'Line balancing (to IE)' },
     { id: 'INPUT_MATERIAL', label: 'Input / material (to Input team)' },
     { id: 'LOW_PRODUCTION', label: 'Low production (to Prod Mgr)' },
+    { id: 'MANPOWER_SHORTAGE', label: 'Manpower shortage' },
+    { id: 'POWER_FAILURE', label: 'Power failure' },
+    { id: 'CHANGEOVER', label: 'Style changeover' },
     { id: 'OTHER', label: 'Other (describe below)' }
   ];
+}
+
+/** Short name of a cause of lost time, without the "(to Mechanic)" part of the form */
+export function nptName(category: string): string {
+  const found = (['Sew 2', 'Cutting', 'Print', 'Embroidery'] as const).flatMap(f => nptCategoriesFor(f)).find(c => c.id === category);
+  const text = found ? found.label.replace(/\s*\(.*\)$/, '') : category.replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The weekly OQL commitment. A single audit passes or fails by AQL 1.5 instead, see auditResultOf. */

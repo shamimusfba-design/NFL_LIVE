@@ -1,7 +1,7 @@
 import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
 import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
 
-/** A normal working day. Hours after this are overtime and get a row only once they are worked. */
+/** The day's plan when no target is set. */
 const NORMAL_HOURS = 8;
 
 export interface LineHourRow {
@@ -75,8 +75,15 @@ export interface LineTvStats {
   qcPassPct: number | null;
   auditPass: number;
   auditFail: number;
+  /** Hours planned for today in Target Setting */
+  plannedHours: number;
+  hoursReported: number;
   /** Minutes stopped today, all stoppages added up */
   stoppedMinutes: number;
+  /** Lost operator minutes (minutes x people affected) as a share of the operator minutes worked so far */
+  nptPct: number | null;
+  /** Today's causes of lost time, worst first. sharePct is the cause's part of all lost operator minutes. */
+  topNpt: Array<{ category: string; minutes: number; sharePct: number; ofWorkPct: number | null }>;
   openStoppages: Array<{ id: string; category: string; description: string; minutes: number }>;
   targetEfficiencyPct: number | null;
   todayEfficiencyPct: number | null;
@@ -201,14 +208,16 @@ export function computeLineTvStats(
   const checks = onToday(ofKind('END'));
   const inline = onToday(ofKind('INLINE'));
   const audits = onToday(ofKind('AUDIT'));
-  const hourly = today ? today.hourlyTargetPcs || Math.round(today.dailyTargetPcs / NORMAL_HOURS) : 0;
+  const hourly = today ? today.hourlyTargetPcs || Math.round(today.dailyTargetPcs / (today.totalShiftHours || NORMAL_HOURS)) : 0;
   const manpower = today ? manpowerOf(today) : 0;
   const hourEfficiency = (output: number, hours: number) =>
     today && today.smv > 0 ? pct(output * today.smv, manpower * 60 * hours) : null;
 
+  const plannedHours = today?.totalShiftHours || NORMAL_HOURS;
+
   const options = hourOptionsForLine(lineId);
   const lastWorked = Math.max(0, ...[...prods, ...checks, ...inline, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));
-  const rowCount = Math.min(options.length, Math.max(NORMAL_HOURS, lastWorked));
+  const rowCount = Math.min(options.length, Math.max(Math.ceil(plannedHours), lastWorked));
 
   let hoursReported = 0;
   let totalOutput = 0;
@@ -267,11 +276,21 @@ export function computeLineTvStats(
   // ---- stoppages: only the minutes that fall inside today (Bangladesh time) ----
   const dayStart = Date.parse(`${todayIso}T00:00:00+06:00`);
   const incidents = allIncidents.filter(i => i.lineId === lineId);
+  const byCause = new Map<string, { minutes: number; lost: number }>();
   const minutesFrom = (start: number, i: IncidentRecord) =>
     Math.max(0, Math.round(((i.endTimeMillis || nowMillis) - start) / 60000));
 
-  const dayTarget = today ? today.dailyTargetPcs || hourly * NORMAL_HOURS : null;
-  const hoursLeft = NORMAL_HOURS - hoursReported;
+  incidents.forEach(i => {
+    const minutes = minutesFrom(Math.max(dayStart, i.startTimeMillis), i);
+    if (minutes === 0) return;
+    const cur = byCause.get(i.category) || { minutes: 0, lost: 0 };
+    byCause.set(i.category, { minutes: cur.minutes + minutes, lost: cur.lost + minutes * Math.max(1, i.affectedManpower || 0) });
+  });
+  const lostMinutes = sum(Array.from(byCause.values()), c => c.lost);
+  const workedMinutes = manpower * 60 * hoursReported;
+
+  const dayTarget = today ? today.dailyTargetPcs || hourly * plannedHours : null;
+  const hoursLeft = plannedHours - hoursReported;
   const auditResults = audits.map(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult));
 
   return {
@@ -288,7 +307,7 @@ export function computeLineTvStats(
     todayTargetDue: hoursReported > 0 && hourly > 0 ? hourly * hoursReported : null,
     dayTarget,
     neededPerHour: dayTarget !== null && hoursLeft > 0 ? Math.max(0, Math.ceil((dayTarget - totalOutput) / hoursLeft)) : null,
-    expectedDayOutput: hoursReported > 0 ? Math.round((totalOutput / hoursReported) * Math.max(NORMAL_HOURS, hoursReported)) : null,
+    expectedDayOutput: hoursReported > 0 ? Math.round((totalOutput / hoursReported) * Math.max(plannedHours, hoursReported)) : null,
     smv: today?.smv || null,
     manpower: manpower || null,
     checkedPcs: checks.length > 0 ? checked : null,
@@ -296,7 +315,13 @@ export function computeLineTvStats(
     qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),
     auditPass: auditResults.filter(r => r === 'PASS').length,
     auditFail: auditResults.filter(r => r === 'FAIL').length,
-    stoppedMinutes: incidents.reduce((a, i) => a + minutesFrom(Math.max(dayStart, i.startTimeMillis), i), 0),
+    plannedHours,
+    hoursReported,
+    stoppedMinutes: sum(Array.from(byCause.values()), c => c.minutes),
+    nptPct: pct(lostMinutes, workedMinutes),
+    topNpt: Array.from(byCause, ([category, c]) => ({ category, minutes: c.minutes, sharePct: pct(c.lost, lostMinutes) ?? 0, ofWorkPct: pct(c.lost, workedMinutes) }))
+      .sort((a, b) => b.sharePct - a.sharePct)
+      .slice(0, 5),
     openStoppages: incidents
       .filter(i => i.status !== 'RESOLVED')
       .map(i => ({ id: i.id, category: i.category, description: i.description, minutes: minutesFrom(i.startTimeMillis, i) })),
