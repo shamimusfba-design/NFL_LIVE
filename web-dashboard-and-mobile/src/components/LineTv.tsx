@@ -3,8 +3,9 @@ import { LineMasterItem } from '../types';
 import { getBangladeshTodayIso, hourNoOfSlot, isDepartmentFloor, isFinishingUnit, nptName } from '../data/masterData';
 import { LineHourRow, LineStation, LineTvStats, computeLineTvStats } from '../services/lineTvStats';
 import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
-import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
+import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
+import { Count, Donut, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
 import { NflLogo } from './NflLogo';
 import './LineTv.css';
 
@@ -24,30 +25,6 @@ const SLIDES: Array<{ sec: LineTvSlide; label: string }> = [
   { sec: 0, label: 'Fixed' }
 ];
 
-const stillness = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-/** A number that runs up to its value, from 0 when the slide opens and from the old value when new data arrives. */
-const Count: React.FC<{ value: number | null; format: (v: number | null) => string }> = ({ value, format }) => {
-  const [now, setNow] = useState<number | null>(() => (value === null || stillness() ? value : 0));
-  const last = useRef(0);
-  useEffect(() => {
-    if (value === null || stillness()) { setNow(value); return; }
-    const from = last.current;
-    const start = performance.now();
-    let frame = 0;
-    const step = (t: number) => {
-      const p = Math.min(1, Math.max(0, (t - start) / 900));
-      const v = p === 1 ? value : from + (value - from) * (1 - Math.pow(1 - p, 3));
-      last.current = v;
-      setNow(v);
-      if (p < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-  return <>{format(now)}</>;
-};
-
 /** For plain quantities that are neither good nor bad. None of them is on the red to blue scale. */
 type Hue = 'violet' | 'plum' | 'indigo' | 'slate';
 
@@ -59,24 +36,21 @@ interface TileProps {
   note?: string;
   tone?: Tone;
   hue?: Hue;
-  /** Draws a ring filled to this percentage beside the number */
-  ring?: number | null;
+  icon?: IconName;
+  /** Draws a bar along the foot, filled to this percentage */
+  bar?: number | null;
 }
 
-const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', ring }) => (
-  <div className={`ltv-tile ltv-${tone || hue}${ring !== undefined ? ' ltv-has-ring' : ''}`}>
+const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar }) => (
+  <div className={`ltv-tile ltv-${tone || hue}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
       <b>{text ?? <Count value={value} format={format} />}</b>
       {note && <small>{note}</small>}
     </div>
-    {ring !== undefined && (
-      <svg className="ltv-ring" viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r="40" />
-        <circle cx="50" cy="50" r="40" pathLength={100} style={{ strokeDashoffset: 100 - Math.max(0, Math.min(100, ring ?? 0)) }} />
-      </svg>
-    )}
+    {icon && <Icon name={icon} />}
+    {typeof bar === 'number' && <div className="ltv-progress"><i style={{ width: `${Math.max(0, Math.min(100, bar))}%` }} /></div>}
   </div>
 );
 
@@ -254,9 +228,11 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
 };
 
 /** What stopped the line today, how long, and each cause's part of all the time lost. */
-const TopNpt: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => {
+const PARTS = ['ltv-part-1', 'ltv-part-2', 'ltv-part-3', 'ltv-part-4', 'ltv-part-5'];
+
+const TopNpt: React.FC<{ stats: LineTvStats; ring?: boolean }> = ({ stats: s, ring }) => {
   const most = Math.max(1, ...s.topNpt.map(n => n.sharePct));
-  return (
+  const list = (
     <div className="ltv-list ltv-npt">
       <h2>Today top NPT<span className={`ltv-pill ltv-${nptTone(s.nptPct) || 'slate'}`}>{s.nptPct === null ? `${num(s.stoppedMinutes)} min` : `${pc1(s.nptPct)} of work time`}</span></h2>
       <div className="ltv-line ltv-line-head"><i /><em>Cause</em><b>Min</b><b>Share</b></div>
@@ -266,11 +242,18 @@ const TopNpt: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => {
           return (
             <li key={n.category} className="ltv-line">
               <u className={`ltv-${tone}`} style={{ width: `${(n.sharePct / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
-              <i className={`ltv-${tone}`}>{i + 1}</i><em>{nptName(n.category)}</em><b>{num(n.minutes)}</b><b><span className={`ltv-pill ltv-${tone}`}>{pc(0)(n.sharePct)}</span></b>
+              <i className={ring ? PARTS[i] : `ltv-${tone}`}>{i + 1}</i><em>{nptName(n.category)}</em><b>{num(n.minutes)}</b><b><span className={`ltv-pill ltv-${tone}`}>{pc(0)(n.sharePct)}</span></b>
             </li>
           );
         })}</ol>
       )}
+    </div>
+  );
+  if (!ring || s.topNpt.length === 0) return list;
+  return (
+    <div className="ltv-panel ltv-npt-ring">
+      <Donut big={num(s.stoppedMinutes)} small="min lost" parts={s.topNpt.map((n, i) => ({ name: n.category, value: n.sharePct, className: PARTS[i] }))} />
+      {list}
     </div>
   );
 };
@@ -279,15 +262,16 @@ const TopNpt: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => {
 export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; currentHour: number | null; station: LineStation; onStation: (station: LineStation) => void; header: React.ReactNode }> = ({ stats: s, mode, currentHour, station, onStation, header }) => {
   const effTone = effToneFor(s.smv, s.targetEfficiencyPct);
   const minus = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+  const partOf = (a: number | null, b: number | null) => (a === null || !b ? null : (a / b) * 100);
   const wip = minus(s.inputQty, s.outputQty);
 
-  const achieved = <Tile label="Total achieved" value={s.todayOutput} tone={outputTone(s.todayOutput, s.todayTargetDue)} note={`Day target ${num(s.dayTarget)}`} />;
-  const dueTarget = <Tile label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" />;
+  const achieved = <Tile icon="flag" bar={partOf(s.todayOutput, s.dayTarget)} label="Total achieved" value={s.todayOutput} tone={outputTone(s.todayOutput, s.todayTargetDue)} note={`Day target ${num(s.dayTarget)}`} />;
+  const dueTarget = <Tile icon="target" label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" />;
   const quantities = (
     <>
-      <Tile label="Order quantity" value={s.orderQty} hue="slate" />
-      <Tile label="Input quantity" value={s.inputQty} hue="violet" />
-      <Tile label="Output quantity" value={s.outputQty} hue="plum" note="Of this job" />
+      <Tile icon="order" label="Order quantity" value={s.orderQty} hue="slate" note="Whole job" />
+      <Tile icon="input" label="Input quantity" value={s.inputQty} hue="violet" bar={partOf(s.inputQty, s.orderQty)} note={s.inputQty !== null && s.orderQty ? `${pc(0)(partOf(s.inputQty, s.orderQty))} of order` : undefined} />
+      <Tile icon="output" label="Output quantity" value={s.outputQty} hue="plum" bar={partOf(s.outputQty, s.orderQty)} note={s.outputQty !== null && s.orderQty ? `${pc(0)(partOf(s.outputQty, s.orderQty))} of order` : 'Of this job'} />
     </>
   );
   const upToDateNote = s.upToDateScope === 'JOB' ? 'Since this job started' : 'This month';
@@ -305,12 +289,12 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   const audits = s.auditPass + s.auditFail;
   const repair = (size: number) => (
     <Row size={size} columns="repeat(6, minmax(0, 1fr)) repeat(2, minmax(0, 1.2fr))" className="ltv-strip">
-      <Tile label="Total defect sent" value={s.defectSent} hue="violet" />
-      <Tile label="Defect rectified" value={s.defectReceived} hue="indigo" />
-      <Tile label="Defect balance" value={s.defectBalance} tone={balanceTone(s.defectBalance, s.defectSent)} />
-      <Tile label="Spot sent" value={s.spotSent} hue="violet" />
-      <Tile label="Spot rectified" value={s.spotReceived} hue="indigo" />
-      <Tile label="Spot balance" value={s.spotBalance} tone={balanceTone(s.spotBalance, s.spotSent)} />
+      <Tile icon="repair" label="Total defect sent" value={s.defectSent} hue="violet" />
+      <Tile icon="check" label="Defect rectified" value={s.defectReceived} hue="indigo" />
+      <Tile icon="cross" label="Defect balance" value={s.defectBalance} tone={balanceTone(s.defectBalance, s.defectSent)} />
+      <Tile icon="spot" label="Spot sent" value={s.spotSent} hue="violet" />
+      <Tile icon="check" label="Spot rectified" value={s.spotReceived} hue="indigo" />
+      <Tile icon="cross" label="Spot balance" value={s.spotBalance} tone={balanceTone(s.spotBalance, s.spotSent)} />
       <Tile label="Audit pass" value={s.auditPass} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={audits === 0 ? '' : s.auditPass > 0 ? 'good' : 'bad'} />
       <Tile label="Audit fail" value={s.auditFail} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={auditsTone(s.auditPass, s.auditFail)} />
     </Row>
@@ -320,8 +304,15 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
     <HourChart ghost title="Output by hour" lineLabel="Target" mark={s.hours[0]?.target ?? null} format={num}
       rows={s.hours.map(h => ({ no: h.no, value: h.output, tone: perfTone(h.performancePct) }))} />
   );
-  const stoppage = <Tile label="NPT today" value={s.stoppedMinutes} format={v => `${num(v)} min`} tone={s.openStoppages.length > 0 ? 'bad' : s.stoppedMinutes === 0 ? 'good' : nptTone(s.nptPct) || 'warn'} />;
+  const stoppage = <Tile icon="clock" label="NPT today" value={s.stoppedMinutes} format={v => `${num(v)} min`} tone={s.openStoppages.length > 0 ? 'bad' : s.stoppedMinutes === 0 ? 'good' : nptTone(s.nptPct) || 'warn'} />;
   const besideTable = (chart: React.ReactNode) => <div className="ltv-stack">{chart}<TopNpt stats={s} /></div>;
+  const effDial = effZones(s.smv, s.targetEfficiencyPct);
+  const gauge = (title: string, value: number | null, foot?: React.ReactNode) => {
+    const tone = effTone(value);
+    return <Gauge title={title} value={value} format={pc1} zones={effDial} mark={s.targetEfficiencyPct} markLabel={`Target ${pc(0)(s.targetEfficiencyPct)}`} tone={tone} verdict={effVerdict(s.smv, tone)} foot={foot} />;
+  };
+  const week = (v: number | null, tone: Tone) => <span className={`ltv-pill ltv-${tone || 'slate'}`}>Weekly {pc2(v)}</span>;
+  const dayNames = s.days.map(d => d.label);
 
   return (
     <>
@@ -338,40 +329,59 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
       <div className="ltv-slide" key={mode}>
         {mode === 'PRODUCTION' && (
           <>
-            <Row size={10.5} columns={equal(5)} className="ltv-big">
+            <Row size={12} columns="repeat(2, minmax(0, 8fr)) repeat(3, minmax(0, 9fr))" className="ltv-big">
               {dueTarget}
               {achieved}
-              <Tile label="Today performance" value={s.todayPerformancePct} format={pc1} tone={perfTone(s.todayPerformancePct)} ring={s.todayPerformancePct} note="Achieved of target" />
-              <Tile label="Today efficiency" value={s.todayEfficiencyPct} format={pc1} tone={effTone(s.todayEfficiencyPct)} ring={s.todayEfficiencyPct} note={`Target ${pc(0)(s.targetEfficiencyPct)}`} />
-              <Tile label="Up to date efficiency" value={s.upToDateEfficiencyPct} format={pc1} tone={effTone(s.upToDateEfficiencyPct)} ring={s.upToDateEfficiencyPct} note={upToDateNote} />
+              <Gauge title="Today performance" value={s.todayPerformancePct} format={pc1} zones={perfZones} mark={100} markLabel="Target 100%" tone={perfTone(s.todayPerformancePct)} verdict={verdictOf(perfTone(s.todayPerformancePct))} />
+              {gauge('Today efficiency', s.todayEfficiencyPct)}
+              {gauge(s.upToDateScope === 'JOB' ? 'Up to date efficiency' : 'This month efficiency', s.upToDateEfficiencyPct)}
             </Row>
-            <Row size={7.8} columns={equal(5)}>
+            <Row size={7} columns={equal(5)} className="ltv-narrow">
               {quantities}
-              <Tile label="In line (input − output)" value={wip} hue="slate" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
-              <Tile label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
+              <Tile icon="layers" label="In line (input − output)" value={wip} hue="slate" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
+              <Tile icon="balance" label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
             </Row>
             <Row size={4.2} columns={equal(5)} className="ltv-slim">
-              <Tile label="Day target" value={s.dayTarget} hue="indigo" />
-              <Tile label="Needed per hour" value={s.neededPerHour} hue="violet" tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
-              <Tile label="Expected today" value={s.expectedDayOutput} tone={outputTone(s.expectedDayOutput, s.dayTarget)} />
-              <Tile label="Checked by QC" value={s.checkedPcs} hue="slate" />
+              <Tile icon="target" label="Day target" value={s.dayTarget} hue="indigo" />
+              <Tile icon="trend" label="Needed per hour" value={s.neededPerHour} hue="violet" tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
+              <Tile icon="flag" label="Expected today" value={s.expectedDayOutput} tone={outputTone(s.expectedDayOutput, s.dayTarget)} />
+              <Tile icon="check" label="Checked by QC" value={s.checkedPcs} hue="slate" />
               {stoppage}
             </Row>
-            <Row size={23.2} columns="minmax(0, 11fr) minmax(0, 9fr)">{table(23.2)}{besideTable(outputChart)}</Row>
+            <Row size={22.6} columns="minmax(0, 9fr) minmax(0, 11fr)">
+              {table(22)}
+              <div className="ltv-stack">
+                <div className="ltv-pair">
+                  {outputChart}
+                  <TrendChart title="Efficiency, 7 days" days={dayNames} series={[{ name: 'Efficiency', color: 1, values: s.days.map(d => d.efficiencyPct) }]} mark={s.targetEfficiencyPct} markLabel={`Target ${pc(0)(s.targetEfficiencyPct)}`} format={pc(0)} />
+                </div>
+                <TopNpt stats={s} ring />
+              </div>
+            </Row>
           </>
         )}
 
         {mode === 'QUALITY' && (
           <>
-            <Row size={8} columns={equal(8)} className="ltv-narrow">
-              {rates}
-              <Tile label="QC pass" value={s.qcPassPct} format={pc1} tone={oqlTone(s.qcPassPct === null ? null : 100 - s.qcPassPct)} note={`${num(s.defectivePcs)} of ${num(s.checkedPcs)} failed`} />
-              <Tile label="Checked by QC" value={s.checkedPcs} hue="slate" note="End line, today" />
+            <Row size={11.4} columns="repeat(3, minmax(0, 4fr)) minmax(0, 3.8fr) minmax(0, 6fr)" className="ltv-dials">
+              <Gauge title="DHU in line today" value={inline.todayDhuPct} format={pc2} zones={dhuZones} mark={DHU_LIMIT} markLabel={`Limit ${DHU_LIMIT}%`} tone={dhuTone(inline.todayDhuPct)} foot={week(inline.weeklyDhuPct, dhuTone(inline.weeklyDhuPct))} />
+              <Gauge title="DHU end line today" value={end.todayDhuPct} format={pc2} zones={dhuZones} mark={DHU_LIMIT} markLabel={`Limit ${DHU_LIMIT}%`} tone={dhuTone(end.todayDhuPct)} foot={week(end.weeklyDhuPct, dhuTone(end.weeklyDhuPct))} />
+              <Gauge title="OQL today" value={s.todayOqlPct} format={pc2} zones={oqlZones} mark={OQL_LIMIT} markLabel={`Limit ${OQL_LIMIT}%`} tone={oqlTone(s.todayOqlPct)} foot={week(s.weeklyOqlPct, oqlTone(s.weeklyOqlPct))} />
+              <div className="ltv-panel ltv-qc">
+                <h2>End line QC today</h2>
+                <Donut big={pc(0)(s.qcPassPct)} small="passed" parts={[{ name: 'Passed', value: (s.checkedPcs ?? 0) - (s.defectivePcs ?? 0), className: 'ltv-draw-good' }, { name: 'Defective', value: s.defectivePcs ?? 0, className: 'ltv-draw-bad' }]} />
+                <p><span><i className="ltv-good" />Checked {num(s.checkedPcs)}</span><span><i className="ltv-bad" />Failed {num(s.defectivePcs)}</span></p>
+              </div>
+              <TrendChart title="DHU and OQL, 7 days" days={dayNames} mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} format={pc1} series={[
+                { name: 'In line', color: 1, values: s.days.map(d => d.dhuInline) },
+                { name: 'End line', color: 2, values: s.days.map(d => d.dhuEnd) },
+                { name: 'OQL', color: 3, values: s.days.map(d => d.oql) }
+              ]} />
             </Row>
-            <Row size={14} columns="minmax(0, 9fr) minmax(0, 11fr)"><TopDefects stats={s} station={station} onStation={onStation} /><TopOperators stats={s} station={station} onStation={onStation} /></Row>
+            <Row size={12.3} columns="minmax(0, 9fr) minmax(0, 11fr)" className="ltv-lists"><TopDefects stats={s} station={station} onStation={onStation} /><TopOperators stats={s} station={station} onStation={onStation} /></Row>
             {repair(5.6)}
-            <Row size={20} columns="minmax(0, 13fr) minmax(0, 7fr)">
-              {table(19.6)}
+            <Row size={18.8} columns="minmax(0, 13fr) minmax(0, 7fr)">
+              {table(18.4)}
               {station === 'AUDIT' ? <AuditByHour stats={s} /> : <HourChart title={`DHU by hour, ${station === 'INLINE' ? 'in line' : 'end line'}`} lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))}
                 rows={s.hours.map(h => ({ no: h.no, value: h.dhuPct[station], tone: dhuTone(h.dhuPct[station]) }))} />}
             </Row>
@@ -380,15 +390,15 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
 
         {mode === 'BOTH' && (
           <>
-            <Row size={7} columns={equal(8)} className="ltv-narrow">
+            <Row size={7} columns={equal(7)} className="ltv-narrow">
               {quantities}
               {dueTarget}
               {achieved}
-              <Tile label="Efficiency" value={s.todayEfficiencyPct} format={pc1} tone={effTone(s.todayEfficiencyPct)} note={`Today, target ${pc(0)(s.targetEfficiencyPct)}`} />
-              <Tile label="Performance" value={s.todayPerformancePct} format={pc1} tone={perfTone(s.todayPerformancePct)} note="Today" />
-              <Tile label="Up to date eff." value={s.upToDateEfficiencyPct} format={pc1} tone={effTone(s.upToDateEfficiencyPct)} note={upToDateNote} />
+              <Tile icon="trend" label="Performance" value={s.todayPerformancePct} format={pc1} tone={perfTone(s.todayPerformancePct)} note="Today" />
+              <Tile icon="layers" label="Up to date eff." value={s.upToDateEfficiencyPct} format={pc1} tone={effTone(s.upToDateEfficiencyPct)} note={upToDateNote} />
             </Row>
-            <Row size={12.5} columns="minmax(0, 5.6fr) minmax(0, 6fr) minmax(0, 8.4fr)">
+            <Row size={12.5} columns="minmax(0, 3.3fr) minmax(0, 5.1fr) minmax(0, 5fr) minmax(0, 6.8fr)" className="ltv-tight">
+              {gauge('Today efficiency', s.todayEfficiencyPct)}
               <div className="ltv-six ltv-narrow">{rates}</div>
               <TopDefects stats={s} station={station} onStation={onStation} />
               <TopOperators stats={s} station={station} onStation={onStation} />
@@ -414,7 +424,7 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
       <b className="ltv-clock">{clock}</b>
     </div>
     <header className="ltv-head">
-      <div className="ltv-sign">Line {lineId}</div>
+      <div className="ltv-sign"><Icon name="machine" />Line {lineId}</div>
       <div className="ltv-facts">
         <div className="ltv-fact"><span>Job no</span><b>{stats?.jobNo || '—'}</b></div>
         <div className="ltv-fact"><span>Style no</span><b>{stats?.styleNo || '—'}</b></div>

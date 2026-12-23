@@ -101,6 +101,8 @@ export interface LineTvStats {
   spotReceived: number;
   spotBalance: number;
   hours: LineHourRow[];
+  /** The last 7 days, oldest first. A day without entries has nulls. */
+  days: Array<{ label: string; efficiencyPct: number | null; dhuInline: number | null; dhuEnd: number | null; oql: number | null }>;
 }
 
 const sum = <T>(list: T[], pick: (x: T) => number | undefined): number => list.reduce((a, x) => a + (pick(x) || 0), 0);
@@ -289,6 +291,19 @@ export function computeLineTvStats(
   const lostMinutes = sum(Array.from(byCause.values()), c => c.lost);
   const workedMinutes = manpower * 60 * hoursReported;
 
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const at = new Date(Date.parse(`${todayIso}T00:00:00Z`) - (6 - i) * 86400000);
+    const date = at.toISOString().slice(0, 10);
+    const on = (kind: QualityKind) => ofKind(kind).filter(q => q.date === date);
+    return {
+      label: at.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+      efficiencyPct: efficiencyOver(setups.filter(t => t.date === date), productions),
+      dhuInline: dhuOf(on('INLINE')),
+      dhuEnd: dhuOf(on('END')),
+      oql: oqlOf(on('AUDIT'))
+    };
+  });
+
   const dayTarget = today ? today.dailyTargetPcs || hourly * plannedHours : null;
   const hoursLeft = plannedHours - hoursReported;
   const auditResults = audits.map(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult));
@@ -345,6 +360,7 @@ export function computeLineTvStats(
     spotSent,
     spotReceived,
     spotBalance: spotSent - spotReceived,
-    hours
+    hours,
+    days
   };
 }

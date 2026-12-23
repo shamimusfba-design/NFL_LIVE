@@ -26,20 +26,45 @@ const lessIsBetter = (v: number | null, [good, fair, warn]: [number, number, num
 
 const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : (part / whole) * 100);
 
-export const perfTone = (pct: number | null) => moreIsBetter(pct, [110, 100, 90, 80]);
+type Steps = [number, number, number, number];
+const PERF_STEPS: Steps = [110, 100, 90, 80];
+export const perfTone = (pct: number | null) => moreIsBetter(pct, PERF_STEPS);
 /** Below this SMV (basic T-shirts) 80% efficiency is good for every line. */
 const BASIC_SMV = 10;
 /** Basic items use fixed steps. Harder items use the same steps in proportion, with the line's own target in place of 80%. */
-export const effToneFor = (smv: number | null, targetPct: number | null) => {
+const effSteps = (smv: number | null, targetPct: number | null): Steps => {
   const k = smv !== null && smv < BASIC_SMV ? 1 : (targetPct ?? 75) / 80;
-  return (pct: number | null) => moreIsBetter(pct, [90 * k, 80 * k, 70 * k, 60 * k]);
+  return [90 * k, 80 * k, 70 * k, 60 * k];
 };
+/** Basic items are judged by the fixed steps, not by the line's target, so their verdict uses the words of the colour key. */
+export const effVerdict = (smv: number | null, tone: Tone): string =>
+  smv !== null && smv < BASIC_SMV && tone ? TONE_KEY.find(k => k.tone === tone)!.label : verdictOf(tone);
+export const effToneFor = (smv: number | null, targetPct: number | null) => {
+  const steps = effSteps(smv, targetPct);
+  return (pct: number | null) => moreIsBetter(pct, steps);
+};
+
+/** The same steps as zones of a speedometer, from 0 to its end */
+interface Zone { to: number; tone: Tone }
+const risingZones = ([best, good, fair, warn]: Steps): Zone[] => [
+  { to: warn, tone: 'bad' }, { to: fair, tone: 'warn' }, { to: good, tone: 'fair' }, { to: best, tone: 'good' }, { to: Math.max(100, best * 1.15), tone: 'best' }
+];
+export const effZones = (smv: number | null, targetPct: number | null) => risingZones(effSteps(smv, targetPct));
+export const perfZones = risingZones(PERF_STEPS);
+export const verdictOf = (tone: Tone): string => ({ best: 'Above target', good: 'On target', fair: 'Near target', warn: 'Behind', bad: 'Far behind', '': 'No entry yet' })[tone];
 export const outputTone = (made: number | null, target: number | null) => perfTone(share(made, target));
 /** Pieces needed per hour from now on, against the normal hourly target */
 export const neededTone = (needed: number | null, hourly: number | null) => lessIsBetter(share(needed, hourly), [100, 110, 120]);
 
-export const dhuTone = (pct: number | null) => lessIsBetter(pct, [DHU_LIMIT / 2, DHU_LIMIT, 6]);
-export const oqlTone = (pct: number | null) => lessIsBetter(pct, [2.5, OQL_LIMIT, 7]);
+const DHU_STEPS: [number, number, number] = [DHU_LIMIT / 2, DHU_LIMIT, 6];
+const OQL_STEPS: [number, number, number] = [2.5, OQL_LIMIT, 7];
+export const dhuTone = (pct: number | null) => lessIsBetter(pct, DHU_STEPS);
+export const oqlTone = (pct: number | null) => lessIsBetter(pct, OQL_STEPS);
+const fallingZones = ([good, fair, warn]: [number, number, number]): Zone[] => [
+  { to: good, tone: 'good' }, { to: fair, tone: 'fair' }, { to: warn, tone: 'warn' }, { to: 10, tone: 'bad' }
+];
+export const dhuZones = fallingZones(DHU_STEPS);
+export const oqlZones = fallingZones(OQL_STEPS);
 /** Pieces still out for repair, against all pieces sent so far */
 export const balanceTone = (balance: number | null, sent: number | null): Tone =>
   balance === null ? '' : balance <= 0 ? 'good' : lessIsBetter(share(balance, sent) ?? 100, [0, 10, 20]);
