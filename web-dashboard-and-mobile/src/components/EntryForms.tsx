@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   LineMasterItem,
   ProductionEntryRecord,
@@ -19,6 +19,9 @@ import {
   STANDARD_DEFECT_TYPES,
   getBangladeshTodayIso,
   formatHourSlot12h,
+  normalizeHourSlot24h,
+  isAuditEntry,
+  auditResultOf,
   hourOptionsForLine,
   lineDisplayName,
   isDepartmentFloor,
@@ -52,6 +55,8 @@ interface EntryFormsProps {
   /** One module per kind of person. When set, only that module is shown. */
   module?: EntryModuleId;
   targets?: LineTargetConfig[];
+  productions?: ProductionEntryRecord[];
+  qualities?: QualityEntryRecord[];
   /** Lines this person may enter for (null = all) */
   allowedLines?: string[] | null;
   /** A floor-bound person can only use their own floor */
@@ -76,6 +81,8 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   monthlyTargets = [],
   module,
   targets = [],
+  productions = [],
+  qualities = [],
   allowedLines = null,
   lockedFloor = null,
   floorTotals = [],
@@ -239,6 +246,166 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const biHourlySlot = biOpts[biNoSafe - 1]?.key ?? biOpts[0].key;
   const biLabel = biOpts[biNoSafe - 1]?.label ?? biOpts[0].label;
 
+  // Lookup helpers for already-saved hourly records so any specific hour can be reloaded and corrected.
+  const findSavedProd = (lineId: string, slotKey: string): ProductionEntryRecord | undefined => {
+    const normSlot = normalizeHourSlot24h(slotKey);
+    return productions.find(
+      p =>
+        p.lineId === lineId &&
+        p.date === formDate &&
+        (readOnlyDemo || !p.isDemo) &&
+        normalizeHourSlot24h(p.hourSlot) === normSlot
+    );
+  };
+
+  const findSavedQa = (
+    lineId: string,
+    slotKey: string,
+    wantAudit: boolean
+  ): QualityEntryRecord | undefined => {
+    const normSlot = normalizeHourSlot24h(slotKey);
+    return qualities.find(
+      q =>
+        q.lineId === lineId &&
+        q.date === formDate &&
+        (readOnlyDemo || !q.isDemo) &&
+        normalizeHourSlot24h(q.hourSlot) === normSlot &&
+        isAuditEntry(q) === wantAudit
+    );
+  };
+
+  const existingProd =
+    activeTab === 'PRODUCTION' && prodEntryMode === 'SINGLE'
+      ? findSavedProd(formLine, formHourSlot)
+      : undefined;
+
+  const activeQaSlot = qaMode === 'BI_HOURLY_AUDIT' ? biHourlySlot : formHourSlot;
+  const existingQa =
+    activeTab === 'QUALITY'
+      ? findSavedQa(formLine, activeQaSlot, qaMode === 'BI_HOURLY_AUDIT')
+      : undefined;
+
+  // All saved hours for the selected line & date (for quick-edit chips/table below the forms)
+  const savedProdHours = useMemo(() => {
+    return lineHourOpts
+      .map(opt => {
+        const rec = findSavedProd(formLine, opt.key);
+        return rec ? { opt, rec } : null;
+      })
+      .filter((x): x is { opt: (typeof lineHourOpts)[number]; rec: ProductionEntryRecord } => x !== null);
+  }, [productions, formLine, formDate, lineHourOpts, readOnlyDemo]);
+
+  const savedQaHours = useMemo(() => {
+    const opts = qaMode === 'BI_HOURLY_AUDIT' ? biOpts : lineHourOpts;
+    const wantAudit = qaMode === 'BI_HOURLY_AUDIT';
+    return opts
+      .map(opt => {
+        const rec = findSavedQa(formLine, opt.key, wantAudit);
+        return rec ? { opt, rec } : null;
+      })
+      .filter((x): x is { opt: (typeof opts)[number]; rec: QualityEntryRecord } => x !== null);
+  }, [qualities, formLine, formDate, qaMode, biOpts, lineHourOpts, readOnlyDemo]);
+
+  // Guard refs so live Firestore refreshes never overwrite text the user is actively typing
+  const loadedProdKeyRef = useRef<string>('');
+  const loadedQaKeyRef = useRef<string>('');
+
+  // Auto-load saved hourly production (Single & Batch) when date / line / floor / hour / mode changes
+  useEffect(() => {
+    if (activeTab !== 'PRODUCTION') return;
+    if (prodEntryMode === 'SINGLE') {
+      const key = `SINGLE|${formDate}|${formLine}|${formHourSlot}|${existingProd ? existingProd.id : 'NONE'}`;
+      if (loadedProdKeyRef.current === key) return;
+      loadedProdKeyRef.current = key;
+      if (existingProd) {
+        setProdQty(String(existingProd.outputQty ?? 0));
+        setProdIsZero(Boolean(existingProd.isConfirmedZero) && (existingProd.outputQty ?? 0) === 0);
+        setProdRemarks(existingProd.remarks || '');
+      } else {
+        setProdQty('');
+        setProdIsZero(false);
+        setProdRemarks('');
+      }
+    } else {
+      const batchSavedSig = availableLines
+        .map(l => {
+          const opt = hourOptionsForLine(l.id)[formHourNo - 1];
+          const hit = opt ? findSavedProd(l.id, opt.key) : undefined;
+          return hit ? hit.id : '';
+        })
+        .join(',');
+      const key = `BATCH|${formDate}|${formFloor}|${formHourNo}|${batchSavedSig}`;
+      if (loadedProdKeyRef.current === key) return;
+      loadedProdKeyRef.current = key;
+      const prefilled: Record<string, string> = {};
+      availableLines.forEach(l => {
+        const opt = hourOptionsForLine(l.id)[formHourNo - 1];
+        const hit = opt ? findSavedProd(l.id, opt.key) : undefined;
+        if (hit) prefilled[l.id] = String(hit.outputQty ?? 0);
+      });
+      setBatchQtys(prefilled);
+    }
+  }, [activeTab, prodEntryMode, formDate, formFloor, formLine, formHourNo, formHourSlot, existingProd, availableLines, productions]);
+
+  // Auto-load saved hourly DHU / OQL Audit record when date / line / hour / qaMode changes
+  useEffect(() => {
+    if (activeTab !== 'QUALITY') return;
+    const key = `${formDate}|${formLine}|${activeQaSlot}|${qaMode}|${deptFloor ? 'D' : 'S'}|${existingQa ? existingQa.id : 'NONE'}`;
+    if (loadedQaKeyRef.current === key) return;
+    loadedQaKeyRef.current = key;
+    setQaError(null);
+    if (existingQa) {
+      setCheckedGarments(String(existingQa.checkedGarments || ''));
+      setDefectiveGarments(String(existingQa.defectiveGarments ?? 0));
+      setQcPass(String(Math.max(0, (existingQa.checkedGarments || 0) - (existingQa.defectiveGarments || 0))));
+      const nextCounts: Record<string, number> = {};
+      const extraDefectNames: string[] = [];
+      (existingQa.defects || []).forEach(d => {
+        if (d.count > 0 && d.defectType) {
+          nextCounts[d.defectType] = d.count;
+          if (!STANDARD_DEFECT_TYPES.some(std => std.toLowerCase() === d.defectType.toLowerCase())) {
+            extraDefectNames.push(d.defectType);
+          }
+        }
+      });
+      setDefectCounts(nextCounts);
+      if (extraDefectNames.length > 0) {
+        setCustomDefects(prev => {
+          const merged = [...prev];
+          extraDefectNames.forEach(name => {
+            if (!merged.some(existing => existing.toLowerCase() === name.toLowerCase())) {
+              merged.push(name);
+            }
+          });
+          return merged;
+        });
+      }
+      setSewSent(existingQa.defectSent ? String(existingQa.defectSent) : '');
+      setSewRecv(existingQa.defectReceived ? String(existingQa.defectReceived) : '');
+      setSpotSent(existingQa.spotSent ? String(existingQa.spotSent) : '');
+      setSpotRecv(existingQa.spotReceived ? String(existingQa.spotReceived) : '');
+      setQaRemarks(existingQa.remarks || '');
+      if (qaMode === 'BI_HOURLY_AUDIT') {
+        const resolved =
+          auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments, existingQa.auditResult) || 'PASS';
+        setAuditStatus(resolved);
+        setAuditManualOverride(Boolean(existingQa.auditResult));
+      }
+    } else {
+      setCheckedGarments('');
+      setDefectiveGarments('');
+      setQcPass('');
+      setDefectCounts({});
+      setSewSent('');
+      setSewRecv('');
+      setSpotSent('');
+      setSpotRecv('');
+      setQaRemarks('');
+      setAuditStatus('PASS');
+      setAuditManualOverride(false);
+    }
+  }, [activeTab, formDate, formLine, activeQaSlot, qaMode, deptFloor, existingQa]);
+
   // Calculated Quality preview
   const numChecked = Number(checkedGarments) || 0;
   const numDefective = Number(defectiveGarments) || 0;
@@ -264,12 +431,14 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     }
     if (prodEntryMode === 'BATCH') {
       let savedCount = 0;
+      let updatedCount = 0;
       let skipped = 0;
       availableLines.forEach(line => {
         const raw = batchQtys[line.id];
         if (raw !== undefined && raw.trim() !== '') {
           const opt = hourOptionsForLine(line.id)[formHourNo - 1];
           if (!opt) { skipped++; return; } // this line does not work that many hours
+          const wasSaved = Boolean(findSavedProd(line.id, opt.key));
           const q = Math.max(0, Number(raw) || 0);
           onSaveProduction({
             lineId: line.id,
@@ -284,16 +453,17 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
             isDemo: false
           });
           savedCount++;
+          if (wasSaved) updatedCount++;
         }
       });
       setProdSuccess(
-        `✓ Batch saved ${savedCount} line(s) for the ${ordinalHr(formHourNo)} hr!${skipped ? ` (${skipped} line(s) skipped: they do not work that many hours)` : ''}`
+        `✓ Batch saved ${savedCount} line(s)${updatedCount > 0 ? ` (${updatedCount} updated)` : ''} for the ${ordinalHr(formHourNo)} hr!${skipped ? ` (${skipped} line(s) skipped: they do not work that many hours)` : ''}`
       );
-      setBatchQtys({});
-      setTimeout(() => setProdSuccess(null), 3000);
+      setTimeout(() => setProdSuccess(null), 3500);
       return;
     }
 
+    const wasUpdate = Boolean(existingProd);
     const qty = prodIsZero ? 0 : Number(prodQty);
     onSaveProduction({
       lineId: formLine,
@@ -309,9 +479,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     });
 
     setProdSuccess(
-      `✓ Saved Line ${formLine} output (${qty} pcs) for the ${hourLabel}!`
+      wasUpdate
+        ? `✓ Updated (Corrected) Line ${formLine} output to ${qty} pcs for the ${hourLabel}!`
+        : `✓ Saved Line ${formLine} output (${qty} pcs) for the ${hourLabel}!`
     );
-    setTimeout(() => setProdSuccess(null), 2500);
+    setTimeout(() => setProdSuccess(null), 3000);
   };
 
   const handleQualitySubmit = (e: React.FormEvent) => {
@@ -337,6 +509,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setQaError('Checked garments must be greater than 0.');
       return;
     }
+    const wasUpdate = Boolean(existingQa);
     if (deptFloor) {
       const pass = Number(qcPass);
       if (qcPass.trim() === '' || !(pass >= 0) || pass > numChecked) {
@@ -363,8 +536,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
         reportedBy: currentUserName,
         isDemo: false
       });
-      setQaSuccess(`✓ Saved ${lineDisplayName(formLine)}: ${pass} passed of ${numChecked} checked (${hourLabel}).`);
-      setTimeout(() => setQaSuccess(null), 2500);
+      setQaSuccess(
+        `${wasUpdate ? '✓ Updated (Corrected)' : '✓ Saved'} ${lineDisplayName(formLine)}: ${pass} passed of ${numChecked} checked (${hourLabel}).`
+      );
+      setTimeout(() => setQaSuccess(null), 3000);
       return;
     }
     if (numDefective < 0 || numDefective > numChecked) {
@@ -399,17 +574,13 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       ...(qaMode === 'BI_HOURLY_AUDIT' && numChecked > 0 ? { auditResult: effectiveAuditStatus } : {}),
       isDemo: false
     });
-    if (qaMode === 'BI_HOURLY_AUDIT') {
-      setAuditManualOverride(false);
-      setAuditStatus('PASS');
-    }
 
     setQaSuccess(
-      `✓ Saved ${
+      `${wasUpdate ? '✓ Updated (Corrected)' : '✓ Saved'} ${
         qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : '1-Hr Quality DHU'
       } for Line ${formLine} (${qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})!`
     );
-    setTimeout(() => setQaSuccess(null), 2500);
+    setTimeout(() => setQaSuccess(null), 3000);
   };
 
   const aqcBrand = readOnlyDemo || isClientDemoSession() ? 'DEMO' : 'NFL';
@@ -728,14 +899,37 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     onChange={e => setFormHourNo(Number(e.target.value))}
                     className="text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-[#002D62]"
                   >
-                    {Array.from({ length: prodEntryMode === 'BATCH' ? batchHourCount : lineHourOpts.length }, (_, i) => i + 1).map(n => (
-                      <option key={n} value={n}>
-                        {ordinalHr(n)} hr
-                      </option>
-                    ))}
+                    {Array.from({ length: prodEntryMode === 'BATCH' ? batchHourCount : lineHourOpts.length }, (_, i) => i + 1).map(n => {
+                      if (prodEntryMode === 'BATCH') {
+                        const savedCount = availableLines.filter(l => {
+                          const opt = hourOptionsForLine(l.id)[n - 1];
+                          return opt ? Boolean(findSavedProd(l.id, opt.key)) : false;
+                        }).length;
+                        return (
+                          <option key={n} value={n}>
+                            {ordinalHr(n)} hr{savedCount > 0 ? ` ✓ (${savedCount} lines)` : ''}
+                          </option>
+                        );
+                      }
+                      const opt = lineHourOpts[n - 1];
+                      const saved = opt ? findSavedProd(formLine, opt.key) : undefined;
+                      return (
+                        <option key={n} value={n}>
+                          {ordinalHr(n)} hr{saved ? ` ✓ (${saved.outputQty} pcs)` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>
+
+              {prodEntryMode === 'SINGLE' && existingProd && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    ✏️ Editing saved entry for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{hourLabel}</b> (Saved: <b>{existingProd.outputQty} pcs</b>) — change value below and tap Update to save correction.
+                  </span>
+                </div>
+              )}
 
               {prodEntryMode === 'SINGLE' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -778,28 +972,43 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               ) : (
                 <div>
                   <div className="text-xs font-bold text-slate-600 mb-2">
-                    Enter hourly output (pcs) for any lines on <b>{formFloor}</b> during{' '}
-                    <b>{hourLabel}</b>:
+                    Enter or correct hourly output (pcs) for any lines on <b>{formFloor}</b> during{' '}
+                    <b>{ordinalHr(formHourNo)} hr</b> (already saved lines are pre-filled):
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 max-h-60 overflow-y-auto p-1">
-                    {availableLines.map(l => (
-                      <div
-                        key={l.id}
-                        className="p-2 rounded-lg border border-slate-200 bg-slate-50 flex flex-col gap-1"
-                      >
-                        <span className="text-xs font-black text-[#002D62]">{deptFloor ? lineDisplayName(l.id) : `Line ${l.id}`}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          placeholder="Pcs"
-                          value={batchQtys[l.id] || ''}
-                          onChange={e =>
-                            setBatchQtys(prev => ({ ...prev, [l.id]: e.target.value }))
-                          }
-                          className="w-full text-xs font-black border border-slate-300 rounded p-1.5 bg-white"
-                        />
-                      </div>
-                    ))}
+                    {availableLines.map(l => {
+                      const opt = hourOptionsForLine(l.id)[formHourNo - 1];
+                      const savedLine = opt ? findSavedProd(l.id, opt.key) : undefined;
+                      return (
+                        <div
+                          key={l.id}
+                          className={`p-2 rounded-lg border flex flex-col gap-1 ${
+                            savedLine
+                              ? 'border-amber-300 bg-amber-50/70'
+                              : 'border-slate-200 bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-black text-[#002D62]">{deptFloor ? lineDisplayName(l.id) : `Line ${l.id}`}</span>
+                            {savedLine && (
+                              <span className="rounded bg-amber-200 px-1 py-0.5 text-[9px] font-black text-amber-950">
+                                Saved
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Pcs"
+                            value={batchQtys[l.id] || ''}
+                            onChange={e =>
+                              setBatchQtys(prev => ({ ...prev, [l.id]: e.target.value }))
+                            }
+                            className="w-full text-xs font-black border border-slate-300 rounded p-1.5 bg-white"
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -813,13 +1022,51 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  className="bg-[#002D62] hover:bg-blue-900 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition"
+                  className={`${
+                    prodEntryMode === 'SINGLE' && existingProd
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-[#002D62] hover:bg-blue-900'
+                  } text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition`}
                 >
                   {prodEntryMode === 'BATCH'
-                    ? 'Save Batch Production Matrix'
+                    ? 'Save / Update Batch Production Matrix'
+                    : existingProd
+                    ? '✏️ Update Production Record (Correction)'
                     : 'Save Production Record'}
                 </button>
               </div>
+
+              {prodEntryMode === 'SINGLE' && savedProdHours.length > 0 && (
+                <div className="border-t border-slate-200 pt-3">
+                  <div className="text-[11px] font-black text-slate-700 mb-2">
+                    Saved Hours for {deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`} ({formDate}) — Tap any hour to Edit / Correct:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {savedProdHours.map(({ opt, rec }) => {
+                      const isSelected = opt.no === hourNoSafe;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            loadedProdKeyRef.current = '';
+                            setFormHourNo(opt.no);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-black border transition flex items-center gap-1.5 ${
+                            isSelected
+                              ? 'bg-amber-600 text-white border-amber-700 shadow-sm'
+                              : 'bg-slate-50 text-slate-800 border-slate-300 hover:bg-amber-50 hover:border-amber-400'
+                          }`}
+                        >
+                          <span>{ordinalHr(opt.no)} hr:</span>
+                          <span>{rec.outputQty} pcs</span>
+                          <span className="text-[11px]">✏️</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </form>
           )}
 
@@ -861,6 +1108,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 </div>
               )}
 
+              {existingQa && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+                  ✏️ Editing saved <b>{qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : deptFloor ? 'QC Pass' : 'Hourly DHU'}</b> for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel}</b> — modify any number or defect count and tap Update to save correction.
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -874,11 +1127,21 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       onChange={e => setBiPairNo(Number(e.target.value))}
                       className="w-full text-xs font-black border border-emerald-400 rounded-lg p-2 bg-emerald-50 text-emerald-950"
                     >
-                      {biOpts.map(o => (
-                        <option key={o.no} value={o.no}>
-                          {o.label}
-                        </option>
-                      ))}
+                      {biOpts.map(o => {
+                        const saved = findSavedQa(formLine, o.key, true);
+                        const savedRes = saved
+                          ? auditResultOf(saved.checkedGarments, saved.defectiveGarments, saved.auditResult) || 'PASS'
+                          : null;
+                        const savedOql =
+                          saved && saved.checkedGarments > 0
+                            ? ((saved.defectiveGarments / saved.checkedGarments) * 100).toFixed(1)
+                            : null;
+                        return (
+                          <option key={o.no} value={o.no}>
+                            {o.label}{saved ? ` ✓ (${savedRes} · ${savedOql}%)` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   ) : (
                     <select
@@ -886,11 +1149,19 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       onChange={e => setFormHourNo(Number(e.target.value))}
                       className="w-full text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-[#002D62]"
                     >
-                      {lineHourOpts.map(o => (
-                        <option key={o.no} value={o.no}>
-                          {o.label}
-                        </option>
-                      ))}
+                      {lineHourOpts.map(o => {
+                        const saved = findSavedQa(formLine, o.key, false);
+                        const suffix = saved
+                          ? deptFloor
+                            ? ` ✓ (${Math.max(0, saved.checkedGarments - saved.defectiveGarments)}/${saved.checkedGarments})`
+                            : ` ✓ (DHU ${saved.checkedGarments > 0 ? ((saved.totalDefects / saved.checkedGarments) * 100).toFixed(1) : '0.0'}%)`
+                          : '';
+                        return (
+                          <option key={o.no} value={o.no}>
+                            {o.label}{suffix}
+                          </option>
+                        );
+                      })}
                     </select>
                   )}
                 </div>
@@ -1124,15 +1395,100 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 <button
                   type="submit"
                   disabled={(qaMode === 'BI_HOURLY_AUDIT' && !canWriteAuditOrWeekly) || noQcFloor}
-                  className="bg-[#002D62] disabled:bg-slate-400 hover:bg-blue-900 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition"
+                  className={`${
+                    existingQa
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-[#002D62] hover:bg-blue-900'
+                  } disabled:bg-slate-400 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition`}
                 >
-                  {deptFloor
+                  {existingQa
+                    ? deptFloor
+                      ? '✏️ Update Checked & QC Pass (Correction)'
+                      : qaMode === 'BI_HOURLY_AUDIT'
+                      ? '✏️ Update Hourly OQL Audit (Correction)'
+                      : '✏️ Update 1-Hr Quality DHU (Correction)'
+                    : deptFloor
                     ? 'Save Checked & QC Pass'
                     : qaMode === 'BI_HOURLY_AUDIT'
                     ? 'Save Hourly OQL Audit'
                     : 'Save 1-Hr Quality DHU'}
                 </button>
               </div>
+
+              {savedQaHours.length > 0 && (
+                <div className="border-t border-slate-200 pt-3">
+                  <div className="text-[11px] font-black text-slate-700 mb-2">
+                    Saved {qaMode === 'BI_HOURLY_AUDIT' ? 'OQL Audit' : deptFloor ? 'QC Pass' : 'DHU'} Hours for {deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`} ({formDate}) — Tap Edit to Correct:
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="bg-slate-100 text-slate-700 font-black">
+                        <tr className="border-b border-slate-200 text-left">
+                          <th className="p-2">Hour</th>
+                          <th className="p-2 text-right">Checked</th>
+                          <th className="p-2 text-right">{deptFloor ? 'QC Pass' : 'Defective'}</th>
+                          <th className="p-2 text-right">{deptFloor ? 'Pass %' : qaMode === 'BI_HOURLY_AUDIT' ? 'OQL %' : 'DHU %'}</th>
+                          {qaMode === 'BI_HOURLY_AUDIT' && !deptFloor && <th className="p-2 text-center">Result</th>}
+                          <th className="p-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {savedQaHours.map(({ opt, rec }) => {
+                          const isSelected = qaMode === 'BI_HOURLY_AUDIT' ? opt.no === biNoSafe : opt.no === hourNoSafe;
+                          const oqlVal = rec.checkedGarments > 0 ? (rec.defectiveGarments / rec.checkedGarments) * 100 : 0;
+                          const dhuVal = rec.checkedGarments > 0 ? (rec.totalDefects / rec.checkedGarments) * 100 : 0;
+                          const passCount = Math.max(0, rec.checkedGarments - rec.defectiveGarments);
+                          const passPct = rec.checkedGarments > 0 ? (passCount / rec.checkedGarments) * 100 : 0;
+                          const res = auditResultOf(rec.checkedGarments, rec.defectiveGarments, rec.auditResult) || 'PASS';
+                          return (
+                            <tr key={opt.key} className={isSelected ? 'bg-amber-50' : 'hover:bg-slate-50'}>
+                              <td className="p-2 font-black text-[#002D62]">{ordinalHr(opt.no)} hr</td>
+                              <td className="p-2 text-right font-bold">{rec.checkedGarments}</td>
+                              <td className="p-2 text-right font-bold">{deptFloor ? passCount : rec.defectiveGarments}</td>
+                              <td className="p-2 text-right font-black">
+                                {deptFloor ? `${passPct.toFixed(1)}%` : qaMode === 'BI_HOURLY_AUDIT' ? `${oqlVal.toFixed(2)}%` : `${dhuVal.toFixed(2)}%`}
+                              </td>
+                              {qaMode === 'BI_HOURLY_AUDIT' && !deptFloor && (
+                                <td className="p-2 text-center">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                      res === 'PASS'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-red-100 text-red-800'
+                                    }`}
+                                  >
+                                    {res}
+                                  </span>
+                                </td>
+                              )}
+                              <td className="p-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    loadedQaKeyRef.current = '';
+                                    if (qaMode === 'BI_HOURLY_AUDIT') {
+                                      setBiPairNo(opt.no);
+                                    } else {
+                                      setFormHourNo(opt.no);
+                                    }
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
+                                    isSelected
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-blue-50 text-[#002D62] border border-blue-200 hover:bg-amber-100'
+                                  }`}
+                                >
+                                  {isSelected ? '✏️ Editing' : '✏️ Edit'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </form>
           )}
 
@@ -1374,6 +1730,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               date={formDate}
               userName={currentUserName}
               targets={targets}
+              productions={productions}
               onSaveProduction={entry => {
                 if (readOnlyDemo) {
                   triggerDemoReadOnlyNotice('Iron & Packing Output');

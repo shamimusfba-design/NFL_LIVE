@@ -2,7 +2,7 @@ name: Deploy NFL LIVE to Firebase Hosting
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths:
       - 'web-dashboard-and-mobile/**'
       - 'firebase.json'
@@ -24,16 +24,16 @@ jobs:
       - name: Checkout current production source
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: web-dashboard-and-mobile/package-lock.json
 
       - name: Install dependencies
         working-directory: web-dashboard-and-mobile
-        run: npm ci
+        run: npm ci || npm install
 
       - name: Build production web app
         working-directory: web-dashboard-and-mobile
@@ -41,11 +41,19 @@ jobs:
           NODE_ENV: production
         run: npm run build
 
-      - name: Deploy to Firebase Hosting (live)
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213 }}
-          projectId: nfl-live-72213
-          channelId: live
-          entryPoint: ./
-          target: ''
+      - name: Deploy to nfllive.web.app & nfl-live-72213.web.app
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213 }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/firebase-sa.json"
+            export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+            npx -y firebase-tools@latest deploy --only hosting --project nfl-live-72213 --non-interactive
+            rm -f "$RUNNER_TEMP/firebase-sa.json"
+          elif [ -n "$FIREBASE_TOKEN" ]; then
+            npx -y firebase-tools@latest deploy --only hosting --project nfl-live-72213 --token "$FIREBASE_TOKEN" --non-interactive
+          else
+            echo "::error::Missing GitHub Secret FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213. Add it in GitHub Repo -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi

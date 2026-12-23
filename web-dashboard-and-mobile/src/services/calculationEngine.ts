@@ -422,9 +422,11 @@ export class CalculationEngine {
     const floorProds = productions.filter(
       p => floorMatches(p.floor, floor) && this.isDateInPeriod(p.date, todayIso, period)
     );
-    // Hourly buckets show the hourly DHU QC only; OQL audit records are not mixed into the hour columns.
-    const floorQas = qualities.filter(
+    const floorDhuQas = qualities.filter(
       q => !isAuditEntry(q) && floorMatches(q.floor, floor) && this.isDateInPeriod(q.date, todayIso, period)
+    );
+    const floorAuditQas = qualities.filter(
+      q => isAuditEntry(q) && floorMatches(q.floor, floor) && this.isDateInPeriod(q.date, todayIso, period)
     );
 
     // Hour numbers, not clock time: hour 1 of every line (General, Shift A, Shift B) is counted together.
@@ -432,7 +434,8 @@ export class CalculationEngine {
     const maxHourWithData = Math.max(
       0,
       ...floorProds.map(p => hourNoOf(p.lineId, p.hourSlot) ?? 0),
-      ...floorQas.map(q => hourNoOf(q.lineId, q.hourSlot) ?? 0)
+      ...floorDhuQas.map(q => hourNoOf(q.lineId, q.hourSlot) ?? 0),
+      ...floorAuditQas.map(q => hourNoOf(q.lineId, q.hourSlot) ?? 0)
     );
     // Only display up to the hours that have actually been entered/reported so far
     const lastHour = Math.min(15, Math.max(1, maxHourWithData));
@@ -440,16 +443,38 @@ export class CalculationEngine {
     const result = [];
     for (let k = 1; k <= lastHour; k++) {
       const slotProds = floorProds.filter(p => hourNoOf(p.lineId, p.hourSlot) === k);
-      const slotQas = floorQas.filter(q => hourNoOf(q.lineId, q.hourSlot) === k);
+      const slotDhuQas = floorDhuQas.filter(q => hourNoOf(q.lineId, q.hourSlot) === k);
+      const slotAuditQas = floorAuditQas.filter(q => hourNoOf(q.lineId, q.hourSlot) === k);
       // The target of an hour is the sum of the hourly targets of the lines that work that hour.
       const target = activeLines
         .filter(l => hourOptionsForLine(l.lineId).length >= k)
         .reduce((s, l) => s + l.hourlyTarget, 0);
 
       const output = slotProds.reduce((s, p) => s + p.outputQty, 0);
-      const checked = slotQas.reduce((s, q) => s + q.checkedGarments, 0);
-      const defective = slotQas.reduce((s, q) => s + q.defectiveGarments, 0);
-      const defects = slotQas.reduce((s, q) => s + q.totalDefects, 0);
+      const dhuChecked = slotDhuQas.reduce((s, q) => s + q.checkedGarments, 0);
+      const dhuDefective = slotDhuQas.reduce((s, q) => s + q.defectiveGarments, 0);
+      const dhuDefects = slotDhuQas.reduce((s, q) => s + q.totalDefects, 0);
+
+      const auditChecked = slotAuditQas.reduce((s, q) => s + q.checkedGarments, 0);
+      const auditDefective = slotAuditQas.reduce((s, q) => s + q.defectiveGarments, 0);
+      const auditDefects = slotAuditQas.reduce((s, q) => s + q.totalDefects, 0);
+
+      const checked = dhuChecked > 0 ? dhuChecked : auditChecked;
+      const defective = dhuChecked > 0 ? dhuDefective : auditDefective;
+      const defects = dhuChecked > 0 ? dhuDefects : auditDefects;
+
+      const dhuPct =
+        dhuChecked > 0
+          ? Number(((dhuDefects / dhuChecked) * 100).toFixed(2))
+          : auditChecked > 0
+          ? Number(((auditDefects / auditChecked) * 100).toFixed(2))
+          : null;
+      const oqlPct =
+        auditChecked > 0
+          ? Number(((auditDefective / auditChecked) * 100).toFixed(2))
+          : dhuChecked > 0
+          ? Number(((dhuDefective / dhuChecked) * 100).toFixed(2))
+          : null;
 
       result.push({
         slot24: String(k),
@@ -459,8 +484,8 @@ export class CalculationEngine {
         checked,
         defective,
         defects,
-        dhuPct: checked > 0 ? Number(((defects / checked) * 100).toFixed(2)) : null,
-        oqlPct: checked > 0 ? Number(((defective / checked) * 100).toFixed(2)) : null
+        dhuPct,
+        oqlPct
       });
     }
     return result;

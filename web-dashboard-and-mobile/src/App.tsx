@@ -23,6 +23,7 @@ import {
   isAuditEntry,
   auditResultOf,
   hourLabelOfSlot,
+  normalizeHourSlot24h,
   mergeWithSeededWeekly,
   SEEDED_WEEKLY_QUALITY
 } from './data/masterData';
@@ -651,15 +652,20 @@ export default function App() {
   const targetedConfigs = useMemo(() => {
     const all = CalculationEngine.getTargetedLines(lines, targets, sewingView, todayIso, !isDemoMode);
     if (isDemoMode) return all;
-    // A line is running on a day only when its target was set for that day.
-    // Lines without a target in the selected period are not shown anywhere (charts, KPIs, tables).
-    const active = new Set(
-      targets
-        .filter(t => !t.isDemo && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0) && CalculationEngine.isDateInPeriod(t.date, todayIso, selectedPeriod))
-        .map(t => t.lineId)
-    );
+    // Include any line that has a morning target OR any production, DHU, or OQL audit record in the selected period
+    // so OQL by Line, DHU by Line, and KPIs always display reported lines even before morning target setup is entered.
+    const active = new Set<string>();
+    targets
+      .filter(t => !t.isDemo && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0) && CalculationEngine.isDateInPeriod(t.date, todayIso, selectedPeriod))
+      .forEach(t => active.add(t.lineId));
+    productions
+      .filter(p => !p.isDemo && CalculationEngine.isDateInPeriod(p.date, todayIso, selectedPeriod))
+      .forEach(p => active.add(p.lineId));
+    qualities
+      .filter(q => !q.isDemo && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
+      .forEach(q => active.add(q.lineId));
     return all.filter(c => active.has(c.lineId));
-  }, [lines, targets, sewingView, todayIso, isDemoMode, selectedPeriod]);
+  }, [lines, targets, productions, qualities, sewingView, todayIso, isDemoMode, selectedPeriod]);
 
   const lineSummaries = useMemo(() => {
     return CalculationEngine.computeLineSummaries(
@@ -728,7 +734,11 @@ export default function App() {
   const departmentSummaries = useMemo(() => {
     return (['Cutting', 'Print', 'Embroidery'] as FloorId[]).map(dep => {
       const cfgs = CalculationEngine.getTargetedLines(lines, targets, dep, todayIso, !isDemoMode).filter(
-        c => isDemoMode || targets.some(t => !t.isDemo && t.lineId === c.lineId && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0) && CalculationEngine.isDateInPeriod(t.date, todayIso, selectedPeriod))
+        c =>
+          isDemoMode ||
+          targets.some(t => !t.isDemo && t.lineId === c.lineId && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0) && CalculationEngine.isDateInPeriod(t.date, todayIso, selectedPeriod)) ||
+          productions.some(p => !p.isDemo && p.lineId === c.lineId && CalculationEngine.isDateInPeriod(p.date, todayIso, selectedPeriod)) ||
+          qualities.some(q => !q.isDemo && q.lineId === c.lineId && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
       );
       const sums = CalculationEngine.computeLineSummaries(cfgs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets);
       const target = sums.reduce((a, x) => a + (x.target || 0), 0);
@@ -924,17 +934,22 @@ export default function App() {
       showReadOnlyNotice('Save Production Entry');
       return;
     }
+    const normSlot = normalizeHourSlot24h(entry.hourSlot);
+    const prevExisting = productions.find(
+      p => p.lineId === entry.lineId && p.date === entry.date && normalizeHourSlot24h(p.hourSlot) === normSlot
+    );
     const newRecord: ProductionEntryRecord = {
       ...entry,
-      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      hourSlot: normSlot,
+      id: prevExisting?.id || `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       submissionId: `sub-p-${Date.now()}`,
       timestamp: Date.now(),
-      revision: 1
+      revision: (prevExisting?.revision ?? 0) + 1
     };
     setProductions(prev => [
       newRecord,
       ...prev.filter(
-        p => !(p.lineId === newRecord.lineId && p.date === newRecord.date && p.hourSlot === newRecord.hourSlot)
+        p => !(p.lineId === newRecord.lineId && p.date === newRecord.date && normalizeHourSlot24h(p.hourSlot) === normSlot)
       )
     ]);
     pushProductionToCloud(newRecord);
@@ -947,12 +962,22 @@ export default function App() {
       showReadOnlyNotice('Save Quality Entry');
       return;
     }
+    const normSlot = normalizeHourSlot24h(entry.hourSlot);
+    const entryIsAudit = isAuditEntry({ hourSlot: normSlot, entryType: entry.entryType });
+    const prevExisting = qualities.find(
+      q =>
+        q.lineId === entry.lineId &&
+        q.date === entry.date &&
+        normalizeHourSlot24h(q.hourSlot) === normSlot &&
+        isAuditEntry(q) === entryIsAudit
+    );
     const newRecord: QualityEntryRecord = {
       ...entry,
-      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      hourSlot: normSlot,
+      id: prevExisting?.id || `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       submissionId: `sub-q-${Date.now()}`,
       timestamp: Date.now(),
-      revision: 1
+      revision: (prevExisting?.revision ?? 0) + 1
     };
     setQualities(prev => [
       newRecord,
@@ -960,7 +985,7 @@ export default function App() {
         q => !(
           q.lineId === newRecord.lineId &&
           q.date === newRecord.date &&
-          q.hourSlot === newRecord.hourSlot &&
+          normalizeHourSlot24h(q.hourSlot) === normSlot &&
           isAuditEntry(q) === isAuditEntry(newRecord)
         )
       )
@@ -1708,6 +1733,8 @@ export default function App() {
           monthlyTargets={monthlyTargets}
           module={entryModule}
           targets={targets}
+          productions={productions}
+          qualities={qualities}
           allowedLines={currentUser.allowedLines ?? null}
           lockedFloor={lockedFloor}
           floorTotals={floorTotals}

@@ -1803,14 +1803,26 @@ const PLOT_H = 'h-44 md:h-52 xl:h-60';
 /** One column; its value label sits just above the top of the column. */
 const Col: React.FC<{ v: number; max: number; color: string; label?: React.ReactNode; w?: string; title?: string; labelColor?: string }> = ({ v, max, color, label, w = 'w-3 md:w-4', title, labelColor }) => {
   const h = Math.max(0, Math.min(100, (v / max) * 100));
+  const hasRealZero = v === 0 && label !== undefined && label !== null && label !== '' && label !== '—';
   return (
     <div className={`relative ${w} h-full flex items-end`}>
       {label !== undefined && label !== null && label !== '' && (
-        <div className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] md:text-xs font-black leading-none" style={{ bottom: `calc(${h}% + 3px)`, color: labelColor || color }}>
+        <div
+          className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] md:text-xs font-black leading-none"
+          style={{ bottom: hasRealZero ? '7px' : `calc(${h}% + 3px)`, color: labelColor || color }}
+        >
           {label}
         </div>
       )}
-      <div style={{ height: `${h}%`, backgroundColor: color, boxShadow: '0 2px 4px rgba(0,0,0,0.12)' }} className="w-full rounded-t-md transition-all duration-300" title={title} />
+      <div
+        style={{
+          height: hasRealZero ? '4px' : `${h}%`,
+          backgroundColor: color,
+          boxShadow: '0 2px 4px rgba(0,0,0,0.12)'
+        }}
+        className="w-full rounded-t-md transition-all duration-300"
+        title={title}
+      />
     </div>
   );
 };
@@ -1935,10 +1947,19 @@ const MetricByLineBarChart: React.FC<{
   onSelectLine: (l: LinePerformanceSummary) => void;
   plotH?: string;
 }> = ({ lines, getValue, getColor, formatVal, limitVal, onSelectLine, plotH = PLOT_H }) => {
-  const max = niceMax([limitVal, ...lines.map(l => getValue(l) ?? 0)]);
+  const visibleLines = lines.filter(l => getValue(l) !== null);
+  const displayLines = visibleLines.length > 0 ? visibleLines : lines;
+  if (displayLines.length === 0) {
+    return (
+      <div style={{ color: WB_THEME.MUTED }} className="flex items-center justify-center h-28 text-xs font-bold">
+        No quality data recorded in this period
+      </div>
+    );
+  }
+  const max = niceMax([limitVal, ...displayLines.map(l => getValue(l) ?? 0)]);
   return (
     <ChartRow refPct={(limitVal / max) * 100} refColor={WB_THEME.RED} plotH={plotH}>
-      {lines.map(l => {
+      {displayLines.map(l => {
         const val = getValue(l);
         const col = getColor(val);
         return (
