@@ -26,7 +26,6 @@ import {
   hourLabelOfSlot,
   normalizeHourSlot24h,
   mergeWithSeededWeekly,
-  SEEDED_WEEKLY_QUALITY,
   isFinishingUnit
 } from './data/masterData';
 import { CalculationEngine } from './services/calculationEngine';
@@ -41,6 +40,7 @@ import {
   updateCloudUserProfile,
   signOutWebCloudSession,
   restoreWebSession,
+  setDemoSession,
   pushProductionToCloud,
   pushQualityToCloud,
   pushIncidentToCloud,
@@ -260,6 +260,16 @@ export default function App() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   const isClientDemo = isClientDemoUser(currentUser);
+  // Records the cloud refused. The screen must never say "Saved" about something nobody else will see.
+  const [refused, setRefused] = useState<string[]>([]);
+  const confirmSaved = (saving: Promise<boolean>, what: string, undo?: () => void) => {
+    void saving.then(ok => {
+      if (ok) return;
+      undo?.();
+      setRefused(prev => [what, ...prev.filter(x => x !== what)]);
+    });
+  };
+
   const showReadOnlyNotice = (actionLabel: string) => {
     setClientDemoToast(`🔒 Client Demo Mode (Read-Only): "${actionLabel}" is preview-only. Saving or modifying live database records is disabled.`);
     setTimeout(() => setClientDemoToast(null), 4000);
@@ -386,6 +396,9 @@ export default function App() {
     } catch {}
   }, [monthlyTargets, isClientDemo]);
 
+  // Comes before every effect that reads the cloud: the demo account never touches the factory's records.
+  useEffect(() => { setDemoSession(isClientDemo); }, [isClientDemo]);
+
   // Populate rich showcase dataset whenever Client Demo Viewer signs in
   useEffect(() => {
     if (!isClientDemo) return;
@@ -432,11 +445,29 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // A line's TV reads only its own line (see LineTv), not the whole factory. Once the dashboard has been open
+  // its listeners stay on, so looking at a line and coming back does not read everything again.
+  const [dashboardOpened, setDashboardOpened] = useState(false);
+  useEffect(() => { if (!lineTvLine) setDashboardOpened(true); }, [lineTvLine]);
+
+  // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
+  const [entriesReady, setEntriesReady] = useState(false);
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    if (!showQuickEntry || entriesReady) return;
+    const timer = window.setTimeout(() => setWaitedLong(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [showQuickEntry, entriesReady]);
+
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    // A line's TV reads only its own line (see LineTv), not the whole factory.
-    if (!currentUser || lineTvLine) return;
+    if (!currentUser || isClientDemo || !dashboardOpened) return;
+    const waiting = new Set(['production', 'quality']);
     const unsubscribe = startLiveFirestoreListeners({
+      onEntriesSynced: what => {
+        waiting.delete(what);
+        if (waiting.size === 0) setEntriesReady(true);
+      },
       onStatusChanged: status => setCloudConnected(isClientDemo || status.startsWith('Live')),
       onConnectionChange: connected => setCloudConnected(isClientDemo || connected),
       onProductionUpdated: remoteProds => {
@@ -539,7 +570,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id, Boolean(lineTvLine)]);
+  }, [lastResetMs, currentUser?.id, isClientDemo, dashboardOpened]);
 
   const triggerBeep = () => {
     try {
@@ -679,7 +710,10 @@ export default function App() {
   const sewingView: FloorId = selectedFloor === 'Factory' ? 'All Sewing' : selectedFloor;
 
   const targetedConfigs = useMemo(() => {
-    const all = CalculationEngine.getTargetedLines(lines, targets, sewingView, todayIso, !isDemoMode);
+    // A closed line still counts in the days it worked, otherwise the floor's totals would lose its output.
+    const worked = new Set([...productions, ...qualities].filter(r => CalculationEngine.isDateInPeriod(r.date, todayIso, selectedPeriod)).map(r => r.lineId));
+    const counted = lines.map(l => (l.closedOn && l.isActive === false && worked.has(l.id) ? { ...l, isActive: true } : l));
+    const all = CalculationEngine.getTargetedLines(counted, targets, sewingView, todayIso, !isDemoMode);
     if (isDemoMode) return all;
     // Include any line that has a morning target OR any production, DHU, or OQL audit record in the selected period
     // so OQL by Line, DHU by Line, and KPIs always display reported lines even before morning target setup is entered.
@@ -822,7 +856,7 @@ export default function App() {
         : {})
     };
     setIncidents(prev => [inc, ...prev]);
-    pushIncidentToCloud(inc);
+    confirmSaved(pushIncidentToCloud(inc), `NPT, line ${lineDisplayName(inc.lineId)}`, () => setIncidents(prev => prev.filter(i => i.id !== inc.id)));
   };
 
   const handleMuteAlarm = (id: string) => {
@@ -882,12 +916,6 @@ export default function App() {
     setLastResetMs(Date.now());
     await purgeAllDemoAlertsFromCloud();
   };
-
-  useEffect(() => {
-    if (cloudConnected) {
-      purgeAllDemoAlertsFromCloud().catch(() => {});
-    }
-  }, [cloudConnected]);
 
   // Turns the demo data on or off on THIS screen only. Used for the Admin's own click and for the shared switch.
   const applyDemo = (on: boolean) => {
@@ -990,7 +1018,8 @@ export default function App() {
         p => !(p.lineId === newRecord.lineId && p.date === newRecord.date && normalizeHourSlot24h(p.hourSlot) === normSlot)
       )
     ]);
-    pushProductionToCloud(newRecord);
+    confirmSaved(pushProductionToCloud(newRecord), `Production, line ${lineDisplayName(newRecord.lineId)}, ${hourLabelOfSlot(newRecord.lineId, normSlot)}`, () =>
+      setProductions(prev => [...(prevExisting ? [prevExisting] : []), ...prev.filter(p => p.submissionId !== newRecord.submissionId)]));
   };
 
   const handleSaveQuality = (
@@ -1028,15 +1057,9 @@ export default function App() {
         )
       )
     ]);
-    pushQualityToCloud(newRecord);
+    confirmSaved(pushQualityToCloud(newRecord), `${kind === 'AUDIT' ? 'Audit' : 'Quality'}, line ${lineDisplayName(newRecord.lineId)}, ${hourLabelOfSlot(newRecord.lineId, normSlot)}`, () =>
+      setQualities(prev => [...(prevExisting ? [prevExisting] : []), ...prev.filter(q => q.submissionId !== newRecord.submissionId)]));
   };
-
-  // Auto-sync seeded weekly quality data to cloud in background
-  useEffect(() => {
-    SEEDED_WEEKLY_QUALITY.forEach(rec => {
-      pushWeeklyQualityToCloud(rec).catch(() => {});
-    });
-  }, []);
 
   const handleSaveWeeklyQuality = (record: WeeklyQualityRecord) => {
     if (isClientDemo) {
@@ -1047,7 +1070,7 @@ export default function App() {
       const filtered = prev.filter(w => w.weekKey !== record.weekKey);
       return [...filtered, record].sort((a, b) => a.weekKey.localeCompare(b.weekKey));
     });
-    pushWeeklyQualityToCloud(record);
+    confirmSaved(pushWeeklyQualityToCloud(record), `Weekly OQL, ${record.weekKey}`);
   };
 
   const handleSaveMonthlyTarget = (target: MonthlyTargetConfig) => {
@@ -1059,7 +1082,7 @@ export default function App() {
       const filtered = prev.filter(m => m.id !== target.id);
       return [...filtered, target];
     });
-    pushMonthlyTargetToCloud(target);
+    confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
   };
 
   const handleSaveMonthlyTargets = (targetsToSave: MonthlyTargetConfig[]) => {
@@ -1073,7 +1096,7 @@ export default function App() {
       return [...remaining, ...targetsToSave];
     });
     targetsToSave.forEach(target => {
-      pushMonthlyTargetToCloud(target);
+      confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
     });
   };
 
@@ -1172,7 +1195,7 @@ export default function App() {
       return;
     }
     setFloorTotals(prev => [record, ...prev.filter(r => !(r.floor === record.floor && r.date === record.date))]);
-    void pushFloorManpowerToCloud(record);
+    confirmSaved(pushFloorManpowerToCloud(record), `Floor manpower, ${record.floor}`);
   };
 
   const handleSaveSetup = (setup: LineTargetConfig) => {
@@ -1184,7 +1207,7 @@ export default function App() {
       const filtered = prev.filter(t => !(t.lineId === setup.lineId && t.date === setup.date));
       return [setup, ...filtered];
     });
-    pushSetupToCloud(setup);
+    confirmSaved(pushSetupToCloud(setup), `Target, line ${lineDisplayName(setup.lineId)}`);
   };
 
   const handleToggleLineActive = (lineId: string) => {
@@ -1427,7 +1450,7 @@ export default function App() {
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l5 5v13H7V3zM14 3v5h5M10 13h6M10 17h6" /></svg>
-            <span className="flex-1">Reports / Excel</span>
+            <span className="flex-1">Reports &amp; Excel export</span>
           </button>
       {currentUser?.role === 'ADMIN' && (
         <>
@@ -1508,7 +1531,7 @@ export default function App() {
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
-          <div className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[15px] font-extrabold md:text-[16px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap text-[15px] font-extrabold md:text-[16px]">
             <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-white shadow-sm">
               <NflLogo size={22} demoMode={isClientDemo} />
             </span>
@@ -1555,7 +1578,7 @@ export default function App() {
           )}
           <span
             title={`Live Bangladesh Time (AM/PM) · Cloud: ${cloudConnected ? 'Synced' : 'Local'}`}
-            className="whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-black text-emerald-300 flex items-center gap-1.5 shadow-sm"
+            className="whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-black text-emerald-300 hidden sm:flex items-center gap-1.5 shadow-sm"
           >
             <span
               className="inline-block h-2 w-2 rounded-full animate-pulse shrink-0"
@@ -1813,8 +1836,27 @@ export default function App() {
         />
       )}
 
-      {showQuickEntry && (
+      {refused.length > 0 && (
+        <div role="alert" className="fixed inset-x-2 top-2 z-[90] mx-auto flex max-w-xl items-start gap-3 rounded-xl bg-red-700 p-4 text-white shadow-2xl">
+          <div className="min-w-0 flex-1 text-sm font-bold">
+            <p className="text-base font-black">Not saved</p>
+            <p className="mt-0.5">{refused.slice(0, 4).join('; ')}{refused.length > 4 ? ` and ${refused.length - 4} more` : ''}</p>
+            <p className="mt-1 font-semibold">The server refused it. You may not have permission for this line or for changing a saved entry. Ask an Admin or IE to enter it.</p>
+          </div>
+          <button type="button" onClick={() => setRefused([])} className="min-h-[44px] shrink-0 rounded-lg bg-white px-4 text-sm font-black text-red-800">Close</button>
+        </div>
+      )}
+
+      {showQuickEntry && !entriesReady && !waitedLong && !isClientDemo && (
+        <div role="dialog" aria-modal="true" aria-label="Quick entry" className="fixed inset-0 z-50 grid place-items-center bg-slate-100 p-6 text-center text-slate-900">
+          <div><p className="text-lg font-black">Loading today's entries</p><p className="mt-1 text-sm font-semibold text-slate-600">The hours already saved will show in a moment.</p>
+            <button type="button" onClick={() => setShowQuickEntry(false)} className="mt-4 min-h-[44px] rounded-xl bg-slate-800 px-5 text-sm font-black text-white">Close</button></div>
+        </div>
+      )}
+
+      {showQuickEntry && (entriesReady || waitedLong || isClientDemo) && (
         <QuickEntry
+          notSaved={refused.length > 0}
           user={currentUser}
           lines={lines}
           lockedFloor={lockedFloor}
@@ -1863,6 +1905,10 @@ export default function App() {
       {/* MODAL 4: REPORTS & CSV EXPORT */}
       {showReportsModal && (
         <ReportsView
+          lines={lines}
+          exportRecords={{ productions, qualities: allQualities, setups: targets, incidents, floorManpower: floorTotals, weekly: weeklyQuality, monthly: monthlyTargets }}
+          selectedPeriod={selectedPeriod}
+          onSelectPeriod={setSelectedPeriod}
           selectedFloor={selectedFloor}
           kpis={floorKpis}
           lineSummaries={lineSummaries}

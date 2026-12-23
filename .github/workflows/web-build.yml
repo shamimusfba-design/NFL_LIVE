@@ -1,0 +1,48 @@
+name: Web build and Android lock
+
+# The web app is the product. The Kotlin Android app was stopped by the owner on 23 December 2026:
+# it stays in the repository as it is, is not built, and must not be changed.
+# Only the owner can restart it, by asking for this file and CLAUDE.md to be changed back.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-locked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Refuse any change to the stopped Android app
+        run: |
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- app gradle gradlew gradlew.bat build.gradle.kts settings.gradle.kts gradle.properties)
+          if [ -n "$changed" ]; then
+            echo "::error::The Android app is stopped. These files must stay as they are:"
+            echo "$changed"
+            exit 1
+          fi
+          echo "The Android app is untouched."
+
+  build-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: web-dashboard-and-mobile/package-lock.json
+      - name: Build the web app
+        working-directory: web-dashboard-and-mobile
+        run: |
+          npm ci
+          npm run build

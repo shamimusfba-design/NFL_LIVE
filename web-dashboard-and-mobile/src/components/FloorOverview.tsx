@@ -45,7 +45,9 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      const width = el.parentElement!.clientWidth;
+      // A last call can come in while the page is being closed.
+      if (!el.parentElement) return;
+      const width = el.parentElement.clientWidth;
       const phone = width < 700;
       const room = (window.innerHeight - window.scrollY - el.getBoundingClientRect().top) / zoom - 10;
       // Letters keep a readable size; on a low screen the page scrolls a little instead.
@@ -116,6 +118,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
   const lost = add(incidents, minutesOf);
   const workMinutes = add(planned, l => (l.dayPlan?.hours || 0) * 60);
 
+  const [weekMetric, setWeekMetric] = useState<'OQL' | 'Pass rate'>('OQL');
   // ---------- weekly inspection ----------
   const weeks = weekly.slice(-6);
   const lastWeek = weeks[weeks.length - 1];
@@ -182,8 +185,8 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
           <Tile label="DHU" note={word} value={dhu} format={pc2} tone={dhuTone(dhu)} />
           <Tile label="OQL" note={kpis.todayOqlPct === null ? 'No audit yet' : word} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
           <Tile label="Audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
-          <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'Month, no entry' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
-          <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'Month, no entry' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
+          <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'No month entry' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
+          <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'No month entry' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
           <Tile label="Audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
         </div>
         <div className="ltv-list">
@@ -258,8 +261,16 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
             )}
           </div>
         </div>
-        <TrendChart title={lastWeek ? `Weekly OQL up to ${weekName(lastWeek)}` : 'Weekly OQL'} days={weeks.map(weekName)} mark={OQL_LIMIT} markLabel={`${OQL_LIMIT}%`} format={pc1}
-          empty="No weekly record yet." series={[{ name: 'BS', color: 1, values: weeks.map(w => w.bsOqlPct) }, { name: 'AQC', color: 2, values: weeks.map(w => w.nflAqcPct) }]} />
+        <div className="fov-weekly">
+          {weekMetric === 'OQL'
+            ? <TrendChart title={lastWeek ? `Weekly OQL up to ${weekName(lastWeek)}` : 'Weekly OQL'} days={weeks.map(weekName)} mark={OQL_LIMIT} markLabel={`${OQL_LIMIT}%`} format={pc1}
+                empty="No weekly record yet." series={[{ name: 'BS', color: 1, values: weeks.map(w => w.bsOqlPct) }, { name: 'AQC', color: 2, values: weeks.map(w => w.nflAqcPct) }]} />
+            : <TrendChart title={lastWeek ? `Weekly pass rate up to ${weekName(lastWeek)}` : 'Weekly pass rate'} days={weeks.map(weekName)} mark={null} markLabel="" format={pc1}
+                empty="No weekly record yet." series={[{ name: 'BS', color: 1, values: weeks.map(w => w.bsPassRatePct ?? null) }, { name: 'AQC', color: 2, values: weeks.map(w => w.nflAqcPassRatePct ?? null) }]} />}
+          <div role="group" aria-label="Weekly figure">
+            {(['OQL', 'Pass rate'] as const).map(m => <button key={m} type="button" aria-pressed={weekMetric === m} onClick={() => setWeekMetric(m)}>{m}</button>)}
+          </div>
+        </div>
       </Row>
 
       <NewsTicker news={news} />

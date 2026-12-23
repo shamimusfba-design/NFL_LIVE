@@ -300,9 +300,31 @@
   .ltv-seam { bottom: -5px; }
   .ltv-list { grid-column: 1 / -1; }
   .ltv-tile { min-height: 84px; }
+  .ltv-row > .ltv-panel { grid-column: 1 / -1; }
   .ltv-list li { min-height: 34px; }
   .ltv-table { overflow-x: auto; }
   .ltv-table table { min-width: 860px; }
   .ltv-table tr { height: 36px; }
-  .ltv-controls { position: sticky; left: 0; bottom: 8px; transform: none; overflow-x: auto; }
+  /* One row to swipe, with the way back first, so it never covers the figures */
+  .ltv-controls { position: fixed; left: 8px; right: 8px; bottom: 8px; flex-wrap: nowrap; justify-content: flex-start; width: auto; max-width: none; transform: none; overflow-x: auto; }
+  .ltv-controls button { flex: none; }
+  .ltv-controls button:last-child { order: -1; background: #1a62d6; }
+  .ltv-gap { flex: none; }
 }
+
+/* A tile that opens something, and the day's target of one line */
+button.ltv-tile { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
+button.ltv-tile:focus-visible { outline: 3px solid var(--ltv-txt); outline-offset: 2px; }
+.ltv-target { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(3, 10, 24, .72); }
+.ltv-target > div { max-width: 100%; max-height: 100%; display: flex; flex-direction: column; padding: calc(var(--u) * 1.2); overflow: hidden; background: var(--ltv-panel); border-radius: calc(var(--u) * .7); box-shadow: var(--ltv-lift); }
+.ltv-target header { display: flex; align-items: center; justify-content: space-between; }
+.ltv-target h2 { margin: 0; font-size: max(17px, calc(var(--u) * 1.8)); font-weight: 800; }
+.ltv-target header button { min-height: 44px; margin-left: 16px; padding: 0 18px; border: 0; border-radius: 8px; background: #1a62d6; color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; }
+.ltv-target p { font-size: max(15px, calc(var(--u) * 1.4)); }
+.ltv-target-scroll { margin-top: calc(var(--u) * 1); overflow: auto; }
+.ltv-target table { border-collapse: collapse; font-size: max(12px, calc(var(--u) * 1.08)); font-variant-numeric: tabular-nums; }
+.ltv-target th { background: #1553c4; color: #fff; font-weight: 700; }
+.ltv-target th, .ltv-target td { padding: calc(var(--u) * .5 + 2px) calc(var(--u) * .6 + 2px); text-align: right; white-space: nowrap; }
+.ltv-target .ltv-words-cell { text-align: left; }
+.ltv-target td { border-bottom: 1px solid var(--ltv-line); font-weight: 650; }
+.ltv-target tfoot td { background: var(--ltv-total); font-weight: 800; }

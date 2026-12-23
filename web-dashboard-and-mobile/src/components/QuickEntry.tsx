@@ -50,6 +50,8 @@ interface QuickEntryProps {
   onResolveNpt: (id: string, by: string, note: string) => void;
   onOpenTarget: () => void;
   readOnlyDemo: boolean;
+  /** The server refused an entry, so the page must not say it was saved */
+  notSaved?: boolean;
   onClose: () => void;
 }
 
@@ -308,7 +310,7 @@ const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: In
 
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, notSaved, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const myLines = useMemo(() => lines.filter(l =>
@@ -417,7 +419,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <span className="min-w-0 text-sm font-bold text-slate-700">{lineJob ? [lineJob.jobNo && `Job ${lineJob.jobNo}`, lineJob.styleNo, lineJob.item].filter(Boolean).join(', ') : 'No target set today'}</span>
             </div>
 
-            {done && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
+            {done && !notSaved && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
 
             {job !== 'NPT' && (
               <div className="mt-3">

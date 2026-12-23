@@ -16,12 +16,17 @@ import {
   User as FirebaseUser
 } from 'firebase/auth';
 import {
+  getCountFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   collection,
   doc,
   setDoc,
   deleteDoc,
   getDocs,
+  getDocsFromServer,
   writeBatch,
   onSnapshot,
   query,
@@ -82,11 +87,24 @@ function getSecondaryFirebaseAuth(): Auth | null {
   }
 }
 
+let demoSession = false;
+
+/** While the demo account is in use, nothing here reads or writes the factory's real database. */
+export function setDemoSession(on: boolean): void {
+  demoSession = on;
+}
+
 function getDb(): Firestore | null {
+  if (demoSession) return null;
   try {
     if (dbInstance) return dbInstance;
     const app = getApps().find(a => a.name === '[DEFAULT]') || getApps()[0] || initializeApp(FIREBASE_CONFIG);
-    dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID);
+    try {
+      // Records already read stay on the device, so opening the app or a line again reads (and pays for) only what changed.
+      dbInstance = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, FIRESTORE_DATABASE_ID);
+    } catch {
+      dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID);
+    }
     return dbInstance;
   } catch (e) {
     console.warn('Firestore initialization notice:', e);
@@ -391,6 +409,7 @@ export async function restoreWebSession(): Promise<RestoreResult> {
       const binding = await getDoc(doc(db, 'auth_bindings', user.uid));
       const employeeId = binding.exists() ? String((binding.data() as any).employeeId || '') : '';
       if (!employeeId) return { status: 'denied', reason: 'This sign-in is not linked to an Employee ID yet.' };
+      if (employeeId.toUpperCase() === 'DEMO') return { status: 'denied', reason: 'Open the demo again from the sign-in page.' };
       const rec = await fetchOwnUserRecord(employeeId);
       if (rec === undefined) throw new Error('record could not be read');
       if (!rec) return { status: 'denied', reason: `No registration found for Employee ID ${employeeId}.` };
@@ -561,6 +580,8 @@ export function canonicalSetupDocId(setup: LineTargetConfig): string {
 }
 
 export interface LiveCloudCallbacks {
+  /** The server, not the device's own copy, has answered for these entries */
+  onEntriesSynced?: (what: 'production' | 'quality') => void;
   onConnectionChange?: (connected: boolean) => void;
   onProductionUpdated?: (records: ProductionEntryRecord[]) => void;
   onProductionUpdate?: (records: ProductionEntryRecord[]) => void;
@@ -835,13 +856,13 @@ function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
   };
 }
 
-function incidentFromDoc(d: QueryDocumentSnapshot): IncidentRecord | null {
+function incidentFromDoc(d: QueryDocumentSnapshot, keepOld = false): IncidentRecord | null {
   const data = d.data();
   if (data.isDeleted === true) return null;
   if (data.isDemo === true || d.id.startsWith('demo-') || d.id.startsWith('inc-demo-')) return null;
   const startMs = Number(data.startTimeMillis || 0);
   // Stale demo/test alerts older than 48 hours are excluded (e.g. 280h old test alerts)
-  if (startMs > 0 && startMs < Date.now() - 48 * 3600 * 1000) return null;
+  if (!keepOld && startMs > 0 && startMs < Date.now() - 48 * 3600 * 1000) return null;
   return {
     id: data.id || d.id,
     floor: (data.floor as any) || 'Sew 2',
@@ -861,6 +882,22 @@ function incidentFromDoc(d: QueryDocumentSnapshot): IncidentRecord | null {
     status: (data.status as any) || 'OPEN',
     reportedBy: String(data.reportedBy || 'Supervisor'),
     isDemo: false
+  };
+}
+
+function floorManpowerFromDoc(d: QueryDocumentSnapshot): FloorManpowerRecord | null {
+  const data = d.data();
+  if (!data.floor || !data.date) return null;
+  return {
+    floor: data.floor as any,
+    date: String(data.date),
+    totalMachines: Number(data.totalMachines || 0),
+    machinesRunning: Number(data.machinesRunning || 0),
+    operatorsPresent: Number(data.operatorsPresent || 0),
+    helpersPresent: Number(data.helpersPresent || 0),
+    operatorsOnHandwork: Number(data.operatorsOnHandwork || 0),
+    updatedBy: String(data.updatedBy || ''),
+    updatedMillis: Number(data.updatedMillis || 0)
   };
 }
 
@@ -929,9 +966,58 @@ export function startLineListeners(
     watch('productions', range('production_entries', `PROD_${line}_`, LINE_HISTORY_DAYS), productionFromDoc),
     watch('qualities', range('quality_entries', `QA_${line}_`, 7), qualityFromDoc),
     watch('setups', range('daily_setups', `${line}_`, LINE_HISTORY_DAYS), setupFromDoc),
-    watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), incidentFromDoc)
+    watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), d => incidentFromDoc(d))
   ];
   return () => stops.forEach(stop => stop());
+}
+
+/** Records of a line's days start with the line's name, so an id range reads only that line. */
+const idPart = (lineId: string) => lineId.trim().toUpperCase().replace(/\//g, '_');
+
+function queriesBetween(db: Firestore, from: string, to: string, lineId: string) {
+  const byDate = (name: string, prefix: string) =>
+    lineId
+      ? query(collection(db, name), where(documentId(), '>=', `${prefix}${idPart(lineId)}_${from}`), where(documentId(), '<=', `${prefix}${idPart(lineId)}_${to}~`))
+      : query(collection(db, name), where('date', '>=', from), where('date', '<=', to), orderBy('date'));
+  return {
+    productions: byDate('production_entries', 'PROD_'),
+    qualities: byDate('quality_entries', 'QA_'),
+    setups: byDate('daily_setups', ''),
+    incidents: query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.parse(`${from}T00:00:00+06:00`)), where('startTimeMillis', '<=', Date.parse(`${to}T23:59:59.999+06:00`)))
+  };
+}
+
+/** How many records an export of these days has to read. Counting costs almost nothing, reading does. */
+export async function countRecordsBetween(from: string, to: string, lineId: string): Promise<number> {
+  const db = getDb();
+  if (!db) throw new Error('Cloud unavailable');
+  const counts = await Promise.all(Object.values(queriesBetween(db, from, to, lineId)).map(q => getCountFromServer(q)));
+  return counts.reduce((a, c) => a + c.data().count, 0);
+}
+
+/**
+ * Everything saved between two dates (both included), for the Excel export. It asks the server, never the
+ * device's cache, so a file is either complete or not made at all.
+ */
+export async function fetchRecordsBetween(from: string, to: string, lineId: string): Promise<LineLiveData & { floorManpower: FloorManpowerRecord[] }> {
+  const db = getDb();
+  if (!db) throw new Error('Cloud unavailable');
+  const q = queriesBetween(db, from, to, lineId);
+  const [productions, qualities, setups, incidents, manpower] = await Promise.all([
+    getDocsFromServer(q.productions),
+    getDocsFromServer(q.qualities),
+    getDocsFromServer(q.setups),
+    getDocsFromServer(q.incidents),
+    getDocsFromServer(query(collection(db, 'floor_manpower'), where('date', '>=', from), where('date', '<=', to), orderBy('date')))
+  ]);
+  const list = <T>(docs: QueryDocumentSnapshot[], toRecord: (d: QueryDocumentSnapshot) => T | null) => docs.map(toRecord).filter((r): r is T => r !== null);
+  return {
+    productions: list(productions.docs, productionFromDoc),
+    qualities: list(qualities.docs, qualityFromDoc),
+    setups: list(setups.docs, setupFromDoc),
+    incidents: list(incidents.docs, d => incidentFromDoc(d, true)),
+    floorManpower: list(manpower.docs, floorManpowerFromDoc)
+  };
 }
 
 export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () => void {
@@ -950,16 +1036,20 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
     unsubscribers.push(
       onSnapshot(
         prodQ,
+        { includeMetadataChanges: true },
         snap => {
+          const synced = !snap.metadata.fromCache;
+          callbacks.onConnectionChange?.(synced);
+          callbacks.onStatusChanged?.(synced ? 'Live Cloud Synced' : 'Offline');
+          if (synced) callbacks.onEntriesSynced?.('production');
+          if (snap.docChanges().length === 0 && !snap.empty) return;
           const list: ProductionEntryRecord[] = [];
           snap.forEach(d => {
             const rec = productionFromDoc(d);
             if (rec) list.push(rec);
           });
-          callbacks.onConnectionChange?.(true);
           callbacks.onProductionUpdated?.(list);
           callbacks.onProductionUpdate?.(list);
-          callbacks.onStatusChanged?.(`Live Cloud Synced (${list.length} prod records)`);
         },
         err => {
           callbacks.onConnectionChange?.(false);
@@ -973,7 +1063,10 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
     unsubscribers.push(
       onSnapshot(
         qaQ,
+        { includeMetadataChanges: true },
         snap => {
+          if (!snap.metadata.fromCache) callbacks.onEntriesSynced?.('quality');
+          if (snap.docChanges().length === 0 && !snap.empty) return;
           const list: QualityEntryRecord[] = [];
           snap.forEach(d => {
             const rec = qualityFromDoc(d);
@@ -1065,19 +1158,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         snap => {
           const list: FloorManpowerRecord[] = [];
           snap.forEach(d => {
-            const data = d.data();
-            if (!data.floor || !data.date) return;
-            list.push({
-              floor: data.floor as any,
-              date: String(data.date),
-              totalMachines: Number(data.totalMachines || 0),
-              machinesRunning: Number(data.machinesRunning || 0),
-              operatorsPresent: Number(data.operatorsPresent || 0),
-              helpersPresent: Number(data.helpersPresent || 0),
-              operatorsOnHandwork: Number(data.operatorsOnHandwork || 0),
-              updatedBy: String(data.updatedBy || ''),
-              updatedMillis: Number(data.updatedMillis || 0)
-            });
+            const rec = floorManpowerFromDoc(d);
+            if (rec) list.push(rec);
           });
           callbacks.onFloorManpowerUpdated?.(list);
         },
@@ -1559,12 +1641,11 @@ export async function purgeAllDemoAlertsFromCloud(): Promise<number> {
   let totalDeleted = 0;
   try {
     const snap = await getDocs(collection(db, 'factory_alerts'));
-    const cutoff = Date.now() - 48 * 3600 * 1000;
+    // Only demo records. Real stoppages are history and stay, however old they are.
     const docsToDelete = snap.docs.filter(d => {
       const data = d.data();
       if (data.isDemo === true) return true;
       if (d.id.startsWith('demo-') || d.id.startsWith('inc-demo-')) return true;
-      if (typeof data.startTimeMillis === 'number' && data.startTimeMillis < cutoff) return true;
       if (String(data.reportedBy || '').toLowerCase().includes('demo')) return true;
       return false;
     });
@@ -1576,7 +1657,7 @@ export async function purgeAllDemoAlertsFromCloud(): Promise<number> {
       await batch.commit();
       totalDeleted += chunk.length;
     }
-    console.log(`[firebaseLiveSync] Purged ${totalDeleted} demo/stale alerts from cloud.`);
+    console.log(`[firebaseLiveSync] Purged ${totalDeleted} demo alerts from cloud.`);
   } catch (e) {
     console.warn('Failed purging demo alerts from cloud:', e);
   }

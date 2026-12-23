@@ -235,7 +235,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     { title: 'Total target', value: show(target), note: 'pcs today', band: 'target' },
     { title: 'Average efficiency', value: spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—', band: 'plan' },
     { title: 'Average SMV', value: target > 0 ? (produced / target).toFixed(2) : '—', band: 'minutes' },
-    { title: 'Loss minutes', value: show(spent - produced), band: 'loss' }
+    { title: 'Loss minutes', value: show(Math.max(0, spent - produced)), band: 'loss' }
   ];
   const columns = COLUMNS.filter(c => on(c.group));
   const figures = rows[0] ? lineFigures(rows[0]).filter(f => on(f.group)) : [];

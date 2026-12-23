@@ -9,7 +9,8 @@ import {
   bootstrapOwnerAdminRecord,
   bindFirebaseUidToEmployee,
   submitWebRegistration,
-  signOutWebCloudSession
+  signOutWebCloudSession,
+  setDemoSession
 } from '../services/firebaseLiveSync';
 import { accountFromRecord, saveSessionCache } from '../services/sessionUser';
 import { DESIGNATIONS, FLOOR_CHOICES } from '../data/designations';
@@ -170,13 +171,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
     setBusy(true);
     setErrorMessage(null);
     setInfoMessage(null);
-    try {
-      // Connect Firebase Auth session in the background if available
-      const res = await signInWebEmployee(CLIENT_DEMO_ID, CLIENT_DEMO_PASS);
-      if (!res.ok) {
-        await createWebEmployeeAccount(CLIENT_DEMO_ID, CLIENT_DEMO_PASS).catch(() => {});
-      }
-    } catch {}
+    // The demo shows made-up figures only. It signs out of the cloud, so it can never read the factory's records.
+    await signOutWebCloudSession().catch(() => {});
+    setDemoSession(true);
     const demoAccount = createClientDemoAccount();
     setBusy(false);
     onLogin(demoAccount);
