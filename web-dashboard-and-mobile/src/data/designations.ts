@@ -19,7 +19,6 @@ export const DESIGNATIONS: Array<{ name: string; department: string; role: strin
   { name: 'IE', department: 'IE & Planning', role: 'IE', scope: null },
   { name: 'IEM', department: 'IE & Planning', role: 'IE', scope: 'ALL' },
   { name: 'Reporter', department: 'IE & Planning', role: 'PRODUCTION_REPORTER', scope: null },
-  { name: 'Input Man', department: 'Production', role: 'PRODUCTION_REPORTER', scope: null },
   { name: 'Production Supervisor', department: 'Production', role: 'SUPERVISOR', scope: null },
   { name: 'Production Officer', department: 'Production', role: 'SUPERVISOR', scope: null },
   { name: 'Quality Supervisor (Sewing)', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },

@@ -13,7 +13,7 @@ type Job = 'OUTPUT' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
 
 /** Each person sees only the jobs their access allows, named the way the factory names them. */
 const JOBS: Array<{ id: Job; label: string; who: string; module: EntryModuleId }> = [
-  { id: 'OUTPUT', label: 'Production', who: 'Input man', module: 'PRODUCTION' },
+  { id: 'OUTPUT', label: 'Production', who: 'Reporter', module: 'PRODUCTION' },
   { id: 'INLINE', label: 'In line', who: 'Line quality', module: 'DHU' },
   { id: 'END', label: 'End line', who: 'Finishing quality', module: 'DHU' },
   { id: 'AUDIT', label: 'Audit', who: 'Audit QI', module: 'AUDIT' },
