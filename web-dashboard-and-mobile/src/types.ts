@@ -66,6 +66,15 @@ export interface LineTargetConfig {
   finishingStaffCount?: number;
   workingHoursSoFar: number;
   totalShiftHours: number;
+  /** The job running on the line. Shown on the line's own TV and carried forward to the next day's form. */
+  jobNo?: string;
+  /** Buyer style number. styleNumber above holds the item name (Hoodie, Pant...). */
+  styleNo?: string;
+  orderQty?: number;
+  /** Total pieces of this job given to the line up to now */
+  inputQty?: number;
+  /** Pieces this line had already made of the job before its Job No was first entered here */
+  earlierOutputQty?: number;
   isDemo?: boolean;
 }
 
@@ -120,6 +129,13 @@ export interface QualityDefectItem {
   count: number;
 }
 
+/** An operator whose work was found defective in one hour's QC check. */
+export interface DefectiveOperatorItem {
+  operatorId: string;
+  name?: string;
+  defects: number;
+}
+
 export interface QualityEntryRecord {
   id: string;
   submissionId: string;
@@ -132,6 +148,7 @@ export interface QualityEntryRecord {
   defectiveGarments: number;
   defects: QualityDefectItem[];
   totalDefects: number;
+  defectiveOperators?: DefectiveOperatorItem[];
   defectSent?: number;
   defectReceived?: number;
   spotSent?: number;

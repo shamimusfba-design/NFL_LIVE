@@ -138,6 +138,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const [spotSent, setSpotSent] = useState('');
   const [spotRecv, setSpotRecv] = useState('');
   const [qaRemarks, setQaRemarks] = useState('');
+  const [badOperators, setBadOperators] = useState<Array<{ id: string; name: string; defects: string }>>([]);
   const [customDefects, setCustomDefects] = useState<string[]>([]);
   const [customDefectInput, setCustomDefectInput] = useState('');
   const [qaSuccess, setQaSuccess] = useState<string | null>(null);
@@ -385,6 +386,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotSent(existingQa.spotSent ? String(existingQa.spotSent) : '');
       setSpotRecv(existingQa.spotReceived ? String(existingQa.spotReceived) : '');
       setQaRemarks(existingQa.remarks || '');
+      setBadOperators((existingQa.defectiveOperators || []).map(o => ({ id: o.operatorId, name: o.name || '', defects: String(o.defects) })));
       if (qaMode === 'BI_HOURLY_AUDIT') {
         const resolved =
           auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments, existingQa.auditResult) || 'PASS';
@@ -401,6 +403,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotSent('');
       setSpotRecv('');
       setQaRemarks('');
+      setBadOperators([]);
       setAuditStatus('PASS');
       setAuditManualOverride(false);
     }
@@ -551,6 +554,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       .filter(([, count]) => count > 0)
       .map(([defectType, count]) => ({ defectType, count }));
 
+    const typedOperators = badOperators.filter(o => o.id.trim() !== '' || o.name.trim() !== '' || o.defects.trim() !== '');
+    if (qaMode === 'HOURLY_DHU' && typedOperators.some(o => o.id.trim() === '' || !(Number(o.defects) > 0))) {
+      setQaError('Defective operators: each one needs an operator ID and a defect count above 0.');
+      return;
+    }
+
     const activeSlot = qaMode === 'BI_HOURLY_AUDIT' ? biHourlySlot : formHourSlot;
 
     onSaveQuality({
@@ -563,6 +572,15 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       defectiveGarments: numDefective,
       defects: defectsList,
       totalDefects,
+      ...(qaMode === 'HOURLY_DHU'
+        ? {
+            defectiveOperators: typedOperators.map(o => ({
+              operatorId: o.id.trim().toUpperCase(),
+              name: o.name.trim(),
+              defects: Number(o.defects)
+            }))
+          }
+        : {}),
       defectSent: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(sewSent) || 0,
       defectReceived: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(sewRecv) || 0,
       spotSent: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(spotSent) || 0,
@@ -694,7 +712,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 transition-all`}>
+      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl' : activeTab === 'SETUP' ? 'max-w-[1360px]' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 transition-all`}>
         <div className="bg-[#002D62] text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
@@ -1341,6 +1359,31 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Operators whose pieces were defective this hour: the line TV ranks them */}
+              {qaMode === 'HOURLY_DHU' && (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-xs font-black text-slate-800">Defective operators ({hourLabel})</div>
+                  {badOperators.map((o, i) => {
+                    const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+                    const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';
+                    return (
+                      <div key={i} className="grid grid-cols-[1fr_1.4fr_5rem_auto] items-end gap-2">
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator ID</span>
+                          <input type="text" value={o.id} onChange={e => change({ id: e.target.value })} className={field} /></label>
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Name (optional)</span>
+                          <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} /></label>
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defects</span>
+                          <input type="number" min={1} value={o.defects} onChange={e => change({ defects: e.target.value })} className={field} /></label>
+                        <button type="button" aria-label="Remove operator" onClick={() => setBadOperators(prev => prev.filter((_, k) => k !== i))} className="rounded bg-slate-200 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-300">✕</button>
+                      </div>
+                    );
+                  })}
+                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { id: '', name: '', defects: '' }])} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900">
+                    Add operator
+                  </button>
+                </div>
+              )}
 
               {/* Rectification of the chosen hour: sent, received back, balance */}
               {qaMode === 'HOURLY_DHU' && (

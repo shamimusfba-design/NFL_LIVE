@@ -57,6 +57,7 @@ import {
 } from './services/firebaseLiveSync';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
+import { LineTv, LineTvMode, LineTvPicker } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -89,6 +90,16 @@ const STORAGE_KEYS = {
   MONTHLY_TARGETS: 'nfl_desktop_monthly_targets_v1',
   LINE_MASTER: 'nfl_desktop_line_master_v1'
 };
+
+/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality */
+function readLineTvAddress(): { lineId: string | null; mode: LineTvMode } {
+  const q = new URLSearchParams(window.location.search);
+  const mode = (q.get('show') || '').toUpperCase();
+  return {
+    lineId: q.get('line')?.trim().toUpperCase() || null,
+    mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH'
+  };
+}
 
 export default function App() {
   const [lines, setLines] = useState<LineMasterItem[]>(() => {
@@ -142,6 +153,21 @@ export default function App() {
       meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#0A2558');
     }
   }, [theme]);
+
+  const [lineTv, setLineTv] = useState(readLineTvAddress);
+  const [showLinePicker, setShowLinePicker] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (lineTv.lineId) {
+      url.searchParams.set('line', lineTv.lineId);
+      url.searchParams.set('show', lineTv.mode.toLowerCase());
+    } else if (url.searchParams.has('line')) {
+      url.searchParams.delete('line');
+      url.searchParams.delete('show');
+    }
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+  }, [lineTv]);
+  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
 
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
@@ -395,7 +421,8 @@ export default function App() {
 
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    if (!currentUser) return;
+    // A line's TV reads only its own line (see LineTv), not the whole factory.
+    if (!currentUser || lineTvLine) return;
     const unsubscribe = startLiveFirestoreListeners({
       onStatusChanged: status => setCloudConnected(isClientDemo || status.startsWith('Live')),
       onConnectionChange: connected => setCloudConnected(isClientDemo || connected),
@@ -510,7 +537,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id]);
+  }, [lastResetMs, currentUser?.id, Boolean(lineTvLine)]);
 
   const triggerBeep = () => {
     try {
@@ -1254,8 +1281,35 @@ export default function App() {
     );
   }
 
+  const linePicker = showLinePicker && (
+    <LineTvPicker
+      lines={lines}
+      onPick={lineId => { setLineTv(prev => ({ ...prev, lineId })); setShowLinePicker(false); }}
+      onClose={() => setShowLinePicker(false)}
+    />
+  );
+
+  if (lineTvLine) {
+    return (
+      <>
+        <LineTv
+          key={lineTvLine.id}
+          line={lineTvLine}
+          mode={lineTv.mode}
+          onModeChange={mode => setLineTv(prev => ({ ...prev, mode }))}
+          onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
+          onChangeLine={() => setShowLinePicker(true)}
+          onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
+          demoData={isClientDemo ? { setups: targets, productions, qualities } : undefined}
+        />
+        {linePicker}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[var(--wb-bg)] text-slate-900 font-sans flex">
+      {linePicker}
       {/* ---------- Side menu: slides in on a phone, stays open on a computer ---------- */}
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setMenuOpen(false)} />}
       <aside
@@ -1302,6 +1356,13 @@ export default function App() {
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg>
             <span className="flex-1">Line table</span>
+          </button>
+          <button
+            onClick={() => { closeMenu(); setShowLinePicker(true); }}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v12H3zM8 21h8M12 17v4" /></svg>
+            <span className="flex-1">Line TV</span>
           </button>
           <button
             onClick={() => { closeMenu(); setActiveDeviceView('MOBILE'); }}

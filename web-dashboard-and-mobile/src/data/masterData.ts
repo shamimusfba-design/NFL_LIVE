@@ -530,6 +530,11 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       includeHelpersInEfficiency: false,
       workingHoursSoFar: 7,
       totalShiftHours: 8,
+      jobNo: String(48500 + idx),
+      styleNo: `ST-${2100 + idx}`,
+      orderQty: 12000,
+      inputQty: 5200,
+      earlierOutputQty: 4100,
       isDemo: true
     });
 
@@ -574,6 +579,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
         { defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length], count: defectsCount }
       ],
       totalDefects: defectsCount,
+      defectiveOperators: [
+        { operatorId: `OP-${100 + idx}`, defects: defectsCount - 1 },
+        { operatorId: `OP-${200 + idx}`, defects: 1 }
+      ],
       defectSent: sewSent,
       defectReceived: sewRecv,
       spotSent: spotSent,

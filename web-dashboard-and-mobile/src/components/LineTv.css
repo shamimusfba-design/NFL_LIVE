@@ -1,0 +1,106 @@
+/* The TV hanging over one line. Everything is sized in --u (1/100 of a 16:9 screen), so the page fills any TV. */
+.ltv {
+  --ltv-bg: #0a1a2f; --ltv-panel: #132742; --ltv-line: #27405f; --ltv-txt: #ffffff; --ltv-soft: #b4c6da;
+  --ltv-sign: #ffffff; --ltv-sign-txt: #0a1a2f; --ltv-now: #1d3d66;
+  --ltv-good: #0b7f4f; --ltv-warn: #f4b000; --ltv-bad: #c92a2a;
+  --ltv-good-txt: #5fe0a5; --ltv-warn-txt: #ffc93c; --ltv-bad-txt: #ff8f8f;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60;
+  display: flex; flex-direction: column;
+  padding: calc(var(--u) * .7);
+  background: var(--ltv-bg); color: var(--ltv-txt);
+  font-size: calc(var(--u) * 1.3); line-height: 1.15;
+  font-variant-numeric: tabular-nums; overflow: hidden;
+}
+[data-theme="light"] .ltv {
+  --ltv-bg: #dfe8f2; --ltv-panel: #ffffff; --ltv-line: #c3d1e0; --ltv-txt: #0a1a2f; --ltv-soft: #40566f;
+  --ltv-sign: #0a1a2f; --ltv-sign-txt: #ffffff; --ltv-now: #d5e6fb; --ltv-good-txt: #0a6b43; --ltv-warn-txt: #8a5a00; --ltv-bad-txt: #b42020;
+}
+.ltv > * + * { margin-top: calc(var(--u) * .6); }
+
+.ltv-head { display: flex; align-items: stretch; flex: none; height: calc(var(--u) * 6); }
+.ltv-sign {
+  display: flex; align-items: center; padding: 0 calc(var(--u) * 1.6);
+  background: var(--ltv-sign); color: var(--ltv-sign-txt);
+  font-size: calc(var(--u) * 4.6); font-weight: 800; letter-spacing: -.02em; white-space: nowrap;
+}
+.ltv-facts { display: flex; flex: 1; min-width: 0; background: var(--ltv-panel); }
+.ltv-fact { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 calc(var(--u) * 1.4); border-right: 1px solid var(--ltv-line); }
+.ltv-fact b { font-variant-numeric: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 2.5); font-weight: 750; }
+.ltv-fact span { color: var(--ltv-soft); font-size: calc(var(--u) * 1.15); }
+.ltv-clock { margin-left: auto; border-right: 0; text-align: right; flex: none; }
+.ltv-offline { color: var(--ltv-bad-txt) !important; font-weight: 700; }
+
+.ltv-row { display: grid; grid-gap: calc(var(--u) * .6); min-height: 0; }
+.ltv-tile {
+  display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 0;
+  padding: calc(var(--u) * .5) calc(var(--u) * 1.1); background: var(--ltv-panel);
+}
+.ltv-tile span { font-size: calc(var(--u) * 1.35); font-weight: 600; opacity: .92; }
+.ltv-tile b { font-size: calc(var(--u) * 3.3); font-weight: 800; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; }
+.ltv-tile small { flex: none; font-size: calc(var(--u) * 1.05); opacity: .88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ltv-big .ltv-tile b { font-size: calc(var(--u) * 4.2); }
+.ltv-big .ltv-tile span { font-size: calc(var(--u) * 1.6); }
+.ltv-big .ltv-tile small { flex: none; font-size: calc(var(--u) * 1.3); }
+/* Status fills the whole tile, like the andon lamp of a line, so it reads from the far end of the floor. */
+.ltv-good { background: var(--ltv-good); color: #fff; }
+.ltv-warn { background: var(--ltv-warn); color: #1b1400; }
+.ltv-bad { background: var(--ltv-bad); color: #fff; }
+
+.ltv-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: calc(var(--u) * .6) calc(var(--u) * 1.1); background: var(--ltv-panel); }
+.ltv-list h2 { margin: 0; font-size: calc(var(--u) * 1.35); font-weight: 700; }
+.ltv-list ol { flex: 1; display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); margin: calc(var(--u) * .3) 0 0; padding: 0; list-style: none; }
+.ltv-list li { display: flex; align-items: center; min-width: 0; border-top: 1px solid var(--ltv-line); font-size: calc(var(--u) * 1.5); font-weight: 600; }
+.ltv-list li i { flex: none; width: calc(var(--u) * 2); font-style: normal; color: var(--ltv-soft); }
+.ltv-list li em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.ltv-list li b { flex: none; padding-left: calc(var(--u) * .8); font-weight: 800; }
+.ltv-list li small { flex: none; width: calc(var(--u) * 5.5); text-align: right; color: var(--ltv-soft); font-size: .85em; }
+.ltv-list p { margin: auto 0; color: var(--ltv-soft); font-size: calc(var(--u) * 1.35); }
+
+.ltv-repair { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-gap: calc(var(--u) * .6); min-height: 0; }
+.ltv-repair .ltv-tile { flex-direction: row; align-items: center; justify-content: space-between; }
+.ltv-repair .ltv-tile b { font-size: calc(var(--u) * 2.9); padding-left: calc(var(--u) * .6); }
+
+.ltv-table { min-height: 0; background: var(--ltv-panel); }
+.ltv-table table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; }
+.ltv-table th, .ltv-table td { padding: 0 calc(var(--u) * .3); text-align: center; white-space: nowrap; }
+.ltv-table thead th { color: var(--ltv-soft); font-size: calc(var(--u) * 1.1); font-weight: 600; white-space: normal; padding-top: calc(var(--u) * .3); padding-bottom: calc(var(--u) * .3); border-bottom: 2px solid var(--ltv-line); }
+.ltv-table tbody th, .ltv-table tfoot th { text-align: left; padding-left: calc(var(--u) * 1); font-weight: 700; }
+.ltv-table tbody th, .ltv-table tbody td, .ltv-table tfoot th, .ltv-table tfoot td { font-size: var(--row-font); font-weight: 650; border-top: 1px solid var(--ltv-line); }
+.ltv-table tfoot th, .ltv-table tfoot td { font-weight: 800; border-top: 2px solid var(--ltv-soft); }
+.ltv-table .ltv-split { border-left: 2px solid var(--ltv-soft); }
+.ltv-table .ltv-current th, .ltv-table .ltv-current td { background: var(--ltv-now); }
+.ltv-table .ltv-idle { color: var(--ltv-soft); font-weight: 500; }
+.ltv-t-good { color: var(--ltv-good-txt); } .ltv-t-warn { color: var(--ltv-warn-txt); } .ltv-t-bad { color: var(--ltv-bad-txt); }
+
+.ltv-note { flex: none; padding: calc(var(--u) * .5) calc(var(--u) * 1.1); background: var(--ltv-warn); color: #1b1400; font-weight: 700; }
+.ltv-wait { margin: auto !important; font-size: calc(var(--u) * 2.4); font-weight: 700; }
+
+/* Controls appear when the remote or mouse is used, then get out of the way. */
+.ltv-controls {
+  position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); display: flex; transform: translateX(-50%);
+  background: #0a1a2f; border: 2px solid #ffffff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.ltv-controls.ltv-show { opacity: 1; pointer-events: auto; }
+.ltv-controls button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: #fff; font-size: max(14px, calc(var(--u) * 1.1)); font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ltv-controls button[aria-pressed="true"] { background: #ffffff; color: #0a1a2f; }
+.ltv-controls button:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
+.ltv-quiet { cursor: none; }
+@media (prefers-reduced-motion: reduce) { .ltv-controls { transition: none; } }
+
+/* On a phone the page scrolls instead of shrinking to nothing. */
+@media (max-width: 767px) and (orientation: portrait) {
+  .ltv { overflow: auto; display: block; }
+  .ltv-head { height: auto; flex-wrap: wrap; }
+  .ltv-facts { flex-wrap: wrap; flex-basis: 100%; }
+  .ltv-fact { padding: 8px 12px; }
+  .ltv-row, .ltv-repair { grid-template-columns: 1fr 1fr !important; }
+  .ltv-list { grid-column: 1 / -1 !important; grid-row: auto !important; }
+  .ltv-row { grid-template-rows: none !important; }
+  .ltv-tile { min-height: 84px; }
+  .ltv-list li { min-height: 34px; }
+  .ltv-table { overflow-x: auto; }
+  .ltv-table table { min-width: 860px; }
+  .ltv-table tr { height: 36px; }
+  .ltv-controls { position: sticky; left: 0; bottom: 8px; transform: none; overflow-x: auto; }
+}
