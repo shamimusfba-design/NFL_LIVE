@@ -1,5 +1,10 @@
 name: Deploy NFL LIVE to Firebase Hosting
 
+# A merge to main puts the web app live on nfllive.web.app. Hosting only: the database, its rules and
+# the older site nfl-live-72213.web.app are never touched from here.
+# Needs the GitHub secret FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213: the JSON key of a service account
+# that may only manage Firebase Hosting.
+
 on:
   push:
     branches: [main, master]
@@ -15,7 +20,7 @@ permissions:
 
 concurrency:
   group: nfl-live-firebase-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
@@ -33,7 +38,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: web-dashboard-and-mobile
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Build production web app
         working-directory: web-dashboard-and-mobile
@@ -41,19 +46,28 @@ jobs:
           NODE_ENV: production
         run: npm run build
 
-      - name: Deploy to nfllive.web.app & nfl-live-72213.web.app
+      - name: Deploy to nfllive.web.app
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213 }}
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
-          if [ -n "$FIREBASE_SA" ]; then
-            printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/firebase-sa.json"
-            export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
-            npx -y firebase-tools@latest deploy --only hosting --project nfl-live-72213 --non-interactive
-            rm -f "$RUNNER_TEMP/firebase-sa.json"
-          elif [ -n "$FIREBASE_TOKEN" ]; then
-            npx -y firebase-tools@latest deploy --only hosting --project nfl-live-72213 --token "$FIREBASE_TOKEN" --non-interactive
-          else
-            echo "::error::Missing GitHub Secret FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213. Add it in GitHub Repo -> Settings -> Secrets and variables -> Actions."
+          if [ -z "$FIREBASE_SA" ]; then
+            echo "::error::Missing GitHub secret FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213. Add it in the repository under Settings > Secrets and variables > Actions."
             exit 1
           fi
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf '%s' "$FIREBASE_SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx -y firebase-tools@14.27.0 deploy --only hosting:nfllive --project nfl-live-72213 --non-interactive
+
+      - name: Check that the new version is live
+        run: |
+          asset=$(cd web-dashboard-and-mobile/dist/assets && ls index-*.js | head -1)
+          for try in 1 2 3 4 5 6; do
+            if curl -fsS -H 'Cache-Control: no-cache' "https://nfllive.web.app/?check=$GITHUB_RUN_ID-$try" | grep -q "$asset"; then
+              echo "nfllive.web.app serves $asset."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::nfllive.web.app does not serve $asset yet."
+          exit 1
