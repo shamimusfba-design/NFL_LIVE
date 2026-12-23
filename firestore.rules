@@ -298,34 +298,39 @@ service cloud.firestore {
       allow delete: if isAdmin() && userId != '1015198';
     }
 
+    // Hourly production and quality entries. The caller is read once here: Firestore refuses a request
+    // that needs more than 1000 expressions, which is what stopped reporters from correcting a saved hour.
+    function mayWriteEntry(roles, modules) {
+      let empId = boundEmployeeId();
+      let u = get(userDocPath(empId)).data;
+      let role = u.get('role', '');
+      let admin = role == 'ADMIN' || empId == '1015198';
+      let planner = admin || role in ['IE', 'AUDITOR', 'PRODUCTION_MANAGER', 'QUALITY_MANAGER'];
+      let d = request.resource.data;
+      let userFloor = getUserAssignedFloor(u);
+      let allowed = u.get('permissions', null);
+      let lines = u.get('allowedLines', null);
+      return u.get('accountStatus', '') == 'APPROVED'
+        && role in roles
+        && isValidPhysicalFloor(d.get('floor', ''))
+        && isNonEmptyString(d.get('lineId', ''))
+        && isNonEmptyString(d.get('date', ''))
+        && isNonEmptyString(d.get('hourSlot', ''))
+        && (planner || userFloor in ['All Floor', 'All', 'ALL'] || isSameFloor(userFloor, d.floor))
+        && (admin || isOwner() || (
+          (allowed == null || (allowed is list && allowed.hasAny(modules)))
+          && (lines == null || (lines is list && (lines.size() == 0 || d.lineId in lines)))
+        ))
+        && (planner || (resource == null ? isCurrentOperationalWindowCreate() : isCurrentOperationalWindowUpdate()));
+    }
+
     // Hourly Production Entries
     match /production_entries/{docId} {
       allow read: if isApprovedCaller();
 
-      allow create: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
+      allow create, update: if isSignedIn()
         && hasValidOutputQty(request.resource.data)
-        && (callerMayWrite('PRODUCTION') || callerMayWrite('FINISHING'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowCreate());
-
-      allow update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(resource.data.get('floor', ''))
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
-        && hasValidOutputQty(request.resource.data)
-        && (callerMayWrite('PRODUCTION') || callerMayWrite('FINISHING'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowUpdate());
+        && mayWriteEntry(['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER'], ['PRODUCTION', 'FINISHING']);
 
       allow delete: if isAdmin();
     }
@@ -334,30 +339,9 @@ service cloud.firestore {
     match /quality_entries/{docId} {
       allow read: if isApprovedCaller();
 
-      allow create: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER']
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
+      allow create, update: if isSignedIn()
         && hasValidCheckedGarments(request.resource.data)
-        && (callerMayWrite('DHU') || callerMayWrite('AUDIT'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowCreate());
-
-      allow update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER']
-        && callerHasFloorAccess(resource.data.get('floor', ''))
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
-        && hasValidCheckedGarments(request.resource.data)
-        && (callerMayWrite('DHU') || callerMayWrite('AUDIT'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowUpdate());
+        && mayWriteEntry(['ADMIN', 'IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER'], ['DHU', 'AUDIT']);
 
       allow delete: if isAdmin();
     }
