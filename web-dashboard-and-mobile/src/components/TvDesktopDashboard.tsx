@@ -1079,7 +1079,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-2 flex-1">
             <WbPanel
               title="Audit: Pass / Fail by Line"
-              sub={`Hourly OQL audits · PASS ≤ ${AUDIT_PASS_OQL_PCT}%`}
+              sub="Hourly OQL audits, pass or fail by AQL 1.5"
               className="lg:col-span-5"
               compact={tvFit}
             >

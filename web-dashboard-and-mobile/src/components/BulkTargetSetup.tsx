@@ -11,7 +11,21 @@ interface Row {
   eff: string;
   /** Cutting / Print / Embroidery: the hourly target is typed directly, in pieces */
   hr: string;
+  hours: string;
+  job: string;
+  styleNo: string;
+  order: string;
+  input: string;
+  earlier: string;
 }
+
+const JOB_FIELDS: Array<{ key: 'job' | 'styleNo' | 'order' | 'input' | 'earlier'; label: string; numeric: boolean }> = [
+  { key: 'job', label: 'Job No', numeric: false },
+  { key: 'styleNo', label: 'Style No', numeric: false },
+  { key: 'order', label: 'Order qty', numeric: true },
+  { key: 'input', label: 'Total input qty', numeric: true },
+  { key: 'earlier', label: 'Earlier output', numeric: true }
+];
 
 interface Props {
   /** A floor-bound person sees only their own floor */
@@ -91,6 +105,18 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
     [lines, floor]
   );
 
+  /** The job details of a line's most recent set-up: a job runs for days, so nobody types it again each morning. */
+  const jobOf = (id: string) => {
+    const last = targets
+      .filter(t => t.lineId === id && !t.isDemo && t.date <= date && t.jobNo)
+      .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const text = (v?: number) => (v ? String(v) : '');
+    return {
+      job: last?.jobNo || '', styleNo: last?.styleNo || '',
+      order: text(last?.orderQty), input: text(last?.inputQty), earlier: text(last?.earlierOutputQty)
+    };
+  };
+
   // What is already saved for today is shown. A line never set up starts blank with Target % 100.
   const rowFor = (id: string): Row => {
     if (rows[id]) return rows[id];
@@ -102,22 +128,34 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
         smv: saved.smv ? String(saved.smv) : '',
         total: total > 0 ? String(total) : '',
         eff: String(saved.targetEfficiencyPct ?? 100),
-        hr: saved.hourlyTargetPcs ? String(saved.hourlyTargetPcs) : ''
+        hr: saved.hourlyTargetPcs ? String(saved.hourlyTargetPcs) : '',
+        hours: String(saved.totalShiftHours || 8),
+        ...jobOf(id)
       };
     }
-    return { style: '', smv: '', total: '', eff: '100', hr: '' };
+    return { style: '', smv: '', total: '', eff: '100', hr: '', hours: '8', ...jobOf(id) };
   };
 
   const setField = (id: string, key: keyof Row, value: string) => {
     setMessage(null);
-    setRows(prev => ({ ...prev, [id]: { ...rowFor(id), ...prev[id], [key]: value } }));
+    setRows(prev => {
+      const row = { ...rowFor(id), ...prev[id] };
+      // A new job must not keep the quantities of the job before it.
+      const carried = jobOf(id);
+      const newJob = key === 'job' && carried.job !== '' && row.job === carried.job && value !== carried.job;
+      return { ...prev, [id]: { ...row, ...(newJob ? { styleNo: '', order: '', input: '', earlier: '' } : {}), [key]: value } };
+    });
   };
 
   const problemWith = (id: string, r: Row): string | null => {
+    if (!(num(r.hours) >= 1 && num(r.hours) <= 15 && Number.isInteger(num(r.hours)))) return `${dept ? lineDisplayName(id) : `Line ${id}`}: planned hours must be a whole number from 1 to 15.`;
     if (dept) return num(r.hr) > 0 ? null : `${lineDisplayName(id)}: enter the hourly target (pcs).`;
     if (!(num(r.smv) > 0)) return `Line ${id}: enter the SMV.`;
     if (!(num(r.total) > 0)) return `Line ${id}: enter the total manpower.`;
     if (!(num(r.eff) > 0)) return `Line ${id}: enter the target %.`;
+    const bad = JOB_FIELDS.find(f => f.numeric && r[f.key].trim() !== '' && !(num(r[f.key]) >= 0));
+    if (bad) return `Line ${id}: ${bad.label} must be 0 or more.`;
+    if (r.job.trim() === '' && JOB_FIELDS.some(f => f.key !== 'job' && r[f.key].trim() !== '')) return `Line ${id}: enter the Job No.`;
     return null;
   };
 
@@ -128,7 +166,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
       lineId: id,
       floor,
       date,
-      dailyTargetPcs: hourly * 8,
+      dailyTargetPcs: hourly * num(r.hours),
       hourlyTargetPcs: hourly,
       targetEfficiencyPct: eff,
       buyer: '',
@@ -140,8 +178,17 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
       helpersCount: 0,
       finishingStaffCount: 0,
       includeHelpersInEfficiency: true,
-      workingHoursSoFar: 8,
-      totalShiftHours: 8,
+      workingHoursSoFar: num(r.hours),
+      totalShiftHours: num(r.hours),
+      ...(dept
+        ? {}
+        : {
+            jobNo: r.job.trim(),
+            styleNo: r.styleNo.trim(),
+            orderQty: num(r.order) || 0,
+            inputQty: num(r.input) || 0,
+            earlierOutputQty: num(r.earlier) || 0
+          }),
       isDemo: false
     };
   };
@@ -169,7 +216,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
     const r = rowFor(l.id);
     const total = dept ? 0 : num(r.total) || 0;
     const hourly = dept ? Math.max(0, Math.round(num(r.hr) || 0)) : autoHourlyTarget(total, num(r.smv), num(r.eff));
-    return { id: l.id, r, total, hourly, daily: hourly * 8, ready: hourly > 0 };
+    return { id: l.id, r, total, hourly, daily: hourly * (num(r.hours) || 0), ready: hourly > 0 };
   });
   const setCount = lineStats.filter(x => x.ready).length;
   const sumTotal = lineStats.reduce((a, x) => a + (x.ready ? x.total : 0), 0);
@@ -221,8 +268,9 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="text-sm font-black text-slate-900">Target Setting: all {dept ? `${unit.toLowerCase()}s` : 'lines'} of {floor} at once</div>
         <div className="mt-1 text-[11px] text-slate-500">
-          {dept ? `Type the hourly target of each ${unit.toLowerCase()} in pieces. Daily = hourly x 8.` : 'Hourly target = total manpower x 60 x target % / SMV. It is worked out for you. Daily = hourly x 8.'}
-          A line without a target today is treated as not running that day.
+          {dept ? `Type the hourly target of each ${unit.toLowerCase()} in pieces. Daily = hourly x planned hours.` : 'Hourly target = total manpower x 60 x target % / SMV. It is worked out for you. Daily = hourly x planned hours.'}
+          {!dept && ' Job No, Style No and quantities appear on the line TV and stay filled in until the job changes. Earlier output is only for a job that was already running before its Job No was entered here.'}
+          {' '}A line without a target today is treated as not running that day.
         </div>
         <div className="mt-3 grid grid-cols-3 gap-1.5 sm:inline-grid">
           {(onlyFloor ? [onlyFloor] : (['Sew 1', 'Sew 2', 'Sew 3', 'Cutting', 'Print', 'Embroidery'] as FloorName[])).map(f => (
@@ -261,11 +309,12 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
 
       {isDesktop ? (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className={`w-full text-sm ${dept ? 'min-w-[760px]' : 'min-w-[1240px]'}`}>
             <thead>
               <tr className="bg-[#0A2558] text-[11px] uppercase tracking-wide text-white">
                 <th className="px-3 py-2.5 text-left">{unit}</th>
-                {!dept && <th className="px-2 py-2.5 text-left">Item / Style</th>}
+                {!dept && JOB_FIELDS.map(f => <th key={f.key} className="px-2 py-2.5">{f.label}</th>)}
+                {!dept && <th className="px-2 py-2.5 text-left">Item</th>}
                 {dept ? (
                   <th className="px-2 py-2.5">Hourly target (pcs)</th>
                 ) : (
@@ -275,6 +324,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
                     <th className="px-2 py-2.5">Target %</th>
                   </>
                 )}
+                <th className="px-2 py-2.5">Planned hours</th>
                 <th className="px-2 py-2.5">Hourly</th>
                 <th className="px-2 py-2.5">Daily</th>
                 <th className="px-2 py-2.5" />
@@ -286,7 +336,12 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
                 return (
                   <tr key={x.id} className={idx % 2 ? 'bg-slate-50' : 'bg-white'}>
                     <td className="px-3 py-1.5"><span className="rounded bg-[#0A2558] px-2.5 py-1 text-xs font-black text-white">{lineDisplayName(x.id)}</span></td>
-                    {!dept && <td className="px-2 py-1.5"><ItemPicker value={x.r.style} onChange={v => setField(x.id, 'style', v)} /></td>}
+                    {!dept && JOB_FIELDS.map(f => (
+                      <td key={f.key} className="w-28 px-1 py-1.5">
+                        <input type={f.numeric ? 'number' : 'text'} min={f.numeric ? 0 : undefined} aria-label={`${f.label}, line ${x.id}`} value={x.r[f.key]} onChange={e => setField(x.id, f.key, e.target.value)} className={cell} />
+                      </td>
+                    ))}
+                    {!dept && <td className="min-w-[130px] px-2 py-1.5"><ItemPicker value={x.r.style} onChange={v => setField(x.id, 'style', v)} /></td>}
                     {dept ? (
                       <td className="w-40 px-2 py-1.5"><input type="number" inputMode="numeric" min={0} value={x.r.hr} onChange={e => setField(x.id, 'hr', e.target.value)} className={cell} /></td>
                     ) : (
@@ -296,6 +351,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
                     <td className="w-24 px-2 py-1.5"><input type="number" inputMode="decimal" step="any" min={0} value={x.r.eff} onChange={e => setField(x.id, 'eff', e.target.value)} className={cell} /></td>
                       </>
                     )}
+                    <td className="w-20 px-2 py-1.5"><input type="number" inputMode="numeric" min={1} max={15} aria-label={`Planned hours, ${lineDisplayName(x.id)}`} value={x.r.hours} onChange={e => setField(x.id, 'hours', e.target.value)} className={cell} /></td>
                     <td className="w-24 px-2 py-1.5 text-center font-black text-emerald-700">{x.ready ? x.hourly : '—'}</td>
                     <td className="w-24 px-2 py-1.5 text-center font-black text-slate-700">{x.ready ? x.daily : '—'}</td>
                     <td className="w-20 px-2 py-1.5"><button type="button" onClick={() => saveOne(x.id)} className="rounded-md bg-slate-100 px-3 py-1.5 text-[11px] font-black text-slate-700 hover:bg-slate-200">Save</button></td>
@@ -305,8 +361,9 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-slate-300 bg-slate-100 font-black text-slate-900">
-                <td className="px-3 py-2" colSpan={dept ? 2 : 3}>Floor total ({setCount} {dept ? `${unit.toLowerCase()}s` : 'lines'})</td>
+                <td className="px-3 py-2" colSpan={dept ? 2 : 3 + JOB_FIELDS.length}>Floor total ({setCount} {dept ? `${unit.toLowerCase()}s` : 'lines'})</td>
                 {dept ? <td /> : (<><td className="px-2 py-2 text-center">{sumTotal}</td><td className="px-2 py-2" /></>)}
+                <td />
                 <td className="px-2 py-2 text-center text-emerald-700">{sumHourly}</td>
                 <td className="px-2 py-2 text-center">{sumDaily}</td>
                 <td />
@@ -325,7 +382,20 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
                 </span>
                 <button type="button" onClick={() => saveOne(x.id)} className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-black text-slate-700">Save</button>
               </div>
-              {!dept && <ItemPicker value={x.r.style} onChange={v => setField(x.id, 'style', v)} className="mb-2" />}
+              {!dept && (
+                <div className="mb-2 grid grid-cols-2 gap-2">
+                  {JOB_FIELDS.map(f => (
+                    <label key={f.key}>
+                      <span className="mb-0.5 block text-[10px] font-bold text-slate-500">{f.label}</span>
+                      <input type={f.numeric ? 'number' : 'text'} inputMode={f.numeric ? 'numeric' : undefined} min={f.numeric ? 0 : undefined} value={x.r[f.key]} onChange={e => setField(x.id, f.key, e.target.value)} className={box} />
+                    </label>
+                  ))}
+                  <div>
+                    <span className="mb-0.5 block text-[10px] font-bold text-slate-500">Item</span>
+                    <ItemPicker value={x.r.style} onChange={v => setField(x.id, 'style', v)} />
+                  </div>
+                </div>
+              )}
               {dept ? (
                 <label className="block">
                   <span className="mb-0.5 block text-[10px] font-bold text-slate-500">Hourly target (pcs)</span>
@@ -347,6 +417,10 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
                   </label>
                 </div>
               )}
+              <label className="mt-2 block">
+                <span className="mb-0.5 block text-[10px] font-bold text-slate-500">Planned hours today</span>
+                <input type="number" inputMode="numeric" min={1} max={15} value={x.r.hours} onChange={e => setField(x.id, 'hours', e.target.value)} className={box} />
+              </label>
             </div>
           ))}
         </div>

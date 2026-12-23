@@ -185,6 +185,14 @@ export function isAuditEntry(q: { hourSlot: string; entryType?: string | null })
   return q.entryType === 'AUDIT' || isBiHourlyAuditSlot(q.hourSlot);
 }
 
+export type QualityKind = 'END' | 'INLINE' | 'AUDIT';
+
+/** Which check a record belongs to. Hourly DHU records from before in-line entry existed are end-line checks. */
+export function qualityKindOf(q: { hourSlot: string; entryType?: string | null }): QualityKind {
+  if (q.entryType === 'INLINE') return 'INLINE';
+  return isAuditEntry(q) ? 'AUDIT' : 'END';
+}
+
 export function isBiHourlyAuditSlot(rawSlot: string): boolean {
   const parsed = parseSlotHours24(rawSlot);
   if (!parsed) return false;
@@ -530,6 +538,11 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       includeHelpersInEfficiency: false,
       workingHoursSoFar: 7,
       totalShiftHours: 8,
+      jobNo: String(48500 + idx),
+      styleNo: `ST-${2100 + idx}`,
+      orderQty: 12000,
+      inputQty: 5200,
+      earlierOutputQty: 4100,
       isDemo: true
     });
 
@@ -574,6 +587,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
         { defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length], count: defectsCount }
       ],
       totalDefects: defectsCount,
+      defectiveOperators: [
+        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1 },
+        { name: 'Operator B', process: 'Neck join', defects: 1 }
+      ],
       defectSent: sewSent,
       defectReceived: sewRecv,
       spotSent: spotSent,
@@ -586,8 +603,29 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       isDemo: true
     });
 
-    // Also seed a Bi-Hourly Audit (2-Hr OQL) record
-    const biDefective = 1 + (idx % 3);
+    // An in-line check of the same hour
+    qualities.push({
+      ...qualities[qualities.length - 1],
+      id: `demo-inqa-${line.id}-${dateStr}`,
+      submissionId: `demo-inqa-${line.id}-${dateStr}`,
+      entryType: 'INLINE',
+      checkedGarments: 60,
+      defectiveGarments: 2,
+      totalDefects: 3,
+      defects: [
+        { defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length], count: 2 },
+        { defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length], count: 1 }
+      ],
+      defectiveOperators: [{ name: 'Operator C', process: 'Bottom hem', defects: 3 }],
+      defectSent: 0,
+      defectReceived: 0,
+      spotSent: 0,
+      spotReceived: 0,
+      remarks: 'Demo in-line check'
+    });
+
+    // Also seed an hourly audit: 32 pieces, AQL 1.5
+    const biDefective = idx % 3;
     qualities.push({
       id: `demo-biqa-${line.id}-${dateStr}`,
       submissionId: `demo-biqa-${line.id}-${dateStr}`,
@@ -597,11 +635,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       hourSlot: hourOptionsForLine(line.id)[idx % 3].key,
       entryType: 'AUDIT',
       styleNumber: styleObj.styleNumber,
-      checkedGarments: 80,
+      checkedGarments: 32,
       defectiveGarments: biDefective,
-      defects: [
-        { defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }
-      ],
+      defects: biDefective > 0 ? [{ defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }] : [],
+      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective }] : [],
       totalDefects: biDefective,
       defectSent: 0,
       defectReceived: 0,
@@ -866,17 +903,37 @@ export function nptCategoriesFor(floor: string): Array<{ id: string; label: stri
     { id: 'LINE_BALANCING', label: 'Line balancing (to IE)' },
     { id: 'INPUT_MATERIAL', label: 'Input / material (to Input team)' },
     { id: 'LOW_PRODUCTION', label: 'Low production (to Prod Mgr)' },
+    { id: 'MANPOWER_SHORTAGE', label: 'Manpower shortage' },
+    { id: 'POWER_FAILURE', label: 'Power failure' },
+    { id: 'CHANGEOVER', label: 'Style changeover' },
     { id: 'OTHER', label: 'Other (describe below)' }
   ];
 }
 
-/** Audit rule: an hourly OQL audit PASSES when its OQL is at or below this limit (the weekly commitment, 4.5%). */
+/** Short name of a cause of lost time, without the "(to Mechanic)" part of the form */
+export function nptName(category: string): string {
+  const found = (['Sew 2', 'Cutting', 'Print', 'Embroidery'] as const).flatMap(f => nptCategoriesFor(f)).find(c => c.id === category);
+  const text = found ? found.label.replace(/\s*\(.*\)$/, '') : category.replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The weekly OQL commitment. A single audit passes or fails by AQL 1.5 instead, see auditResultOf. */
 export const AUDIT_PASS_OQL_PCT = 4.5;
+
+/** AQL 1.5, single sampling, normal inspection (ANSI/ASQ Z1.4, ISO 2859-1): sample size and most defective pieces allowed. */
+const AQL_1_5_PLANS: Array<[sample: number, accept: number]> = [
+  [8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]
+];
+
+/** Defective pieces allowed at AQL 1.5. A sample between two sizes of the table follows the smaller one. */
+export function aqlAcceptNumber(sample: number): number {
+  return AQL_1_5_PLANS.reduce((accept, [size, ac]) => (sample >= size ? ac : accept), 0);
+}
 
 export function auditResultOf(checked: number, defective: number, storedResult?: 'PASS' | 'FAIL' | string | null): 'PASS' | 'FAIL' | null {
   if (storedResult === 'PASS' || storedResult === 'FAIL') return storedResult;
   if (!(checked > 0)) return null;
-  return (defective / checked) * 100 <= AUDIT_PASS_OQL_PCT ? 'PASS' : 'FAIL';
+  return defective <= aqlAcceptNumber(checked) ? 'PASS' : 'FAIL';
 }
 
 /** Basic garment items for sewing floors. "Custom item" lets anyone type another one. */

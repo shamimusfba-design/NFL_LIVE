@@ -29,6 +29,9 @@ import {
   limit,
   where,
   getDoc,
+  documentId,
+  Query,
+  QueryDocumentSnapshot,
   Firestore
 } from 'firebase/firestore';
 import {
@@ -545,8 +548,8 @@ export function canonicalQaDocId(entry: QualityEntryRecord): string {
   const cleanLine = (entry.lineId || '').trim().toUpperCase().replace(/\//g, '_');
   const cleanDate = (entry.date || '').trim().replace(/\//g, '_');
   const cleanHour = cleanHourSlotKey(entry.hourSlot);
-  // An hourly OQL audit shares its hour with the hourly DHU record, so it gets its own document.
-  const auditSuffix = entry.entryType === 'AUDIT' ? '_AUDIT' : '';
+  // An hourly OQL audit and an in-line check share their hour with the end-line DHU record, so each gets its own document.
+  const auditSuffix = entry.entryType === 'AUDIT' ? '_AUDIT' : entry.entryType === 'INLINE' ? '_INLINE' : '';
   return `QA_${cleanLine}_${cleanDate}_${cleanHour}${auditSuffix}`;
 }
 
@@ -721,6 +724,203 @@ export async function verifyCloudPassword(input: string, storedHash: string, sal
   return (await sha256Hex(clean)).toLowerCase() === storedHash.toLowerCase();
 }
 
+function productionFromDoc(d: QueryDocumentSnapshot): ProductionEntryRecord | null {
+  const data = d.data();
+  if (data.isDeleted === true) return null;
+  if (!data.lineId || !data.date || !data.hourSlot) return null;
+  return {
+    id: data.id || d.id,
+    submissionId: data.submissionId || d.id,
+    lineId: String(data.lineId),
+    floor: (data.floor as any) || 'Sew 2',
+    date: String(data.date),
+    hourSlot: normalizeHourSlot24h(String(data.hourSlot)),
+    styleNumber: String(data.styleNumber || ''),
+    outputQty: Number(data.outputQty || 0),
+    isConfirmedZero: Boolean(data.isConfirmedZero),
+    remarks: String(data.remarks || ''),
+    reportedBy: String(data.modifiedBy || 'Production Reporter'),
+    timestamp: Number(data.timestamp || Date.now()),
+    revision: Number(data.revision || 1),
+    isDemo: false
+  };
+}
+
+function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
+  const data = d.data();
+  if (data.isDeleted === true) return null;
+  // In-line numbers and their hour sit apart in 'inline' (see pushQualityToCloud).
+  const counts = data.entryType === 'INLINE' ? data.inline || {} : data;
+  if (!data.lineId || !data.date || !counts.hourSlot) return null;
+  const defects = Array.isArray(counts.defects)
+    ? counts.defects.map((item: any) => ({
+        defectType: String(item.defectType || ''),
+        count: Number(item.count || 0)
+      }))
+    : [];
+  return {
+    id: data.id || d.id,
+    submissionId: data.submissionId || d.id,
+    lineId: String(data.lineId),
+    floor: (data.floor as any) || 'Sew 2',
+    date: String(data.date),
+    hourSlot: normalizeHourSlot24h(String(counts.hourSlot)),
+    styleNumber: String(data.styleNumber || ''),
+    checkedGarments: Number(counts.checkedGarments || 0),
+    defectiveGarments: Number(counts.defectiveGarments || 0),
+    defects,
+    totalDefects: Number(counts.totalDefects || 0),
+    defectiveOperators: Array.isArray(counts.defectiveOperators)
+      ? counts.defectiveOperators.map((o: any) => ({
+          name: String(o.name || ''),
+          process: String(o.process || ''),
+          defects: Number(o.defects || 0)
+        }))
+      : [],
+    defectSent: Number(data.defectSent || 0),
+    defectReceived: Number(data.defectReceived || 0),
+    spotSent: Number(data.spotSent || 0),
+    spotReceived: Number(data.spotReceived || 0),
+    isConfirmedZero: Boolean(data.isConfirmedZero),
+    remarks: String(data.remarks || ''),
+    reportedBy: String(data.modifiedBy || 'Quality Inspector'),
+    timestamp: Number(data.timestamp || Date.now()),
+    revision: Number(data.revision || 1),
+    entryType: data.entryType === 'AUDIT' || data.entryType === 'INLINE' ? data.entryType : undefined,
+    auditResult: data.auditResult === 'PASS' || data.auditResult === 'FAIL' ? data.auditResult : undefined,
+    isDemo: false
+  };
+}
+
+function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
+  const data = d.data();
+  if (!data.lineId || !data.date) return null;
+  const dailyTarget = Number(data.targetDailyPcs || data.dailyTargetPcs || 0);
+  return {
+    lineId: String(data.lineId),
+    floor: (data.floor as any) || 'Sew 2',
+    date: String(data.date),
+    dailyTargetPcs: dailyTarget,
+    hourlyTargetPcs: Number(data.targetHourlyPcs || Math.round(dailyTarget / 8)),
+    targetEfficiencyPct: Number(data.targetEfficiencyPct || 75),
+    buyer: String(data.buyer || 'NFL Global'),
+    styleNumber: String(data.itemName || data.styleNumber || ''),
+    smv: Number(data.smv || 0),
+    operatorsCount: Number(data.operatorsCount ?? 0),
+    machinesCount: Number(data.machinesCount ?? 0),
+    helpersCount: Number(data.helpersCount ?? 0),
+    finishingStaffCount: Number(data.finishingStaffCount ?? 0),
+    includeHelpersInEfficiency: true,
+    workingHoursSoFar: Number(data.workingHoursSoFar || 7),
+    totalShiftHours: Number(data.totalShiftHours || 8),
+    jobNo: String(data.jobNo || ''),
+    styleNo: String(data.styleNo || ''),
+    orderQty: Number(data.orderQty || 0),
+    inputQty: Number(data.inputQty || 0),
+    earlierOutputQty: Number(data.earlierOutputQty || 0),
+    isDemo: false
+  };
+}
+
+function incidentFromDoc(d: QueryDocumentSnapshot): IncidentRecord | null {
+  const data = d.data();
+  if (data.isDeleted === true) return null;
+  if (data.isDemo === true || d.id.startsWith('demo-') || d.id.startsWith('inc-demo-')) return null;
+  const startMs = Number(data.startTimeMillis || 0);
+  // Stale demo/test alerts older than 48 hours are excluded (e.g. 280h old test alerts)
+  if (startMs > 0 && startMs < Date.now() - 48 * 3600 * 1000) return null;
+  return {
+    id: data.id || d.id,
+    floor: (data.floor as any) || 'Sew 2',
+    lineId: String(data.lineId || 'K1'),
+    category: (data.category as any) || 'MACHINE_BREAKDOWN',
+    machineRef: String(data.machineNumber || data.machineRef || ''),
+    description: String(data.description || ''),
+    reportedCause: String(data.reportedCause || ''),
+    impactLevel: (data.impactLevel as any) || 'HIGH',
+    affectedManpower: Number(data.affectedManpower || 1),
+    startTimeMillis: Number(data.startTimeMillis || Date.now()),
+    acknowledgedTimeMillis: data.acknowledgedTimeMillis ? Number(data.acknowledgedTimeMillis) : null,
+    acknowledgedBy: data.acknowledgedBy ? String(data.acknowledgedBy) : null,
+    endTimeMillis: data.endTimeMillis ? Number(data.endTimeMillis) : null,
+    resolvedBy: data.resolvedBy ? String(data.resolvedBy) : null,
+    resolutionNote: String(data.resolutionNote || ''),
+    status: (data.status as any) || 'OPEN',
+    reportedBy: String(data.reportedBy || 'Supervisor'),
+    isDemo: false
+  };
+}
+
+export interface LineLiveData {
+  productions: ProductionEntryRecord[];
+  qualities: QualityEntryRecord[];
+  setups: LineTargetConfig[];
+  incidents: IncidentRecord[];
+}
+
+/** How far back a line's TV reads production and targets, so a long-running job is still counted in full. */
+export const LINE_HISTORY_DAYS = 90;
+
+/**
+ * Live data of ONE line, for the TV hanging over it. Document ids start with the line and the date,
+ * so an id range reads only this line: a TV never downloads the whole factory, and no index is needed.
+ * Stoppages of the last two days are read for all lines, because their ids carry no line; they are few.
+ * onData is called once production, quality and targets have answered, then on every change.
+ */
+export function startLineListeners(
+  lineId: string,
+  onData: (data: LineLiveData) => void,
+  onConnection: (connected: boolean) => void
+): () => void {
+  const db = getDb();
+  if (!db) {
+    onConnection(false);
+    return () => {};
+  }
+  const line = lineId.trim().toUpperCase().replace(/\//g, '_');
+  const range = (name: string, prefix: string, days: number) =>
+    query(
+      collection(db, name),
+      where(documentId(), '>=', `${prefix}${bangladeshIsoDaysAgo(days)}`),
+      where(documentId(), '<=', `${prefix}9999`)
+    );
+  const got: Partial<LineLiveData> = {};
+  const watch = <K extends keyof LineLiveData>(
+    key: K,
+    q: Query,
+    toRecord: (d: QueryDocumentSnapshot) => LineLiveData[K][number] | null
+  ) =>
+    onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      snap => {
+        onConnection(!snap.metadata.fromCache);
+        // An empty cache answers first when the network is down; that is not "no data".
+        if (snap.metadata.fromCache && snap.empty && !got[key]) return;
+        got[key] = snap.docs.map(toRecord).filter(Boolean) as LineLiveData[K];
+        if (got.productions && got.qualities && got.setups) {
+          onData({
+            productions: got.productions,
+            qualities: got.qualities,
+            setups: got.setups,
+            incidents: (got.incidents || []).filter(i => i.lineId === lineId)
+          });
+        }
+      },
+      err => {
+        console.warn(`Line TV ${key} listener:`, err);
+        onConnection(false);
+      }
+    );
+  const stops = [
+    watch('productions', range('production_entries', `PROD_${line}_`, LINE_HISTORY_DAYS), productionFromDoc),
+    watch('qualities', range('quality_entries', `QA_${line}_`, 7), qualityFromDoc),
+    watch('setups', range('daily_setups', `${line}_`, LINE_HISTORY_DAYS), setupFromDoc),
+    watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), incidentFromDoc)
+  ];
+  return () => stops.forEach(stop => stop());
+}
+
 export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () => void {
   const db = getDb();
   if (!db) {
@@ -740,25 +940,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         snap => {
           const list: ProductionEntryRecord[] = [];
           snap.forEach(d => {
-            const data = d.data();
-            if (data.isDeleted === true) return;
-            if (!data.lineId || !data.date || !data.hourSlot) return;
-            list.push({
-              id: data.id || d.id,
-              submissionId: data.submissionId || d.id,
-              lineId: String(data.lineId),
-              floor: (data.floor as any) || 'Sew 2',
-              date: String(data.date),
-              hourSlot: normalizeHourSlot24h(String(data.hourSlot)),
-              styleNumber: String(data.styleNumber || ''),
-              outputQty: Number(data.outputQty || 0),
-              isConfirmedZero: Boolean(data.isConfirmedZero),
-              remarks: String(data.remarks || ''),
-              reportedBy: String(data.modifiedBy || 'Production Reporter'),
-              timestamp: Number(data.timestamp || Date.now()),
-              revision: Number(data.revision || 1),
-              isDemo: false
-            });
+            const rec = productionFromDoc(d);
+            if (rec) list.push(rec);
           });
           callbacks.onConnectionChange?.(true);
           callbacks.onProductionUpdated?.(list);
@@ -780,40 +963,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         snap => {
           const list: QualityEntryRecord[] = [];
           snap.forEach(d => {
-            const data = d.data();
-            if (data.isDeleted === true) return;
-            if (!data.lineId || !data.date || !data.hourSlot) return;
-            const defects = Array.isArray(data.defects)
-              ? data.defects.map((item: any) => ({
-                  defectType: String(item.defectType || ''),
-                  count: Number(item.count || 0)
-                }))
-              : [];
-            list.push({
-              id: data.id || d.id,
-              submissionId: data.submissionId || d.id,
-              lineId: String(data.lineId),
-              floor: (data.floor as any) || 'Sew 2',
-              date: String(data.date),
-              hourSlot: normalizeHourSlot24h(String(data.hourSlot)),
-              styleNumber: String(data.styleNumber || ''),
-              checkedGarments: Number(data.checkedGarments || 0),
-              defectiveGarments: Number(data.defectiveGarments || 0),
-              defects,
-              totalDefects: Number(data.totalDefects || 0),
-              defectSent: Number(data.defectSent || 0),
-              defectReceived: Number(data.defectReceived || 0),
-              spotSent: Number(data.spotSent || 0),
-              spotReceived: Number(data.spotReceived || 0),
-              isConfirmedZero: Boolean(data.isConfirmedZero),
-              remarks: String(data.remarks || ''),
-              reportedBy: String(data.modifiedBy || 'Quality Inspector'),
-              timestamp: Number(data.timestamp || Date.now()),
-              revision: Number(data.revision || 1),
-              entryType: data.entryType === 'AUDIT' ? 'AUDIT' : undefined,
-              auditResult: data.auditResult === 'PASS' || data.auditResult === 'FAIL' ? data.auditResult : undefined,
-              isDemo: false
-            });
+            const rec = qualityFromDoc(d);
+            if (rec) list.push(rec);
           });
           callbacks.onQualityUpdated?.(list);
           callbacks.onQualityUpdate?.(list);
@@ -830,32 +981,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         snap => {
           const list: IncidentRecord[] = [];
           snap.forEach(d => {
-            const data = d.data();
-            if (data.isDeleted === true) return;
-            if (data.isDemo === true || d.id.startsWith('demo-') || d.id.startsWith('inc-demo-')) return;
-            const startMs = Number(data.startTimeMillis || 0);
-            // Stale demo/test alerts older than 48 hours are excluded (e.g. 280h old test alerts)
-            if (startMs > 0 && startMs < Date.now() - 48 * 3600 * 1000) return;
-            list.push({
-              id: data.id || d.id,
-              floor: (data.floor as any) || 'Sew 2',
-              lineId: String(data.lineId || 'K1'),
-              category: (data.category as any) || 'MACHINE_BREAKDOWN',
-              machineRef: String(data.machineNumber || data.machineRef || ''),
-              description: String(data.description || ''),
-              reportedCause: String(data.reportedCause || ''),
-              impactLevel: (data.impactLevel as any) || 'HIGH',
-              affectedManpower: Number(data.affectedManpower || 1),
-              startTimeMillis: Number(data.startTimeMillis || Date.now()),
-              acknowledgedTimeMillis: data.acknowledgedTimeMillis ? Number(data.acknowledgedTimeMillis) : null,
-              acknowledgedBy: data.acknowledgedBy ? String(data.acknowledgedBy) : null,
-              endTimeMillis: data.endTimeMillis ? Number(data.endTimeMillis) : null,
-              resolvedBy: data.resolvedBy ? String(data.resolvedBy) : null,
-              resolutionNote: String(data.resolutionNote || ''),
-              status: (data.status as any) || 'OPEN',
-              reportedBy: String(data.reportedBy || 'Supervisor'),
-              isDemo: false
-            });
+            const rec = incidentFromDoc(d);
+            if (rec) list.push(rec);
           });
           callbacks.onIncidentsUpdated?.(list);
           callbacks.onIncidentUpdate?.(list);
@@ -872,28 +999,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         snap => {
           const list: LineTargetConfig[] = [];
           snap.forEach(d => {
-            const data = d.data();
-            if (!data.lineId || !data.date) return;
-            const dailyTarget = Number(data.targetDailyPcs || data.dailyTargetPcs || 0);
-            list.push({
-              lineId: String(data.lineId),
-              floor: (data.floor as any) || 'Sew 2',
-              date: String(data.date),
-              dailyTargetPcs: dailyTarget,
-              hourlyTargetPcs: Number(data.targetHourlyPcs || Math.round(dailyTarget / 8)),
-              targetEfficiencyPct: Number(data.targetEfficiencyPct || 75),
-              buyer: String(data.buyer || 'NFL Global'),
-              styleNumber: String(data.itemName || data.styleNumber || ''),
-              smv: Number(data.smv || 0),
-              operatorsCount: Number(data.operatorsCount ?? 0),
-              machinesCount: Number(data.machinesCount ?? 0),
-              helpersCount: Number(data.helpersCount ?? 0),
-              finishingStaffCount: Number(data.finishingStaffCount ?? 0),
-              includeHelpersInEfficiency: true,
-              workingHoursSoFar: Number(data.workingHoursSoFar || 7),
-              totalShiftHours: Number(data.totalShiftHours || 8),
-              isDemo: false
-            });
+            const rec = setupFromDoc(d);
+            if (rec) list.push(rec);
           });
           callbacks.onSetupsUpdated?.(list);
           callbacks.onSetupUpdate?.(list);
@@ -1151,6 +1258,14 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
   try {
     const normSlot = normalizeHourSlot24h(entry.hourSlot);
     const docId = canonicalQaDocId(entry);
+    const inline = entry.entryType === 'INLINE';
+    const counts = {
+      checkedGarments: entry.checkedGarments,
+      defectiveGarments: entry.defectiveGarments,
+      defects: entry.defects,
+      totalDefects: entry.totalDefects,
+      ...(entry.defectiveOperators ? { defectiveOperators: entry.defectiveOperators } : {})
+    };
     await setDoc(
       doc(db, 'quality_entries', docId),
       {
@@ -1159,12 +1274,14 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
         lineId: entry.lineId,
         floor: entry.floor,
         date: entry.date,
-        hourSlot: normSlot,
+        // The Android app adds up every record it reads and keeps one record per line, date and hour. So an in-line
+        // check keeps its hour and counts in its own field: the shared counts stay 0, and the shared hour is a text
+        // without a dash, which Android does not read as that hour. Otherwise it would replace the end-line record.
+        hourSlot: inline ? `In line ${normSlot.replace(' - ', ' to ')}` : normSlot,
         styleNumber: entry.styleNumber,
-        checkedGarments: entry.checkedGarments,
-        defectiveGarments: entry.defectiveGarments,
-        defects: entry.defects,
-        totalDefects: entry.totalDefects,
+        ...(inline
+          ? { inline: { ...counts, hourSlot: normSlot }, checkedGarments: 0, defectiveGarments: 0, defects: [], totalDefects: 0 }
+          : counts),
         defectSent: entry.defectSent || 0,
         defectReceived: entry.defectReceived || 0,
         spotSent: entry.spotSent || 0,
@@ -1174,7 +1291,7 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
         revision: entry.revision,
         modifiedBy: entry.reportedBy,
         isConfirmedZero: entry.isConfirmedZero,
-        entryType: entry.entryType === 'AUDIT' ? 'AUDIT' : 'DHU',
+        entryType: entry.entryType || 'DHU',
         ...(entry.auditResult ? { auditResult: entry.auditResult } : {}),
         isDeleted: false
       },
@@ -1400,6 +1517,15 @@ export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean
         includeHelpersInEfficiency: true,
         workingHoursSoFar: setup.workingHoursSoFar,
         totalShiftHours: setup.totalShiftHours,
+        ...(setup.jobNo !== undefined
+          ? {
+              jobNo: setup.jobNo,
+              styleNo: setup.styleNo || '',
+              orderQty: setup.orderQty || 0,
+              inputQty: setup.inputQty || 0,
+              earlierOutputQty: setup.earlierOutputQty || 0
+            }
+          : {}),
         snapshotTimestamp: Date.now()
       },
       { merge: true }

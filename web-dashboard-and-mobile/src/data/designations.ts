@@ -27,6 +27,8 @@ export const DESIGNATIONS: Array<{ name: string; department: string; role: strin
   { name: 'Quality Supervisor', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
   { name: 'Quality Officer', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
   { name: 'Quality Controller', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
+  { name: 'Line Quality', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
+  { name: 'Finishing Quality', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
   { name: 'QI (Quality Inspector)', department: 'Quality', role: 'QUALITY_REPORTER', scope: null },
   { name: 'Auditor', department: 'Audit', role: 'AUDITOR', scope: null },
   { name: 'Audit QI', department: 'Audit', role: 'AUDITOR', scope: null },

@@ -20,13 +20,14 @@ import {
   getBangladeshTodayIso,
   formatHourSlot12h,
   normalizeHourSlot24h,
-  isAuditEntry,
+  qualityKindOf,
+  QualityKind,
   auditResultOf,
   hourOptionsForLine,
   lineDisplayName,
   isDepartmentFloor,
   isFinishingUnit,
-  AUDIT_PASS_OQL_PCT,
+  aqlAcceptNumber,
   floorMatches,
   ordinalHr,
   canWriteWeeklyQualityOrBiHourlyAudit,
@@ -126,11 +127,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   // Quality State (Hourly DHU vs Hourly OQL Audit)
   const [qaMode, setQaMode] = useState<'HOURLY_DHU' | 'BI_HOURLY_AUDIT'>(module === 'AUDIT' ? 'BI_HOURLY_AUDIT' : 'HOURLY_DHU');
+  const [qaStation, setQaStation] = useState<'INLINE' | 'END'>('END');
   const [biPairNo, setBiPairNo] = useState(1);
   const [checkedGarments, setCheckedGarments] = useState('');
   const [defectiveGarments, setDefectiveGarments] = useState('');
-  const [auditStatus, setAuditStatus] = useState<'PASS' | 'FAIL'>('PASS');
-  const [auditManualOverride, setAuditManualOverride] = useState(false);
+  // The auditor failed the audit although the defective pieces are within AQL 1.5 (a critical defect)
+  const [auditFailedByHand, setAuditFailedByHand] = useState(false);
   const [qcPass, setQcPass] = useState('');
   const [defectCounts, setDefectCounts] = useState<Record<string, number>>({});
   const [sewSent, setSewSent] = useState('');
@@ -138,6 +140,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const [spotSent, setSpotSent] = useState('');
   const [spotRecv, setSpotRecv] = useState('');
   const [qaRemarks, setQaRemarks] = useState('');
+  const [badOperators, setBadOperators] = useState<Array<{ name: string; process: string; defects: string }>>([]);
   const [customDefects, setCustomDefects] = useState<string[]>([]);
   const [customDefectInput, setCustomDefectInput] = useState('');
   const [qaSuccess, setQaSuccess] = useState<string | null>(null);
@@ -261,7 +264,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const findSavedQa = (
     lineId: string,
     slotKey: string,
-    wantAudit: boolean
+    kind: QualityKind
   ): QualityEntryRecord | undefined => {
     const normSlot = normalizeHourSlot24h(slotKey);
     return qualities.find(
@@ -270,7 +273,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
         q.date === formDate &&
         (readOnlyDemo || !q.isDemo) &&
         normalizeHourSlot24h(q.hourSlot) === normSlot &&
-        isAuditEntry(q) === wantAudit
+        qualityKindOf(q) === kind
     );
   };
 
@@ -279,10 +282,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       ? findSavedProd(formLine, formHourSlot)
       : undefined;
 
+  // Print and Embroidery have a single check, stored like an end-line one.
+  const qaKind: QualityKind = qaMode === 'BI_HOURLY_AUDIT' ? 'AUDIT' : deptFloor ? 'END' : qaStation;
   const activeQaSlot = qaMode === 'BI_HOURLY_AUDIT' ? biHourlySlot : formHourSlot;
   const existingQa =
     activeTab === 'QUALITY'
-      ? findSavedQa(formLine, activeQaSlot, qaMode === 'BI_HOURLY_AUDIT')
+      ? findSavedQa(formLine, activeQaSlot, qaKind)
       : undefined;
 
   // All saved hours for the selected line & date (for quick-edit chips/table below the forms)
@@ -297,14 +302,13 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   const savedQaHours = useMemo(() => {
     const opts = qaMode === 'BI_HOURLY_AUDIT' ? biOpts : lineHourOpts;
-    const wantAudit = qaMode === 'BI_HOURLY_AUDIT';
     return opts
       .map(opt => {
-        const rec = findSavedQa(formLine, opt.key, wantAudit);
+        const rec = findSavedQa(formLine, opt.key, qaKind);
         return rec ? { opt, rec } : null;
       })
       .filter((x): x is { opt: (typeof opts)[number]; rec: QualityEntryRecord } => x !== null);
-  }, [qualities, formLine, formDate, qaMode, biOpts, lineHourOpts, readOnlyDemo]);
+  }, [qualities, formLine, formDate, qaMode, qaKind, biOpts, lineHourOpts, readOnlyDemo]);
 
   // Guard refs so live Firestore refreshes never overwrite text the user is actively typing
   const loadedProdKeyRef = useRef<string>('');
@@ -350,7 +354,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   // Auto-load saved hourly DHU / OQL Audit record when date / line / hour / qaMode changes
   useEffect(() => {
     if (activeTab !== 'QUALITY') return;
-    const key = `${formDate}|${formLine}|${activeQaSlot}|${qaMode}|${deptFloor ? 'D' : 'S'}|${existingQa ? existingQa.id : 'NONE'}`;
+    const key = `${formDate}|${formLine}|${activeQaSlot}|${qaKind}|${deptFloor ? 'D' : 'S'}|${existingQa ? existingQa.id : 'NONE'}`;
     if (loadedQaKeyRef.current === key) return;
     loadedQaKeyRef.current = key;
     setQaError(null);
@@ -385,11 +389,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotSent(existingQa.spotSent ? String(existingQa.spotSent) : '');
       setSpotRecv(existingQa.spotReceived ? String(existingQa.spotReceived) : '');
       setQaRemarks(existingQa.remarks || '');
+      setBadOperators((existingQa.defectiveOperators || []).map(o => ({ name: o.name, process: o.process, defects: String(o.defects) })));
       if (qaMode === 'BI_HOURLY_AUDIT') {
-        const resolved =
-          auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments, existingQa.auditResult) || 'PASS';
-        setAuditStatus(resolved);
-        setAuditManualOverride(Boolean(existingQa.auditResult));
+        setAuditFailedByHand(existingQa.auditResult === 'FAIL' && auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments) === 'PASS');
       }
     } else {
       setCheckedGarments('');
@@ -401,10 +403,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotSent('');
       setSpotRecv('');
       setQaRemarks('');
-      setAuditStatus('PASS');
-      setAuditManualOverride(false);
+      setBadOperators([]);
+      setAuditFailedByHand(false);
     }
-  }, [activeTab, formDate, formLine, activeQaSlot, qaMode, deptFloor, existingQa]);
+  }, [activeTab, formDate, formLine, activeQaSlot, qaMode, qaKind, deptFloor, existingQa]);
 
   // Calculated Quality preview
   const numChecked = Number(checkedGarments) || 0;
@@ -412,10 +414,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const totalDefects = Object.values(defectCounts).reduce((s, c) => s + c, 0);
   const liveOql = numChecked > 0 ? ((numDefective / numChecked) * 100).toFixed(2) : '0.00';
   const liveDhu = numChecked > 0 ? ((totalDefects / numChecked) * 100).toFixed(2) : '0.00';
-  // Audit result: the auditor's PASS/FAIL choice when made, otherwise the standard rule (PASS when OQL <= limit).
-  const effectiveAuditStatus: 'PASS' | 'FAIL' = auditManualOverride
-    ? auditStatus
-    : numChecked > 0 && (numDefective / numChecked) * 100 > AUDIT_PASS_OQL_PCT ? 'FAIL' : 'PASS';
+  // Audit result: AQL 1.5 decides. The auditor can still fail an audit that is within it, never pass one that is over.
+  const auditAccept = aqlAcceptNumber(numChecked);
+  const overAql = numDefective > auditAccept;
+  const effectiveAuditStatus: 'PASS' | 'FAIL' = overAql || auditFailedByHand ? 'FAIL' : 'PASS';
 
   const handleDefectChange = (defect: string, delta: number) => {
     const current = defectCounts[defect] || 0;
@@ -551,6 +553,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       .filter(([, count]) => count > 0)
       .map(([defectType, count]) => ({ defectType, count }));
 
+    const typedOperators = badOperators.filter(o => o.name.trim() !== '' || o.process.trim() !== '' || o.defects.trim() !== '');
+    if (typedOperators.some(o => o.name.trim() === '' || o.process.trim() === '' || !(Number(o.defects) > 0))) {
+      setQaError('Defective operators: each one needs a name, a process and a defect count above 0.');
+      return;
+    }
+
     const activeSlot = qaMode === 'BI_HOURLY_AUDIT' ? biHourlySlot : formHourSlot;
 
     onSaveQuality({
@@ -563,21 +571,26 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       defectiveGarments: numDefective,
       defects: defectsList,
       totalDefects,
-      defectSent: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(sewSent) || 0,
-      defectReceived: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(sewRecv) || 0,
-      spotSent: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(spotSent) || 0,
-      spotReceived: qaMode === 'BI_HOURLY_AUDIT' ? 0 : Number(spotRecv) || 0,
+      defectiveOperators: typedOperators.map(o => ({
+        name: o.name.trim(),
+        process: o.process.trim(),
+        defects: Number(o.defects)
+      })),
+      defectSent: qaKind !== 'END' ? 0 : Number(sewSent) || 0,
+      defectReceived: qaKind !== 'END' ? 0 : Number(sewRecv) || 0,
+      spotSent: qaKind !== 'END' ? 0 : Number(spotSent) || 0,
+      spotReceived: qaKind !== 'END' ? 0 : Number(spotRecv) || 0,
       isConfirmedZero: numDefective === 0,
       remarks: qaRemarks,
       reportedBy: currentUserName,
-      entryType: qaMode === 'BI_HOURLY_AUDIT' ? 'AUDIT' : 'DHU',
+      entryType: qaKind === 'END' ? 'DHU' : qaKind,
       ...(qaMode === 'BI_HOURLY_AUDIT' && numChecked > 0 ? { auditResult: effectiveAuditStatus } : {}),
       isDemo: false
     });
 
     setQaSuccess(
       `${wasUpdate ? '✓ Updated (Corrected)' : '✓ Saved'} ${
-        qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : '1-Hr Quality DHU'
+        qaKind === 'AUDIT' ? 'Hourly OQL Audit' : qaKind === 'INLINE' ? 'in-line DHU' : 'end-line DHU'
       } for Line ${formLine} (${qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})!`
     );
     setTimeout(() => setQaSuccess(null), 3000);
@@ -694,7 +707,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 transition-all`}>
+      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl' : activeTab === 'SETUP' ? 'max-w-[1360px]' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 transition-all`}>
         <div className="bg-[#002D62] text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
@@ -1108,9 +1121,20 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 </div>
               )}
 
+              {qaMode === 'HOURLY_DHU' && !deptFloor && (
+                <div role="group" aria-label="Where the check was done" className="grid grid-cols-2 gap-2">
+                  {([['INLINE', 'In line'], ['END', 'End line']] as const).map(([id, label]) => (
+                    <button key={id} type="button" aria-pressed={qaStation === id} onClick={() => setQaStation(id)}
+                      className={`rounded-xl py-3 text-sm font-black ${qaStation === id ? 'bg-[#0A2558] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                      {label} DHU
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {existingQa && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
-                  ✏️ Editing saved <b>{qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : deptFloor ? 'QC Pass' : 'Hourly DHU'}</b> for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel}</b> — modify any number or defect count and tap Update to save correction.
+                  ✏️ Editing saved <b>{qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : deptFloor ? 'QC Pass' : qaKind === 'INLINE' ? 'In-line DHU' : 'End-line DHU'}</b> for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel}</b> — modify any number or defect count and tap Update to save correction.
                 </div>
               )}
 
@@ -1128,7 +1152,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       className="w-full text-xs font-black border border-emerald-400 rounded-lg p-2 bg-emerald-50 text-emerald-950"
                     >
                       {biOpts.map(o => {
-                        const saved = findSavedQa(formLine, o.key, true);
+                        const saved = findSavedQa(formLine, o.key, 'AUDIT');
                         const savedRes = saved
                           ? auditResultOf(saved.checkedGarments, saved.defectiveGarments, saved.auditResult) || 'PASS'
                           : null;
@@ -1150,7 +1174,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       className="w-full text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-[#002D62]"
                     >
                       {lineHourOpts.map(o => {
-                        const saved = findSavedQa(formLine, o.key, false);
+                        const saved = findSavedQa(formLine, o.key, qaKind);
                         const suffix = saved
                           ? deptFloor
                             ? ` ✓ (${Math.max(0, saved.checkedGarments - saved.defectiveGarments)}/${saved.checkedGarments})`
@@ -1224,14 +1248,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuditStatus('PASS');
-                        setAuditManualOverride(true);
-                        if (numChecked > 0 && (numDefective / numChecked) * 100 > AUDIT_PASS_OQL_PCT) {
-                          setDefectiveGarments('0');
-                        }
-                      }}
-                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
+                      disabled={overAql}
+                      onClick={() => setAuditFailedByHand(false)}
+                      className={`disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
                         effectiveAuditStatus === 'PASS'
                           ? 'bg-emerald-600 text-white border-emerald-700 shadow-emerald-200 ring-2 ring-emerald-400'
                           : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
@@ -1243,13 +1262,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuditStatus('FAIL');
-                        setAuditManualOverride(true);
-                        if (numDefective === 0) {
-                          setDefectiveGarments('1');
-                        }
-                      }}
+                      onClick={() => setAuditFailedByHand(true)}
                       className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
                         effectiveAuditStatus === 'FAIL'
                           ? 'bg-red-600 text-white border-red-700 shadow-red-200 ring-2 ring-red-400'
@@ -1262,7 +1275,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   </div>
 
                   <div className="text-[11px] font-bold text-center text-slate-600">
-                    Standard Rule: PASS when OQL is ≤ {AUDIT_PASS_OQL_PCT}% · Select PASS or FAIL above to record decision.
+                    {numChecked > 0
+                      ? `AQL 1.5, sample ${numChecked}: passes with up to ${auditAccept} defective, fails from ${auditAccept + 1}.`
+                      : 'Pass or fail follows AQL 1.5. A sample of 32 passes with up to 1 defective.'}
+                    {!overAql && ' Choose AUDIT FAIL yourself for a critical defect.'}
                   </div>
                 </div>
               )}
@@ -1342,8 +1358,33 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 </div>
               </div>
 
+              {/* Operators whose pieces were defective this hour: the line TV ranks them */}
+              {!deptFloor && (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-xs font-black text-slate-800">Defective operators ({qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})</div>
+                  {badOperators.map((o, i) => {
+                    const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+                    const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';
+                    return (
+                      <div key={i} className="grid grid-cols-[1.2fr_1.2fr_5rem_auto] items-end gap-2">
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator name</span>
+                          <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} /></label>
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Process</span>
+                          <input type="text" value={o.process} onChange={e => change({ process: e.target.value })} className={field} /></label>
+                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defects</span>
+                          <input type="number" min={1} value={o.defects} onChange={e => change({ defects: e.target.value })} className={field} /></label>
+                        <button type="button" aria-label="Remove operator" onClick={() => setBadOperators(prev => prev.filter((_, k) => k !== i))} className="rounded bg-slate-200 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-300">✕</button>
+                      </div>
+                    );
+                  })}
+                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { name: '', process: '', defects: '' }])} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900">
+                    Add operator
+                  </button>
+                </div>
+              )}
+
               {/* Rectification of the chosen hour: sent, received back, balance */}
-              {qaMode === 'HOURLY_DHU' && (
+              {qaKind === 'END' && (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="text-[11px] font-bold text-slate-500">
                     Rectification for the hour chosen above ({hourLabel}). Choose another hour to enter that hour.
@@ -1406,19 +1447,19 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       ? '✏️ Update Checked & QC Pass (Correction)'
                       : qaMode === 'BI_HOURLY_AUDIT'
                       ? '✏️ Update Hourly OQL Audit (Correction)'
-                      : '✏️ Update 1-Hr Quality DHU (Correction)'
+                      : `✏️ Update ${qaKind === 'INLINE' ? 'in-line' : 'end-line'} DHU (Correction)`
                     : deptFloor
                     ? 'Save Checked & QC Pass'
                     : qaMode === 'BI_HOURLY_AUDIT'
                     ? 'Save Hourly OQL Audit'
-                    : 'Save 1-Hr Quality DHU'}
+                    : `Save ${qaKind === 'INLINE' ? 'in-line' : 'end-line'} DHU`}
                 </button>
               </div>
 
               {savedQaHours.length > 0 && (
                 <div className="border-t border-slate-200 pt-3">
                   <div className="text-[11px] font-black text-slate-700 mb-2">
-                    Saved {qaMode === 'BI_HOURLY_AUDIT' ? 'OQL Audit' : deptFloor ? 'QC Pass' : 'DHU'} Hours for {deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`} ({formDate}) — Tap Edit to Correct:
+                    Saved {qaMode === 'BI_HOURLY_AUDIT' ? 'OQL Audit' : deptFloor ? 'QC Pass' : qaKind === 'INLINE' ? 'In-line DHU' : 'End-line DHU'} Hours for {deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`} ({formDate}) — Tap Edit to Correct:
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-slate-200">
                     <table className="w-full text-xs border-collapse">

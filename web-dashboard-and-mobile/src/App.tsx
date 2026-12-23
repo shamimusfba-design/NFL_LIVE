@@ -21,6 +21,7 @@ import {
   floorMatches,
   lineDisplayName,
   isAuditEntry,
+  qualityKindOf,
   auditResultOf,
   hourLabelOfSlot,
   normalizeHourSlot24h,
@@ -57,6 +58,8 @@ import {
 } from './services/firebaseLiveSync';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
+import { LineStation } from './services/lineTvStats';
+import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -66,6 +69,7 @@ import { NflLogo } from './components/NflLogo';
 import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
+import { QuickEntry } from './components/QuickEntry';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
 import {
@@ -89,6 +93,18 @@ const STORAGE_KEYS = {
   MONTHLY_TARGETS: 'nfl_desktop_monthly_targets_v1',
   LINE_MASTER: 'nfl_desktop_line_master_v1'
 };
+
+/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality&slide=30&at=inline */
+function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSec: LineTvSlide; station: LineStation } {
+  const q = new URLSearchParams(window.location.search);
+  const mode = (q.get('show') || '').toUpperCase();
+  return {
+    lineId: q.get('line')?.trim().toUpperCase() || null,
+    mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH',
+    slideSec: q.get('slide') === 'off' ? 0 : q.get('slide') === '60' ? 60 : 30,
+    station: q.get('at') === 'inline' ? 'INLINE' : q.get('at') === 'audit' ? 'AUDIT' : 'END'
+  };
+}
 
 export default function App() {
   const [lines, setLines] = useState<LineMasterItem[]>(() => {
@@ -143,6 +159,25 @@ export default function App() {
     }
   }, [theme]);
 
+  const [lineTv, setLineTv] = useState(readLineTvAddress);
+  const [showLinePicker, setShowLinePicker] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (lineTv.lineId) {
+      url.searchParams.set('line', lineTv.lineId);
+      url.searchParams.set('show', lineTv.mode.toLowerCase());
+      url.searchParams.set('at', lineTv.station.toLowerCase());
+      url.searchParams.set('slide', lineTv.slideSec ? String(lineTv.slideSec) : 'off');
+    } else if (url.searchParams.has('line')) {
+      url.searchParams.delete('line');
+      url.searchParams.delete('show');
+      url.searchParams.delete('slide');
+      url.searchParams.delete('at');
+    }
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+  }, [lineTv]);
+  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
+
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
   );
@@ -168,7 +203,9 @@ export default function App() {
 
   const [targets, setTargets] = useState<LineTargetConfig[]>([]);
   const [productions, setProductions] = useState<ProductionEntryRecord[]>([]);
-  const [qualities, setQualities] = useState<QualityEntryRecord[]>([]);
+  const [allQualities, setQualities] = useState<QualityEntryRecord[]>([]);
+  // Every floor figure is end-line DHU plus audits. In-line checks are used only by the entry form and the line TV.
+  const qualities = useMemo(() => allQualities.filter(q => qualityKindOf(q) !== 'INLINE'), [allQualities]);
   const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
   const [weeklyQuality, setWeeklyQuality] = useState<WeeklyQualityRecord[]>([]);
   const [monthlyTargets, setMonthlyTargets] = useState<MonthlyTargetConfig[]>([]);
@@ -188,6 +225,8 @@ export default function App() {
 
   const [showIncidentModal, setShowIncidentModal] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
+  // ?entry in the address opens the entry page straight away, so a phone can keep it as a shortcut.
+  const [showQuickEntry, setShowQuickEntry] = useState(() => new URLSearchParams(window.location.search).has('entry'));
   const [entryModule, setEntryModule] = useState<EntryModuleId | undefined>(undefined);
   const [alertComments, setAlertComments] = useState<AlertComment[]>([]);
   const [floorTotals, setFloorTotals] = useState<FloorManpowerRecord[]>(() => {
@@ -322,9 +361,9 @@ export default function App() {
   useEffect(() => {
     if (isClientDemo) return;
     try {
-      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(qualities));
+      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(allQualities));
     } catch {}
-  }, [qualities, isClientDemo]);
+  }, [allQualities, isClientDemo]);
 
   useEffect(() => {
     if (isClientDemo) return;
@@ -395,7 +434,8 @@ export default function App() {
 
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    if (!currentUser) return;
+    // A line's TV reads only its own line (see LineTv), not the whole factory.
+    if (!currentUser || lineTvLine) return;
     const unsubscribe = startLiveFirestoreListeners({
       onStatusChanged: status => setCloudConnected(isClientDemo || status.startsWith('Live')),
       onConnectionChange: connected => setCloudConnected(isClientDemo || connected),
@@ -510,7 +550,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id]);
+  }, [lastResetMs, currentUser?.id, Boolean(lineTvLine)]);
 
   const triggerBeep = () => {
     try {
@@ -771,7 +811,8 @@ export default function App() {
     );
   }, [incidents, selectedFloor]);
 
-  const handleReportIncident = (newInc: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>) => {
+  /** With `minutes` the stoppage is already over: it is saved as finished now, so it raises no alarm. */
+  const handleReportIncident = (newInc: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>, minutes: number | null = null) => {
     if (isClientDemo) {
       showReadOnlyNotice('Report NPT Incident');
       return;
@@ -781,7 +822,10 @@ export default function App() {
       id: `inc-${Date.now()}`,
       startTimeMillis: Date.now(),
       status: 'OPEN',
-      isMutedOnCurrentDevice: false
+      isMutedOnCurrentDevice: false,
+      ...(minutes
+        ? { startTimeMillis: Date.now() - minutes * 60000, endTimeMillis: Date.now(), status: 'RESOLVED' as const, resolvedBy: newInc.reportedBy, resolutionNote: 'Entered after it was over' }
+        : {})
     };
     setIncidents(prev => [inc, ...prev]);
     pushIncidentToCloud(inc);
@@ -963,13 +1007,13 @@ export default function App() {
       return;
     }
     const normSlot = normalizeHourSlot24h(entry.hourSlot);
-    const entryIsAudit = isAuditEntry({ hourSlot: normSlot, entryType: entry.entryType });
-    const prevExisting = qualities.find(
+    const kind = qualityKindOf({ hourSlot: normSlot, entryType: entry.entryType });
+    const prevExisting = allQualities.find(
       q =>
         q.lineId === entry.lineId &&
         q.date === entry.date &&
         normalizeHourSlot24h(q.hourSlot) === normSlot &&
-        isAuditEntry(q) === entryIsAudit
+        qualityKindOf(q) === kind
     );
     const newRecord: QualityEntryRecord = {
       ...entry,
@@ -986,7 +1030,7 @@ export default function App() {
           q.lineId === newRecord.lineId &&
           q.date === newRecord.date &&
           normalizeHourSlot24h(q.hourSlot) === normSlot &&
-          isAuditEntry(q) === isAuditEntry(newRecord)
+          qualityKindOf(q) === kind
         )
       )
     ]);
@@ -1254,8 +1298,38 @@ export default function App() {
     );
   }
 
+  const linePicker = showLinePicker && (
+    <LineTvPicker
+      lines={lines}
+      onPick={lineId => { setLineTv(prev => ({ ...prev, lineId })); setShowLinePicker(false); }}
+      onClose={() => setShowLinePicker(false)}
+    />
+  );
+
+  if (lineTvLine) {
+    return (
+      <>
+        <LineTv
+          key={lineTvLine.id}
+          line={lineTvLine}
+          mode={lineTv.mode}
+          slideSec={lineTv.slideSec}
+          onViewChange={(mode, slideSec) => setLineTv(prev => ({ ...prev, mode, slideSec }))}
+          station={lineTv.station}
+          onStationChange={station => setLineTv(prev => ({ ...prev, station }))}
+          onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
+          onChangeLine={() => setShowLinePicker(true)}
+          onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
+          demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
+        />
+        {linePicker}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[var(--wb-bg)] text-slate-900 font-sans flex">
+      {linePicker}
       {/* ---------- Side menu: slides in on a phone, stays open on a computer ---------- */}
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setMenuOpen(false)} />}
       <aside
@@ -1304,6 +1378,13 @@ export default function App() {
             <span className="flex-1">Line table</span>
           </button>
           <button
+            onClick={() => { closeMenu(); setShowLinePicker(true); }}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v12H3zM8 21h8M12 17v4" /></svg>
+            <span className="flex-1">Line TV</span>
+          </button>
+          <button
             onClick={() => { closeMenu(); setActiveDeviceView('MOBILE'); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
@@ -1311,6 +1392,13 @@ export default function App() {
             <span className="flex-1">Compact view</span>
           </button>
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Data entry</div>
+          <button
+            onClick={() => { closeMenu(); setShowQuickEntry(true); }}
+            className="flex w-full items-center gap-3 rounded-lg bg-[#1A62D6] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1550b5]"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+            <span className="flex-1">Quick entry</span>
+          </button>
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
@@ -1425,6 +1513,10 @@ export default function App() {
             <span className="md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
             <span className="hidden md:inline">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'} Production &amp; Quality</span>
           </div>
+          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1A62D6] px-3 text-[12px] font-bold text-white hover:bg-[#1550b5]">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+            Entry
+          </button>
           {/* Two clear choices; the one in use is filled. */}
           <div
             role="group"
@@ -1703,7 +1795,7 @@ export default function App() {
           currentUserRole={currentUser.role}
           currentUserName={currentUser.name}
           currentUserDesignation={currentUser.designation}
-          onReportIncident={handleReportIncident}
+          onReportIncident={inc => handleReportIncident(inc)}
           onMuteDeviceAlarm={handleMuteAlarm}
           onAcknowledgeIncident={handleAcknowledgeIncident}
           onResolveIncident={handleResolveIncident}
@@ -1714,6 +1806,26 @@ export default function App() {
           auditFails={auditFailsToday}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
           onClose={() => setShowIncidentModal(false)}
+        />
+      )}
+
+      {showQuickEntry && (
+        <QuickEntry
+          user={currentUser}
+          lines={lines}
+          lockedFloor={lockedFloor}
+          targets={targets}
+          productions={productions}
+          qualities={allQualities}
+          incidents={incidents}
+          onSaveProduction={handleSaveProduction}
+          onSaveQuality={handleSaveQuality}
+          onSaveSetup={handleSaveSetup}
+          onSaveNpt={handleReportIncident}
+          onResolveNpt={handleResolveIncident}
+          onOpenTarget={() => { setShowQuickEntry(false); setEntryModule('TARGET'); setShowEntryModal(true); }}
+          readOnlyDemo={isClientDemo}
+          onClose={() => setShowQuickEntry(false)}
         />
       )}
 
@@ -1734,7 +1846,7 @@ export default function App() {
           module={entryModule}
           targets={targets}
           productions={productions}
-          qualities={qualities}
+          qualities={allQualities}
           allowedLines={currentUser.allowedLines ?? null}
           lockedFloor={lockedFloor}
           floorTotals={floorTotals}
