@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { CloudState, limitResetText } from './services/cloudWatch';
+import { CloudState, isLimitError, limitResetText } from './services/cloudWatch';
+import { ManyReads } from './services/cloudShelf';
 import {
   FloorId,
   PeriodId,
@@ -48,6 +49,8 @@ import {
   pushSetupToCloud,
   pushWeeklyQualityToCloud,
   pushMonthlyTargetToCloud,
+  monthlyKey,
+  fetchPastDays,
   pushLineMasterToCloud,
   softDeleteCloudRecord,
   canonicalProdDocId,
@@ -95,6 +98,17 @@ const STORAGE_KEYS = {
   WEEKLY_QUALITY: 'nfl_desktop_weekly_quality_v1',
   MONTHLY_TARGETS: 'nfl_desktop_monthly_targets_v1',
   LINE_MASTER: 'nfl_desktop_line_master_v1'
+};
+
+const PERIOD_NAME: Record<PeriodId, string> = { Today: 'today', Yesterday: 'yesterday', Week: 'the last 7 days', Month: 'this month' };
+
+/** Firebase gives the whole factory 50,000 free reads a day. Above this many for one period the person decides. */
+const ASK_ABOVE_READS = 5000;
+
+/** What is kept for the first moments of the next opening. More days would not fit into the browser's small store. */
+const recentOnly = <T extends { date: string }>(list: T[]): T[] => {
+  const from = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  return list.filter(r => r.date >= from);
 };
 
 /** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality&slide=30&at=inline */
@@ -183,7 +197,12 @@ export default function App() {
 
   const [selectedFloor, setSelectedFloor] = useState<FloorId>('Sew 2');
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodId>('Today');
-  const todayIso = useMemo(() => getBangladeshTodayIso(), []);
+  // A screen that is never switched off goes on to the new day by itself.
+  const [todayIso, setTodayIso] = useState(getBangladeshTodayIso);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTodayIso(getBangladeshTodayIso()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
     try {
@@ -296,7 +315,7 @@ export default function App() {
       const savedQuals = JSON.parse(localStorage.getItem(STORAGE_KEYS.QUALITIES) || '[]');
       const savedIncs = JSON.parse(localStorage.getItem(STORAGE_KEYS.INCIDENTS) || '[]');
       const savedWeekly = JSON.parse(localStorage.getItem(STORAGE_KEYS.WEEKLY_QUALITY) || '[]');
-      const savedMonthly = JSON.parse(localStorage.getItem(STORAGE_KEYS.MONTHLY_TARGETS) || '[]');
+      const savedMonthly = (JSON.parse(localStorage.getItem(STORAGE_KEYS.MONTHLY_TARGETS) || '[]') as MonthlyTargetConfig[]).map(t => ({ ...t, id: monthlyKey(t) }));
 
       const isRealInc = (i: IncidentRecord) =>
         !i.isDemo &&
@@ -366,14 +385,14 @@ export default function App() {
   useEffect(() => {
     if (isClientDemo) return;
     try {
-      localStorage.setItem(STORAGE_KEYS.PRODUCTIONS, JSON.stringify(productions));
+      localStorage.setItem(STORAGE_KEYS.PRODUCTIONS, JSON.stringify(recentOnly(productions)));
     } catch {}
   }, [productions, isClientDemo]);
 
   useEffect(() => {
     if (isClientDemo) return;
     try {
-      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(allQualities));
+      localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(recentOnly(allQualities)));
     } catch {}
   }, [allQualities, isClientDemo]);
 
@@ -466,6 +485,9 @@ export default function App() {
     if (!currentUser || isClientDemo || !dashboardOpened) return;
     const waiting = new Set(['production', 'quality']);
     const unsubscribe = startLiveFirestoreListeners({
+      admin: currentUser.role === 'ADMIN',
+      onProductionRemoved: ids => setProductions(prev => prev.filter(p => !ids.includes(p.id))),
+      onQualityRemoved: ids => setQualities(prev => prev.filter(q => !ids.includes(q.id))),
       onEntriesSynced: what => {
         waiting.delete(what);
         if (waiting.size === 0) setEntriesReady(true);
@@ -547,8 +569,17 @@ export default function App() {
           return Array.from(map.values());
         });
       },
-      onFloorManpowerUpdated: remote => setFloorTotals(remote),
-      onAlertCommentsUpdated: remote => setAlertComments(remote),
+      onFloorManpowerUpdated: remote => setFloorTotals(prev => {
+        const key = (f: FloorManpowerRecord) => `${f.floor}_${f.date}`;
+        const map = new Map(prev.map(f => [key(f), f]));
+        remote.forEach(f => map.set(key(f), f));
+        return Array.from(map.values());
+      }),
+      onAlertCommentsUpdated: remote => setAlertComments(prev => {
+        const map = new Map(prev.map(c => [c.id, c]));
+        remote.forEach(c => map.set(c.id, c));
+        return Array.from(map.values());
+      }),
       onDemoModeUpdated: enabled => { demoSwitchRef.current(enabled); },
       onLineMasterUpdated: (cloudLines: LineMasterItem[]) => {
         if (!cloudLines || !Array.isArray(cloudLines)) return;
@@ -571,7 +602,46 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id, isClientDemo, dashboardOpened]);
+  }, [lastResetMs, currentUser?.id, currentUser?.role, isClientDemo, dashboardOpened, todayIso]);
+
+  // Past days are read only when somebody looks at them, once per device.
+  const [pastState, setPastState] = useState<{ status: 'ready' | 'reading' | 'limit' | 'failed' } | { status: 'ask'; reads: number }>({ status: 'ready' });
+  const [allowMany, setAllowMany] = useState('');
+  const [pastTry, setPastTry] = useState(0);
+  const pastWanted = selectedPeriod === 'Today' ? '' : `${selectedPeriod} ${todayIso}`;
+  useEffect(() => {
+    if (!pastWanted || !currentUser || isClientDemo || !dashboardOpened) {
+      setPastState({ status: 'ready' });
+      return;
+    }
+    const days: string[] = [];
+    for (let i = 1; i <= 31; i++) {
+      const day = new Date(Date.parse(`${todayIso}T00:00:00Z`) - i * 86400000).toISOString().slice(0, 10);
+      if (CalculationEngine.isDateInPeriod(day, todayIso, selectedPeriod)) days.push(day);
+    }
+    let gone = false;
+    setPastState({ status: 'reading' });
+    fetchPastDays(days, allowMany === pastWanted ? Infinity : ASK_ABOVE_READS)
+      .then(past => {
+        if (gone) return;
+        const afterReset = <T extends { timestamp: number }>(list: T[]) => list.filter(r => r.timestamp > lastResetMs);
+        const asked = new Set(days);
+        setProductions(prev => [...prev.filter(r => r.isDemo || !asked.has(r.date)), ...afterReset(past.productions)].sort((a, b) => b.timestamp - a.timestamp));
+        setQualities(prev => [...prev.filter(r => r.isDemo || !asked.has(r.date)), ...afterReset(past.qualities)].sort((a, b) => b.timestamp - a.timestamp));
+        setTargets(prev => {
+          const map = new Map(prev.map(t => [`${t.lineId}_${t.date}`, t]));
+          past.setups.forEach(t => map.set(`${t.lineId}_${t.date}`, t));
+          return Array.from(map.values());
+        });
+        setPastState({ status: 'ready' });
+      })
+      .catch(error => {
+        if (gone) return;
+        console.warn('Past days:', error);
+        setPastState(error instanceof ManyReads ? { status: 'ask', reads: error.reads } : { status: isLimitError(error) ? 'limit' : 'failed' });
+      });
+    return () => { gone = true; };
+  }, [pastWanted, allowMany, pastTry, currentUser?.id, isClientDemo, dashboardOpened]);
 
   const triggerBeep = () => {
     try {
@@ -1074,7 +1144,8 @@ export default function App() {
     confirmSaved(pushWeeklyQualityToCloud(record), `Weekly OQL, ${record.weekKey}`);
   };
 
-  const handleSaveMonthlyTarget = (target: MonthlyTargetConfig) => {
+  const handleSaveMonthlyTarget = (entered: MonthlyTargetConfig) => {
+    const target = { ...entered, id: monthlyKey(entered) };
     if (isClientDemo) {
       showReadOnlyNotice('Save Monthly Target');
       return;
@@ -1083,10 +1154,11 @@ export default function App() {
       const filtered = prev.filter(m => m.id !== target.id);
       return [...filtered, target];
     });
-    confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
+    confirmSaved(pushMonthlyTargetToCloud(target, monthlyTargets), `Monthly data, ${target.lineId || target.floor}`);
   };
 
-  const handleSaveMonthlyTargets = (targetsToSave: MonthlyTargetConfig[]) => {
+  const handleSaveMonthlyTargets = (entered: MonthlyTargetConfig[]) => {
+    const targetsToSave = entered.map(t => ({ ...t, id: monthlyKey(t) }));
     if (isClientDemo) {
       showReadOnlyNotice('Save Monthly Targets');
       return;
@@ -1097,7 +1169,7 @@ export default function App() {
       return [...remaining, ...targetsToSave];
     });
     targetsToSave.forEach(target => {
-      confirmSaved(pushMonthlyTargetToCloud(target), `Monthly data, ${target.lineId || target.floor}`);
+      confirmSaved(pushMonthlyTargetToCloud(target, monthlyTargets), `Monthly data, ${target.lineId || target.floor}`);
     });
   };
 
@@ -1595,6 +1667,22 @@ export default function App() {
             {cloudState === 'limit'
               ? `Today's free cloud limit is used up. Your internet is fine. Numbers may be old or missing until ${limitResetText()}.`
               : 'No answer from the cloud. Numbers may be old until the connection is back.'}
+          </div>
+        )}
+
+        {!isClientDemo && pastState.status !== 'ready' && (
+          <div role="status" className="flex flex-wrap items-center gap-3 border-b border-sky-300 bg-sky-100 px-4 py-2 text-sm font-bold text-sky-950">
+            <span>
+              {pastState.status === 'reading' ? `Reading the days of ${PERIOD_NAME[selectedPeriod]}. The numbers are not complete yet.`
+                : pastState.status === 'ask' ? `${PERIOD_NAME[selectedPeriod].replace(/^./, c => c.toUpperCase())} has ${pastState.reads.toLocaleString('en-US')} records that are not on this device yet. Reading them uses ${Math.round(pastState.reads / 500)}% of the factory's free cloud limit for today. Until then the numbers are not complete.`
+                : pastState.status === 'limit' ? `The days of ${PERIOD_NAME[selectedPeriod]} could not be read: today's free cloud limit is used up. Try again after ${limitResetText()}.`
+                : `The days of ${PERIOD_NAME[selectedPeriod]} could not be read. Check the internet and try again.`}
+            </span>
+            {pastState.status !== 'reading' && (
+              <button type="button" className="min-h-[40px] rounded-lg bg-sky-800 px-4 text-white" onClick={() => (pastState.status === 'ask' ? setAllowMany(pastWanted) : setPastTry(n => n + 1))}>
+                {pastState.status === 'ask' ? 'Read them now' : 'Try again'}
+              </button>
+            )}
           </div>
         )}
 

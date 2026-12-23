@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { LineMasterItem, MonthlyTargetConfig, PhysicalFloor } from '../types';
-import { floorMatches, lineDisplayName } from '../data/masterData';
+import { floorMatches, newestFirst, lineDisplayName } from '../data/masterData';
 
 interface BulkMonthlyTargetSetupProps {
   lines: LineMasterItem[];
@@ -49,15 +49,26 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
   // Line rows state map
   const [rowStates, setRowStates] = useState<Record<string, LineRowState>>({});
 
+  // Which floor and month the typed values belong to, and whether the floor defaults were typed
+  const typedFor = useRef('');
+  const defaultsTyped = useRef(false);
+
   // Initialize and populate line rows when floor, month, or monthlyTargets change
   useEffect(() => {
     const cleanFloor = selectedFloor.trim().replace(/\//g, '_');
+    // News from the cloud must not wipe out what somebody is typing for this floor and month.
+    const key = `${selectedFloor} ${selectedMonth}`;
+    const sameSheet = typedFor.current === key;
+    typedFor.current = key;
+    if (!sameSheet) defaultsTyped.current = false;
 
     // 1. Look for existing floor-level target
-    const existingFloorTarget = monthlyTargets.find(
+    // The chosen month, or else the month before it as a starting value
+    const upToMonth = newestFirst(monthlyTargets).filter(m => m.monthYear <= selectedMonth);
+    const existingFloorTarget = upToMonth.find(
       m =>
         floorMatches(m.floor, selectedFloor) &&
-        (!m.lineId || m.lineId === '' || m.lineId.toUpperCase() === 'ALL' || m.id === cleanFloor)
+        (!m.lineId || m.lineId === '' || m.lineId.toUpperCase() === 'ALL')
     );
 
     const fEff = existingFloorTarget?.actualEfficiencyPct !== undefined && existingFloorTarget.actualEfficiencyPct !== null
@@ -72,19 +83,21 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
       ? String(existingFloorTarget.actualOqlPct)
       : (existingFloorTarget ? String(existingFloorTarget.targetOqlPct) : '4.5');
 
-    setFloorMonthlyEff(fEff);
-    setFloorMonthlyDhu(fDhu);
-    setFloorMonthlyOql(fOql);
+    if (!defaultsTyped.current) {
+      setFloorMonthlyEff(fEff);
+      setFloorMonthlyDhu(fDhu);
+      setFloorMonthlyOql(fOql);
+    }
 
     // 2. Populate each line on the floor
     const initialRows: Record<string, LineRowState> = {};
     floorLines.forEach(line => {
       const cleanLine = line.id.replace(/^Line\s*/i, '').trim();
       const lineDocId = `${cleanFloor}_${cleanLine}`;
-      const existingLineTarget = monthlyTargets.find(
+      const existingLineTarget = upToMonth.find(
         m =>
           floorMatches(m.floor, selectedFloor) &&
-          (m.lineId === line.id || m.lineId === cleanLine || m.lineId === 'Line ' + cleanLine || m.id === lineDocId)
+          (m.lineId === line.id || m.lineId === cleanLine || m.lineId === 'Line ' + cleanLine)
       );
 
       const lEff = existingLineTarget?.actualEfficiencyPct !== undefined && existingLineTarget.actualEfficiencyPct !== null
@@ -107,7 +120,10 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
       };
     });
 
-    setRowStates(initialRows);
+    setRowStates(prev => {
+      if (sameSheet) Object.keys(initialRows).forEach(id => { if (prev[id]?.modified) initialRows[id] = prev[id]; });
+      return initialRows;
+    });
   }, [selectedFloor, selectedMonth, floorLines, monthlyTargets]);
 
   // Handler for row field change
@@ -332,7 +348,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
               type="number"
               step="0.1"
               value={floorMonthlyEff}
-              onChange={e => setFloorMonthlyEff(e.target.value)}
+              onChange={e => { defaultsTyped.current = true; setFloorMonthlyEff(e.target.value); }}
               className="w-full text-xs font-black border border-slate-300 rounded-lg p-2 bg-white text-emerald-800"
             />
           </div>
@@ -344,7 +360,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
               type="number"
               step="0.01"
               value={floorMonthlyDhu}
-              onChange={e => setFloorMonthlyDhu(e.target.value)}
+              onChange={e => { defaultsTyped.current = true; setFloorMonthlyDhu(e.target.value); }}
               className="w-full text-xs font-black border border-slate-300 rounded-lg p-2 bg-white text-amber-800"
             />
           </div>
@@ -356,7 +372,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
               type="number"
               step="0.01"
               value={floorMonthlyOql}
-              onChange={e => setFloorMonthlyOql(e.target.value)}
+              onChange={e => { defaultsTyped.current = true; setFloorMonthlyOql(e.target.value); }}
               className="w-full text-xs font-black border border-slate-300 rounded-lg p-2 bg-white text-blue-800"
             />
           </div>

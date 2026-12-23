@@ -52,7 +52,9 @@ import {
   AlertComment,
   LineMasterItem
 } from '../types';
+import { follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevice } from './cloudShelf';
 import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
+import { jobsOf, sameJob } from './lineJobs';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
 
@@ -581,10 +583,16 @@ export function canonicalSetupDocId(setup: LineTargetConfig): string {
 }
 
 export interface LiveCloudCallbacks {
+  /** The signed-in person is an Admin and may see the list of users */
+  admin?: boolean;
   /** The server, not the device's own copy, has answered for these entries */
   onEntriesSynced?: (what: 'production' | 'quality') => void;
   onCloudState?: (state: CloudState) => void;
+  /** New and changed entries; the ones shown before stay as they are */
   onProductionUpdated?: (records: ProductionEntryRecord[]) => void;
+  /** Entries that were deleted, by their id */
+  onProductionRemoved?: (ids: string[]) => void;
+  onQualityRemoved?: (ids: string[]) => void;
   onProductionUpdate?: (records: ProductionEntryRecord[]) => void;
   onQualityUpdated?: (records: QualityEntryRecord[]) => void;
   onQualityUpdate?: (records: QualityEntryRecord[]) => void;
@@ -945,50 +953,96 @@ export async function whyNoCloud(): Promise<'limit' | 'offline'> {
   return 'offline';
 }
 
+/**
+ * What a device keeps of one line: days before `through` are not read again,
+ * except that everything is read anew after three days, for corrections of older days.
+ */
+interface LineShelf {
+  productions: ProductionEntryRecord[];
+  qualities: QualityEntryRecord[];
+  setups: LineTargetConfig[];
+  through: string;
+  fullAt: number;
+}
+
 function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData) => void, report: CloudReport): () => void {
-  const line = lineId.trim().toUpperCase().replace(/\//g, '_');
-  const range = (name: string, prefix: string, days: number) =>
-    query(
-      collection(db, name),
-      where(documentId(), '>=', `${prefix}${bangladeshIsoDaysAgo(days)}`),
-      where(documentId(), '<=', `${prefix}9999`)
-    );
-  const got: Partial<LineLiveData> = {};
-  const watch = <K extends keyof LineLiveData>(
-    key: K,
-    q: Query,
-    toRecord: (d: QueryDocumentSnapshot) => LineLiveData[K][number] | null
-  ) =>
-    onSnapshot(
-      q,
-      { includeMetadataChanges: true },
-      snap => {
-        if (snap.metadata.fromCache) report.cached();
-        else report.live();
-        // An empty cache answers first when the network is down; that is not "no data".
-        if (snap.metadata.fromCache && snap.empty && !got[key]) return;
-        got[key] = snap.docs.map(toRecord).filter(Boolean) as LineLiveData[K];
-        if (got.productions && got.qualities && got.setups) {
-          onData({
-            productions: got.productions,
-            qualities: got.qualities,
-            setups: got.setups,
-            incidents: (got.incidents || []).filter(i => i.lineId === lineId)
-          });
+  const line = idPart(lineId);
+  const shelfKey = `line:${line}`;
+  const range = (name: string, prefix: string, from: string) =>
+    query(collection(db, name), where(documentId(), '>=', `${prefix}${from}`), where(documentId(), '<=', `${prefix}9999`));
+  const today = bangladeshIsoDaysAgo(0);
+  const oldest = bangladeshIsoDaysAgo(LINE_HISTORY_DAYS);
+  // Yesterday can still be corrected until 2 PM.
+  const settledBefore = new Date(Date.now() + 6 * 3600 * 1000).getUTCHours() >= 14 ? today : bangladeshIsoDaysAgo(1);
+  let ended = false;
+  const stops: Array<() => void> = [];
+
+  const go = async () => {
+    let kept = await readFromDevice<LineShelf>(shelfKey);
+    if (kept && Date.now() - kept.fullAt > 3 * 24 * 3600 * 1000) kept = null;
+    let setupsFrom = oldest;
+    let productionsFrom = oldest;
+    if (kept) {
+      setupsFrom = productionsFrom = kept.through;
+    } else {
+      // The first time on this device: only as far back as the job on the line, or the month when it has no job number.
+      const setups = (await getDocsFromServer(range('daily_setups', `${line}_`, oldest))).docs.map(setupFromDoc).filter((r): r is LineTargetConfig => r !== null);
+      if (ended) return;
+      const last = [...setups].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      const jobs = last ? jobsOf(last).filter(j => j.jobNo) : [];
+      const ofJob = setups.filter(t => jobsOf(t).some(j => jobs.some(k => sameJob(j, k)))).map(t => t.date);
+      productionsFrom = [`${today.slice(0, 7)}-01`, bangladeshIsoDaysAgo(6), ...ofJob].sort()[0];
+      setupsFrom = today;
+      kept = { productions: [], qualities: [], setups: setups.filter(t => t.date < today), through: '', fullAt: Date.now() };
+    }
+    if (ended) return;
+    const before = kept;
+    const qualitiesFrom = [before.through, bangladeshIsoDaysAgo(6)].sort()[1];
+    const got: Partial<LineLiveData> = {};
+    const fresh = new Set<string>();
+    const old = {
+      productions: before.productions.filter(r => r.date < productionsFrom && r.date >= oldest),
+      qualities: before.qualities.filter(r => r.date < qualitiesFrom && r.date >= bangladeshIsoDaysAgo(6)),
+      setups: before.setups.filter(r => r.date < setupsFrom && r.date >= oldest),
+      incidents: [] as IncidentRecord[]
+    };
+    const watch = <K extends keyof LineLiveData>(key: K, q: Query, toRecord: (d: QueryDocumentSnapshot) => LineLiveData[K][number] | null) =>
+      onSnapshot(
+        q,
+        { includeMetadataChanges: true },
+        snap => {
+          if (snap.metadata.fromCache) report.cached();
+          else {
+            report.live();
+            fresh.add(key);
+          }
+          // An empty cache answers first when the network is down; that is not "no data".
+          if (snap.metadata.fromCache && snap.empty && !got[key]) return;
+          got[key] = [...old[key], ...(snap.docs.map(toRecord).filter(Boolean) as LineLiveData[K])] as LineLiveData[K];
+          if (!got.productions || !got.qualities || !got.setups) return;
+          const data = { productions: got.productions, qualities: got.qualities, setups: got.setups };
+          onData({ ...data, incidents: (got.incidents || []).filter(i => i.lineId === lineId) });
+          if (fresh.has('productions') && fresh.has('qualities') && fresh.has('setups')) {
+            void keepOnDevice(shelfKey, { ...data, through: settledBefore, fullAt: before.fullAt } satisfies LineShelf);
+          }
+        },
+        err => {
+          console.warn(`Line TV ${key} listener:`, err);
+          report.stopped(err);
         }
-      },
-      err => {
-        console.warn(`Line TV ${key} listener:`, err);
-        report.stopped(err);
-      }
+      );
+    stops.push(
+      watch('productions', range('production_entries', `PROD_${line}_`, productionsFrom), productionFromDoc),
+      watch('qualities', range('quality_entries', `QA_${line}_`, qualitiesFrom), qualityFromDoc),
+      watch('setups', range('daily_setups', `${line}_`, setupsFrom), setupFromDoc),
+      watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), d => incidentFromDoc(d))
     );
-  const stops = [
-    watch('productions', range('production_entries', `PROD_${line}_`, LINE_HISTORY_DAYS), productionFromDoc),
-    watch('qualities', range('quality_entries', `QA_${line}_`, 7), qualityFromDoc),
-    watch('setups', range('daily_setups', `${line}_`, LINE_HISTORY_DAYS), setupFromDoc),
-    watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), d => incidentFromDoc(d))
-  ];
-  return () => stops.forEach(stop => stop());
+  };
+  go().catch(err => { if (!ended) report.stopped(err); });
+  return () => {
+    ended = true;
+    stops.forEach(stop => stop());
+  };
 }
 
 /** Records of a line's days start with the line's name, so an id range reads only that line. */
@@ -1052,65 +1106,43 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
 function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: CloudReport): () => void {
   // Some lists are closed to some roles; only the used-up limit is a reason to start them again.
   const refused = (err: unknown) => { if (isLimitError(err)) report.stopped(err); };
+  // One collection speaks for the connection; the others only say when the limit is used up.
+  const quiet: CloudReport = { live: () => {}, cached: () => {}, stopped: refused };
   const unsubscribers: Array<() => void> = [];
+  const today = bangladeshIsoDaysAgo(0);
+  const everything = (name: string, most: number) => () => query(collection(db, name), limit(most));
 
   try {
-    // 1. Production Entries
-    const prodQ = query(collection(db, 'production_entries'), where('date', '>=', bangladeshIsoDaysAgo(7)), orderBy('date', 'desc'), limit(2000));
+    // 1. Production and 2. quality entries (hourly DHU and hourly OQL audit)
     unsubscribers.push(
-      onSnapshot(
-        prodQ,
-        { includeMetadataChanges: true },
-        snap => {
-          const synced = !snap.metadata.fromCache;
-          if (synced) report.live();
-          else report.cached();
-          if (synced) callbacks.onEntriesSynced?.('production');
-          if (snap.docChanges().length === 0 && !snap.empty) return;
-          const list: ProductionEntryRecord[] = [];
-          snap.forEach(d => {
-            const rec = productionFromDoc(d);
-            if (rec) list.push(rec);
-          });
-          callbacks.onProductionUpdated?.(list);
-          callbacks.onProductionUpdate?.(list);
-        },
-        report.stopped
-      )
+      follow(db, {
+        name: 'production_entries',
+        changedField: 'timestamp',
+        toRecord: productionFromDoc,
+        full: () => query(collection(db, 'production_entries'), where('date', '==', today)),
+        fullEveryHours: 3,
+        onRecords: list => { callbacks.onProductionUpdated?.(list); callbacks.onProductionUpdate?.(list); },
+        onRemoved: callbacks.onProductionRemoved,
+        onSynced: () => callbacks.onEntriesSynced?.('production')
+      }, report),
+      follow(db, {
+        name: 'quality_entries',
+        changedField: 'timestamp',
+        toRecord: qualityFromDoc,
+        full: () => query(collection(db, 'quality_entries'), where('date', '==', today)),
+        fullEveryHours: 3,
+        onRecords: list => { callbacks.onQualityUpdated?.(list); callbacks.onQualityUpdate?.(list); },
+        onRemoved: callbacks.onQualityRemoved,
+        onSynced: () => callbacks.onEntriesSynced?.('quality')
+      }, quiet)
     );
 
-    // 2. Quality Entries (hourly DHU and hourly OQL audit; older 2-hr audits still load)
-    const qaQ = query(collection(db, 'quality_entries'), where('date', '>=', bangladeshIsoDaysAgo(7)), orderBy('date', 'desc'), limit(2000));
+    // 3. Factory alerts: older ones are not shown on the dashboard
     unsubscribers.push(
       onSnapshot(
-        qaQ,
-        { includeMetadataChanges: true },
+        query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)),
         snap => {
-          if (!snap.metadata.fromCache) callbacks.onEntriesSynced?.('quality');
-          if (snap.docChanges().length === 0 && !snap.empty) return;
-          const list: QualityEntryRecord[] = [];
-          snap.forEach(d => {
-            const rec = qualityFromDoc(d);
-            if (rec) list.push(rec);
-          });
-          callbacks.onQualityUpdated?.(list);
-          callbacks.onQualityUpdate?.(list);
-        },
-        refused
-      )
-    );
-
-    // 3. Factory Alerts / Incidents
-    const incQ = query(collection(db, 'factory_alerts'), orderBy('startTimeMillis', 'desc'), limit(200));
-    unsubscribers.push(
-      onSnapshot(
-        incQ,
-        snap => {
-          const list: IncidentRecord[] = [];
-          snap.forEach(d => {
-            const rec = incidentFromDoc(d);
-            if (rec) list.push(rec);
-          });
+          const list = snap.docs.map(d => incidentFromDoc(d)).filter((r): r is IncidentRecord => r !== null);
           callbacks.onIncidentsUpdated?.(list);
           callbacks.onIncidentUpdate?.(list);
         },
@@ -1118,22 +1150,19 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       )
     );
 
-    // 4. Daily Setups
-    const setupQ = query(collection(db, 'daily_setups'), orderBy('date', 'desc'), limit(2000));
+    // 4. Daily set-ups: two weeks, so that a line's last job is known in the morning
     unsubscribers.push(
-      onSnapshot(
-        setupQ,
-        snap => {
-          const list: LineTargetConfig[] = [];
-          snap.forEach(d => {
-            const rec = setupFromDoc(d);
-            if (rec) list.push(rec);
-          });
-          callbacks.onSetupsUpdated?.(list);
-          callbacks.onSetupUpdate?.(list);
+      follow(db, {
+        name: 'daily_setups',
+        changedField: 'snapshotTimestamp',
+        toRecord: d => {
+          const setup = setupFromDoc(d);
+          return setup && { ...setup, id: d.id };
         },
-        refused
-      )
+        full: empty => query(collection(db, 'daily_setups'), where('date', '>=', empty ? bangladeshIsoDaysAgo(14) : today)),
+        fullEveryHours: 3,
+        onRecords: list => { callbacks.onSetupsUpdated?.(list); callbacks.onSetupUpdate?.(list); }
+      }, quiet)
     );
 
     // 5. Weekly BS OQL & NFL AQC
@@ -1145,112 +1174,84 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       )
     );
 
-    const commentsQ = query(collection(db, 'alert_comments'), orderBy('createdMillis', 'desc'), limit(600));
     unsubscribers.push(
-      onSnapshot(
-        commentsQ,
-        snap => {
-          const list: AlertComment[] = [];
-          snap.forEach(d => {
-            const data = d.data();
-            if (!data.targetId || !data.text) return;
-            list.push({
-              id: d.id,
-              targetId: String(data.targetId),
-              parentId: data.parentId ? String(data.parentId) : null,
-              authorId: String(data.authorId || ''),
-              authorName: String(data.authorName || ''),
-              authorRole: String(data.authorRole || ''),
-              authorDesignation: data.authorDesignation ? String(data.authorDesignation) : undefined,
-              text: String(data.text),
-              createdMillis: Number(data.createdMillis || 0)
-            });
-          });
-          callbacks.onAlertCommentsUpdated?.(list);
+      follow(db, {
+        name: 'alert_comments',
+        changedField: 'createdMillis',
+        toRecord: d => {
+          const data = d.data();
+          if (!data.targetId || !data.text) return null;
+          return {
+            id: d.id,
+            targetId: String(data.targetId),
+            parentId: data.parentId ? String(data.parentId) : null,
+            authorId: String(data.authorId || ''),
+            authorName: String(data.authorName || ''),
+            authorRole: String(data.authorRole || ''),
+            authorDesignation: data.authorDesignation ? String(data.authorDesignation) : undefined,
+            text: String(data.text),
+            createdMillis: Number(data.createdMillis || 0)
+          };
         },
-        refused
-      )
+        full: () => query(collection(db, 'alert_comments'), orderBy('createdMillis', 'desc'), limit(200)),
+        fullEveryHours: 24 * 7,
+        onRecords: list => callbacks.onAlertCommentsUpdated?.(list)
+      }, quiet)
     );
 
-    const floorMpQ = query(collection(db, 'floor_manpower'), orderBy('date', 'desc'), limit(30));
     unsubscribers.push(
-      onSnapshot(
-        floorMpQ,
-        snap => {
-          const list: FloorManpowerRecord[] = [];
-          snap.forEach(d => {
-            const rec = floorManpowerFromDoc(d);
-            if (rec) list.push(rec);
-          });
-          callbacks.onFloorManpowerUpdated?.(list);
+      follow(db, {
+        name: 'floor_manpower',
+        changedField: 'updatedMillis',
+        toRecord: d => {
+          const totals = floorManpowerFromDoc(d);
+          return totals && { ...totals, id: d.id };
         },
-        refused
-      )
+        full: () => query(collection(db, 'floor_manpower'), orderBy('date', 'desc'), limit(30)),
+        fullEveryHours: 24,
+        onRecords: list => callbacks.onFloorManpowerUpdated?.(list)
+      }, quiet)
     );
 
-    const weeklyQ = query(collection(db, 'weekly_quality'), limit(100));
     unsubscribers.push(
-      onSnapshot(
-        weeklyQ,
-        snap => {
-          const list: WeeklyQualityRecord[] = [];
-          snap.forEach(d => {
-            const data = d.data();
-            const weekKey = String(data.weekKey || d.id);
-            if (!weekKey) return;
-            list.push({
-              weekKey,
-              weekStartIso: String(data.weekStartIso || ''),
-              bsOqlPct: typeof data.bsOqlPct === 'number' ? data.bsOqlPct : null,
-              nflAqcPct: typeof data.nflAqcPct === 'number' ? data.nflAqcPct : null,
-              bsPassRatePct: typeof data.bsPassRatePct === 'number' ? data.bsPassRatePct : null,
-              nflAqcPassRatePct: typeof data.nflAqcPassRatePct === 'number' ? data.nflAqcPassRatePct : null,
-              lastUpdatedBy: String(data.lastUpdatedBy || 'Auditor'),
-              lastUpdatedMillis: Number(data.lastUpdatedMillis || Date.now()),
-              isDemo: false
-            });
-          });
-          callbacks.onWeeklyQualityUpdate?.(list);
+      follow(db, {
+        name: 'weekly_quality',
+        changedField: 'lastUpdatedMillis',
+        toRecord: d => {
+          const data = d.data();
+          const weekKey = String(data.weekKey || d.id);
+          return {
+            id: d.id,
+            weekKey,
+            weekStartIso: String(data.weekStartIso || ''),
+            bsOqlPct: typeof data.bsOqlPct === 'number' ? data.bsOqlPct : null,
+            nflAqcPct: typeof data.nflAqcPct === 'number' ? data.nflAqcPct : null,
+            bsPassRatePct: typeof data.bsPassRatePct === 'number' ? data.bsPassRatePct : null,
+            nflAqcPassRatePct: typeof data.nflAqcPassRatePct === 'number' ? data.nflAqcPassRatePct : null,
+            lastUpdatedBy: String(data.lastUpdatedBy || 'Auditor'),
+            lastUpdatedMillis: Number(data.lastUpdatedMillis || Date.now()),
+            isDemo: false
+          };
         },
-        refused
-      )
+        full: everything('weekly_quality', 100),
+        fullEveryHours: 24 * 7,
+        onRecords: list => callbacks.onWeeklyQualityUpdate?.(list)
+      }, quiet)
     );
 
-    // 6. Monthly Targets
-    const monthlyQ = query(collection(db, 'monthly_targets'), limit(500));
+    // 6. Monthly targets: a small list, and the old Android app saves it without the time field used here
     unsubscribers.push(
       onSnapshot(
-        monthlyQ,
-        snap => {
-          const list: MonthlyTargetConfig[] = [];
-          snap.forEach(d => {
-            const data = d.data();
-            list.push({
-              id: d.id,
-              floor: (data.floor as any) || 'Sew 2',
-              lineId: String(data.lineId || ''),
-              monthYear: String(data.monthYear || ''),
-              targetEfficiencyPct: Number(data.targetEfficiencyPct || 75),
-              targetDhuPct: Number(data.targetDhuPct || 2.0),
-              targetOqlPct: Number(data.targetOqlPct || 4.5),
-              bsQaOqlPct: Number(data.bsQaOqlPct || 2.4),
-              friPassRatePct: Number(data.friPassRatePct || 98.5),
-              targetAchievePct: data.targetAchievePct !== undefined ? Number(data.targetAchievePct) : undefined,
-              actualEfficiencyPct: data.actualEfficiencyPct !== undefined ? Number(data.actualEfficiencyPct) : undefined,
-              actualAchievePct: data.actualAchievePct !== undefined ? Number(data.actualAchievePct) : undefined,
-              actualOqlPct: data.actualOqlPct !== undefined ? Number(data.actualOqlPct) : undefined,
-              actualDhuPct: data.actualDhuPct !== undefined ? Number(data.actualDhuPct) : undefined
-            });
-          });
-          callbacks.onMonthlyTargetsUpdate?.(list);
-        },
+        query(collection(db, 'monthly_targets'), limit(500)),
+        snap => callbacks.onMonthlyTargetsUpdate?.(snap.docs.flatMap(monthlyFromDoc)),
         refused
       )
     );
 
     // 7. Users & Pending Registrations / TV Setup Requests
+    // The rules show this list to the Admin only.
     const usersQ = query(collection(db, 'users'), limit(500));
-    unsubscribers.push(
+    if (callbacks.admin) unsubscribers.push(
       onSnapshot(
         usersQ,
         snap => {
@@ -1447,33 +1448,75 @@ export async function pushWeeklyQualityToCloud(record: WeeklyQualityRecord): Pro
   }
 }
 
-export async function pushMonthlyTargetToCloud(target: MonthlyTargetConfig): Promise<boolean> {
+const MONTH = /^\d{4}-\d{2}$/;
+const monthlyDocId = (t: { floor: string; lineId: string }) => {
+  const clean = (v: string) => (v || '').trim().replace(/\//g, '_');
+  const line = clean(t.lineId);
+  return line && line.toUpperCase() !== 'ALL' ? `${clean(t.floor)}_${line}` : clean(t.floor);
+};
+/** On the web every month of a floor or line is a record of its own */
+export const monthlyKey = (t: MonthlyTargetConfig) => `${monthlyDocId(t)}__${t.monthYear}`;
+
+const optional = (v: unknown) => (v === undefined || v === null ? undefined : Number(v));
+
+/**
+ * One document holds one floor or line. Its own fields are the newest month, which is all the Android app knows;
+ * `months` keeps every month, so a new one no longer replaces the last.
+ */
+function monthlyFromDoc(d: QueryDocumentSnapshot): MonthlyTargetConfig[] {
+  const data = d.data();
+  const read = (m: any, monthYear: string): MonthlyTargetConfig => {
+    const target = {
+      floor: (data.floor as any) || 'Sew 2',
+      lineId: String(data.lineId || ''),
+      monthYear,
+      targetEfficiencyPct: Number(m.targetEfficiencyPct || 75),
+      targetDhuPct: Number(m.targetDhuPct || 2.0),
+      targetOqlPct: Number(m.targetOqlPct || 4.5),
+      bsQaOqlPct: Number(m.bsQaOqlPct || 2.4),
+      friPassRatePct: Number(m.friPassRatePct || 98.5),
+      targetAchievePct: optional(m.targetAchievePct),
+      actualEfficiencyPct: optional(m.actualEfficiencyPct),
+      actualAchievePct: optional(m.actualAchievePct),
+      actualOqlPct: optional(m.actualOqlPct),
+      actualDhuPct: optional(m.actualDhuPct)
+    };
+    return { id: monthlyKey({ ...target, id: '' }), ...target };
+  };
+  const newest = String(data.monthYear || '');
+  const kept = Object.entries(data.months || {}).filter(([month]) => month !== newest);
+  return [read(data, newest), ...kept.map(([month, m]) => read(m, month))];
+}
+
+/** `known` are the months already saved: the newest one keeps its place, and one from before `months` existed is kept too. */
+export async function pushMonthlyTargetToCloud(target: MonthlyTargetConfig, known: MonthlyTargetConfig[]): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
   try {
-    const cleanFloor = (target.floor || '').trim().replace(/\//g, '_');
-    const cleanLine = (target.lineId || '').trim().replace(/\//g, '_');
-    const docId =
-      cleanLine && cleanLine.toUpperCase() !== 'ALL'
-        ? `${cleanFloor}_${cleanLine}`
-        : cleanFloor;
+    const docId = monthlyDocId(target);
+    const values = (t: MonthlyTargetConfig) => ({
+      targetEfficiencyPct: t.targetEfficiencyPct,
+      targetDhuPct: t.targetDhuPct,
+      targetOqlPct: t.targetOqlPct,
+      bsQaOqlPct: t.bsQaOqlPct,
+      friPassRatePct: t.friPassRatePct,
+      targetAchievePct: t.targetAchievePct ?? null,
+      actualEfficiencyPct: t.actualEfficiencyPct ?? null,
+      actualAchievePct: t.actualAchievePct ?? null,
+      actualOqlPct: t.actualOqlPct ?? null,
+      actualDhuPct: t.actualDhuPct ?? null
+    });
+    const others = known.filter(t => monthlyDocId(t) === docId && MONTH.test(t.monthYear) && t.monthYear !== target.monthYear);
+    const months = Object.fromEntries([...others, target].map(t => [t.monthYear, values(t)]));
+    const isNewest = others.every(t => t.monthYear < target.monthYear);
     await setDoc(
       doc(db, 'monthly_targets', docId),
       {
         id: docId,
         floor: target.floor,
         lineId: target.lineId,
-        monthYear: target.monthYear,
-        targetEfficiencyPct: target.targetEfficiencyPct,
-        targetDhuPct: target.targetDhuPct,
-        targetOqlPct: target.targetOqlPct,
-        bsQaOqlPct: target.bsQaOqlPct,
-        friPassRatePct: target.friPassRatePct,
-        targetAchievePct: target.targetAchievePct ?? null,
-        actualEfficiencyPct: target.actualEfficiencyPct ?? null,
-        actualAchievePct: target.actualAchievePct ?? null,
-        actualOqlPct: target.actualOqlPct ?? null,
-        actualDhuPct: target.actualDhuPct ?? null,
+        ...(isNewest ? { monthYear: target.monthYear, ...values(target) } : {}),
+        months,
         updatedAt: Date.now()
       },
       { merge: true }
@@ -1483,6 +1526,18 @@ export async function pushMonthlyTargetToCloud(target: MonthlyTargetConfig): Pro
     console.warn('pushMonthlyTargetToCloud error:', e);
     return false;
   }
+}
+
+/** Production, quality and set-ups of past days. See pastDays for what is read and when it asks first. */
+export async function fetchPastDays(days: string[], maxReads: number): Promise<Omit<LineLiveData, 'incidents'>> {
+  const db = getDb();
+  if (!db) throw new Error('Cloud unavailable');
+  const [productions, qualities, setups] = await pastDays<any>(db, [
+    { name: 'production_entries', toRecord: productionFromDoc },
+    { name: 'quality_entries', toRecord: qualityFromDoc },
+    { name: 'daily_setups', toRecord: d => { const s = setupFromDoc(d); return s && { ...s, id: d.id }; } }
+  ], days, maxReads);
+  return { productions, qualities, setups };
 }
 
 export async function pushLineMasterToCloud(lines: LineMasterItem[]): Promise<boolean> {
@@ -1688,6 +1743,7 @@ export async function purgeAllDemoAlertsFromCloud(): Promise<number> {
 export async function purgeAllOperationalCloudRecords(): Promise<number> {
   const db = getDb();
   if (!db) return 0;
+  await forgetOnDevice();
   const collectionsToPurge = [
     'production_entries',
     'quality_entries',

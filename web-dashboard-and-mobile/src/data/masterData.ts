@@ -936,3 +936,6 @@ export const GARMENT_ITEMS = [
   'T-shirt', 'Sweatshirt', 'Polo shirt', 'Hoodie', 'Jacket', 'Hoody jacket',
   'Bodysuit', 'Dress', 'Pant', 'Leggings', 'Shorts', 'Jumpsuit', 'Skirt'
 ];
+
+/** Monthly records with the latest month first */
+export const newestFirst = (list: MonthlyTargetConfig[]): MonthlyTargetConfig[] => [...list].sort((a, b) => (a.monthYear < b.monthYear ? 1 : -1));
