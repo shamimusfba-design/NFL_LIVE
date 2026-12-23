@@ -3,6 +3,7 @@ import { LineMasterItem, LineTargetConfig, FloorManpowerRecord, PhysicalFloor, P
 import { isDepartmentFloor, lineDisplayName, unitWord, isFinishingUnit, finishingUnitId, floorMatches } from '../data/masterData';
 import { LineDrafts, SewingTargetSheet, isStarted, problemWithLine, setupOfLine, startingDrafts, toDraft } from './SewingTargetSheet';
 import { jobsOf, setupFromJobs } from '../services/lineJobs';
+import { problemWithNewLine, withAddedLines } from '../services/lineList';
 
 interface Props {
   /** A floor-bound person sees only their own floor */
@@ -49,12 +50,16 @@ function useIsDesktop(): boolean {
 
 
 /** Everything the IE types once in the morning: line targets, iron and packing targets, machines and people. */
-export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targets, productions, floorTotals, date, userName, onSaveSetup, onSaveFloorManpower }) => {
+export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: savedLines, targets, productions, floorTotals, date, userName, onSaveSetup, onSaveFloorManpower }) => {
   const [floor, setFloor] = useState<PhysicalFloor>(onlyFloor || 'Sew 2');
   // What is typed but not saved, by line, so changing floor loses nothing
   const [drafts, setDrafts] = useState<LineDrafts>({});
   const [units, setUnits] = useState<Record<string, UnitDraft>>({});
   const [people, setPeople] = useState<Record<string, string>>({});
+  // Lines added here. They reach every screen once their target is saved.
+  const [added, setAdded] = useState<LineTargetConfig[]>([]);
+  const [newLine, setNewLine] = useState('');
+  const lines = useMemo(() => withAddedLines(savedLines, added), [savedLines, added]);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const isDesktop = useIsDesktop();
   const dept = isDepartmentFloor(floor);
@@ -175,6 +180,17 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
     setMessage({ ok: true, text: `Saved for ${floor}: ${parts.join(', ')}.` });
   };
 
+  const addLine = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = newLine.trim().toUpperCase();
+    const problem = problemWithNewLine(id, lines, date);
+    if (problem) return setMessage({ ok: false, text: problem });
+    // Only its name, floor and day matter here: the target itself is typed in the sheet.
+    setAdded(prev => [...prev, { ...setupFromJobs({ lineId: id, floor, date }, []), dailyTargetPcs: 1 }]);
+    setNewLine('');
+    setMessage({ ok: true, text: `Line ${id} is added to ${floor}. Type its target and save, then everyone sees it.` });
+  };
+
   const stopLine = (line: LineMasterItem) => {
     onSaveSetup(setupFromJobs({ lineId: line.id, floor: line.floor, date }, []));
     setDrafts(prev => { const next = { ...prev }; delete next[line.id]; return next; });
@@ -235,6 +251,11 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
             onDrafts={(id, list) => { setMessage(null); setDrafts(prev => ({ ...prev, [id]: list })); }}
             onStop={stopLine}
           />
+          <form className="tgs-new" onSubmit={addLine}>
+            <label htmlFor="tgs-new-line">Add a line to {floor}</label>
+            <input id="tgs-new-line" autoComplete="off" maxLength={6} placeholder="R2" value={newLine} onChange={e => setNewLine(e.target.value.toUpperCase())} />
+            <button type="submit">Add line</button>
+          </form>
           <div className="grid gap-2.5 lg:grid-cols-[2fr_3fr]">
             <div className="tgs-panel tgs-plan">
               <h3>Iron and packing, whole floor</h3>

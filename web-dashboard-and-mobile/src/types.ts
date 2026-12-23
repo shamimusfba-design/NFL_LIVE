@@ -45,6 +45,8 @@ export interface LineMasterItem {
   floor: PhysicalFloor;
   aliases?: string[];
   isActive: boolean;
+  /** The day the line was closed. A target saved for a later day opens it again. */
+  closedOn?: string;
   notes?: string;
 }
 

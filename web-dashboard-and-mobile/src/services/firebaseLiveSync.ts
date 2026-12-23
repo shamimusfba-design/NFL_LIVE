@@ -1390,6 +1390,7 @@ export async function pushLineMasterToCloud(lines: LineMasterItem[]): Promise<bo
       id: l.id,
       floor: l.floor,
       isActive: l.isActive !== false,
+      ...(l.closedOn ? { closedOn: l.closedOn } : {}),
       notes: l.notes || ''
     }));
     await setDoc(

@@ -71,6 +71,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
+import { applySavedLines, withAddedLines } from './services/lineList';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
 import {
@@ -108,27 +109,10 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
 }
 
 export default function App() {
-  const [lines, setLines] = useState<LineMasterItem[]>(() => {
+  const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
     try {
-      const saved = localStorage.getItem('nfl_desktop_line_master_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved) as LineMasterItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const map = new Map<string, LineMasterItem>();
-          ALL_FACTORY_LINES.forEach(l => map.set(l.id, { ...l }));
-          parsed.forEach(p => {
-            if (p && p.id) {
-              const existing = map.get(p.id);
-              if (existing) {
-                map.set(p.id, { ...existing, ...p });
-              } else {
-                map.set(p.id, p);
-              }
-            }
-          });
-          return Array.from(map.values());
-        }
-      }
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.LINE_MASTER) || '[]');
+      if (Array.isArray(saved)) return applySavedLines(ALL_FACTORY_LINES, saved);
     } catch (e) {
       console.warn('Failed to parse line master from storage:', e);
     }
@@ -191,7 +175,6 @@ export default function App() {
     window.history.pushState(null, '', window.location.href);
     setLineTv(prev => ({ ...prev, lineId: lineId.toUpperCase() }));
   };
-  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
 
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
@@ -217,6 +200,8 @@ export default function App() {
   });
 
   const [targets, setTargets] = useState<LineTargetConfig[]>([]);
+  const lines = useMemo(() => withAddedLines(lineList, targets), [lineList, targets]);
+  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
   const [productions, setProductions] = useState<ProductionEntryRecord[]>([]);
   const [allQualities, setQualities] = useState<QualityEntryRecord[]>([]);
   // Every floor figure is end-line DHU plus audits. In-line checks are used only by the entry form and the line TV.
@@ -535,19 +520,8 @@ export default function App() {
       onDemoModeUpdated: enabled => { demoSwitchRef.current(enabled); },
       onLineMasterUpdated: (cloudLines: LineMasterItem[]) => {
         if (!cloudLines || !Array.isArray(cloudLines)) return;
-        setLines(prev => {
-          const map = new Map<string, LineMasterItem>();
-          prev.forEach(l => map.set(l.id, l));
-          let changed = false;
-          cloudLines.forEach(cl => {
-            const cur = map.get(cl.id);
-            if (cur && cur.isActive !== (cl.isActive !== false)) {
-              map.set(cl.id, { ...cur, isActive: cl.isActive !== false });
-              changed = true;
-            }
-          });
-          if (!changed) return prev;
-          const next = Array.from(map.values());
+        setLineList(prev => {
+          const next = applySavedLines(prev, cloudLines);
           try {
             localStorage.setItem(STORAGE_KEYS.LINE_MASTER, JSON.stringify(next));
           } catch {}
@@ -1213,8 +1187,11 @@ export default function App() {
       showReadOnlyNotice('Toggle Line Master Status');
       return;
     }
-    setLines(prev => {
-      const next = prev.map(l => (l.id === lineId ? { ...l, isActive: !l.isActive } : l));
+    const line = lines.find(l => l.id === lineId);
+    if (!line) return;
+    const changed: LineMasterItem = { ...line, isActive: !line.isActive, closedOn: getBangladeshTodayIso() };
+    setLineList(prev => {
+      const next = applySavedLines(prev, [changed]);
       try {
         localStorage.setItem(STORAGE_KEYS.LINE_MASTER, JSON.stringify(next));
       } catch (e) {
