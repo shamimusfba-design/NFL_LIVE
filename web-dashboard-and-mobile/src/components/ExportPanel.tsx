@@ -3,6 +3,7 @@ import { FloorId, LineMasterItem } from '../types';
 import { floorMatches, getBangladeshTodayIso, lineDisplayName } from '../data/masterData';
 import { ExportRecords, exportSheets } from '../services/exportData';
 import { downloadFile, EXCEL_TYPE, excelFile } from '../services/excelFile';
+import { isLimitError, limitResetText } from '../services/cloudWatch';
 import { countRecordsBetween, fetchRecordsBetween } from '../services/firebaseLiveSync';
 
 const MOST_DAYS = 31;
@@ -73,8 +74,8 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({ lines, floor: startFlo
       setMessage({ text: `${name}.xlsx is ready: ${rows.toLocaleString('en-US')} rows on ${sheets.length} sheets.`, bad: false });
     } catch (e) {
       console.warn('Export:', e);
-      const usedUp = (e as { code?: string })?.code === 'resource-exhausted';
-      setMessage({ text: usedUp ? "Today's free cloud limit is used up, so no file was made. Try again after 2 PM." : 'The records could not be read from the cloud. Check the internet and try again.', bad: true });
+      const usedUp = isLimitError(e);
+      setMessage({ text: usedUp ? `Today's free cloud limit is used up, so no file was made. Try again after ${limitResetText()}.` : 'The records could not be read from the cloud. Check the internet and try again.', bad: true });
     } finally {
       setBusy(false);
     }

@@ -67,6 +67,8 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
   const demo = isClientDemoSession();
   const running = lines.filter(l => l.dayPlan || l.output !== null || l.checkedGarments > 0 || l.auditChecked > 0);
   const reported = running.filter(l => l.output !== null);
+  // A line whose hours were all entered as 0 has reported, but it has no output.
+  const working = reported.filter(l => (l.output || 0) > 0).length;
   const made = reported.length > 0 ? add(reported, l => l.output || 0) : null;
   const due = add(reported, l => l.target);
   const plan = add(lines, l => l.dayPlan?.target || 0);
@@ -172,7 +174,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
         {today
           ? <Tile label="Expected today" value={expected} tone={expected !== null && plan > 0 ? outputTone(expected, plan) : ''} hue="slate" note="At today's pace" />
           : <Tile label="Pieces checked" value={kpis.checkedGarments || null} hue="slate" note="By quality" />}
-        <Tile label="Lines with output" value={reported.length} text={`${reported.length}/${Math.max(planned.length, reported.length)}`} hue="violet" note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
+        <Tile label="Lines with output" value={working} text={`${working}/${Math.max(planned.length, reported.length)}`} hue="violet" note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
         <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} op. + ${num(kpis.helpersCount)} helper`} />
         <Tile label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'} note={stopped.length > 0 ? `${stopped.length} stopped now` : lost === 0 ? 'None entered' : `${incidents.length} stoppages`} />
         <Tile label="Waiting for repair" value={repairSent > 0 ? kpis.defectsPending : null} tone={repairSent > 0 ? balanceTone(kpis.defectsPending, repairSent) : ''} note={repairSent > 0 ? `of ${num(repairSent)} sent` : 'No entry yet'} />

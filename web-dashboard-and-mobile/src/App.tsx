@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { CloudState, limitResetText } from './services/cloudWatch';
 import {
   FloorId,
   PeriodId,
@@ -209,7 +210,8 @@ export default function App() {
   const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
   const [weeklyQuality, setWeeklyQuality] = useState<WeeklyQualityRecord[]>([]);
   const [monthlyTargets, setMonthlyTargets] = useState<MonthlyTargetConfig[]>([]);
-  const [cloudConnected, setCloudConnected] = useState<boolean>(false);
+  const [cloudState, setCloudState] = useState<CloudState>('connecting');
+  const cloudConnected = cloudState === 'live';
   const [liveClockStr, setLiveClockStr] = useState<string>(() =>
     new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })
   );
@@ -412,7 +414,7 @@ export default function App() {
     setFloorTotals(bundle.floorTotals);
     setAlertComments(bundle.comments);
     setIsDemoMode(true);
-    setCloudConnected(true);
+    setCloudState('live');
   }, [isClientDemo, todayIso]);
 
   // The browser remembers the sign-in: bring the person back instead of asking again and again.
@@ -468,8 +470,7 @@ export default function App() {
         waiting.delete(what);
         if (waiting.size === 0) setEntriesReady(true);
       },
-      onStatusChanged: status => setCloudConnected(isClientDemo || status.startsWith('Live')),
-      onConnectionChange: connected => setCloudConnected(isClientDemo || connected),
+      onCloudState: setCloudState,
       onProductionUpdated: remoteProds => {
         const validRemote = remoteProds.filter(r => r.timestamp > lastResetMs);
         setProductions(prev => {
@@ -1345,6 +1346,7 @@ export default function App() {
             if (next) setLineTv(prev => ({ ...prev, lineId: next.id.toUpperCase() }));
           }}
           onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
+          saved={isClientDemo ? undefined : { setups: targets, productions, qualities: allQualities, incidents }}
           demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
         />
         {linePicker}
@@ -1588,6 +1590,14 @@ export default function App() {
           </span>
         </header>
 
+        {!isClientDemo && (cloudState === 'limit' || cloudState === 'offline') && (
+          <div role="status" className="border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm font-bold text-amber-950">
+            {cloudState === 'limit'
+              ? `Today's free cloud limit is used up. Your internet is fine. Numbers may be old or missing until ${limitResetText()}.`
+              : 'No answer from the cloud. Numbers may be old until the connection is back.'}
+          </div>
+        )}
+
         {/* ---------- Client Demo / Buyer Showcase Banner + Upwork CTA ---------- */}
         {isClientDemo && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 bg-gradient-to-r from-[#06281E] via-[#0A2558] to-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
@@ -1704,6 +1714,7 @@ export default function App() {
         {activeDeviceView === 'MOBILE' ? (
           <div className="max-w-lg mx-auto min-h-screen bg-[var(--wb-bg)] shadow-xl relative border-x border-[var(--wb-line)]">
             <MobileDashboard
+              live={cloudConnected}
               pageRequest={pageRequest}
               selectedFloor={selectedFloor}
               onSelectFloor={setSelectedFloor}
@@ -1734,6 +1745,7 @@ export default function App() {
           </div>
         ) : (
           <TvDesktopDashboard
+            live={cloudConnected}
             theme={theme}
             onToggleTheme={() => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
             pageRequest={pageRequest}

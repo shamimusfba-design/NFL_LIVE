@@ -52,6 +52,7 @@ import {
   AlertComment,
   LineMasterItem
 } from '../types';
+import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
 
@@ -582,7 +583,7 @@ export function canonicalSetupDocId(setup: LineTargetConfig): string {
 export interface LiveCloudCallbacks {
   /** The server, not the device's own copy, has answered for these entries */
   onEntriesSynced?: (what: 'production' | 'quality') => void;
-  onConnectionChange?: (connected: boolean) => void;
+  onCloudState?: (state: CloudState) => void;
   onProductionUpdated?: (records: ProductionEntryRecord[]) => void;
   onProductionUpdate?: (records: ProductionEntryRecord[]) => void;
   onQualityUpdated?: (records: QualityEntryRecord[]) => void;
@@ -600,7 +601,6 @@ export interface LiveCloudCallbacks {
   onMonthlyTargetsUpdate?: (records: MonthlyTargetConfig[]) => void;
   onLineMasterUpdated?: (lines: LineMasterItem[]) => void;
   onUsersUpdated?: (users: UserAccount[]) => void;
-  onStatusChanged?: (status: string) => void;
 }
 
 /** yyyy-MM-dd for "today minus N days" in Bangladesh time. */
@@ -920,13 +920,32 @@ export const LINE_HISTORY_DAYS = 90;
 export function startLineListeners(
   lineId: string,
   onData: (data: LineLiveData) => void,
-  onConnection: (connected: boolean) => void
+  onState: (state: CloudState) => void
 ): () => void {
   const db = getDb();
   if (!db) {
-    onConnection(false);
+    onState('offline');
     return () => {};
   }
+  return watchCloud(report => listenToLine(db, lineId, onData, report), whyNoCloud, onState);
+}
+
+/** Asks for one small count, which the server answers or refuses at once, unlike a listener. */
+export async function whyNoCloud(): Promise<'limit' | 'offline'> {
+  const db = getDb();
+  if (!db) return 'offline';
+  try {
+    await Promise.race([
+      getCountFromServer(query(collection(db, 'weekly_quality'), limit(1))),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('No answer')), 8000))
+    ]);
+  } catch (e) {
+    if (isLimitError(e)) return 'limit';
+  }
+  return 'offline';
+}
+
+function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData) => void, report: CloudReport): () => void {
   const line = lineId.trim().toUpperCase().replace(/\//g, '_');
   const range = (name: string, prefix: string, days: number) =>
     query(
@@ -944,7 +963,8 @@ export function startLineListeners(
       q,
       { includeMetadataChanges: true },
       snap => {
-        onConnection(!snap.metadata.fromCache);
+        if (snap.metadata.fromCache) report.cached();
+        else report.live();
         // An empty cache answers first when the network is down; that is not "no data".
         if (snap.metadata.fromCache && snap.empty && !got[key]) return;
         got[key] = snap.docs.map(toRecord).filter(Boolean) as LineLiveData[K];
@@ -959,7 +979,7 @@ export function startLineListeners(
       },
       err => {
         console.warn(`Line TV ${key} listener:`, err);
-        onConnection(false);
+        report.stopped(err);
       }
     );
   const stops = [
@@ -1023,11 +1043,15 @@ export async function fetchRecordsBetween(from: string, to: string, lineId: stri
 export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () => void {
   const db = getDb();
   if (!db) {
-    callbacks.onConnectionChange?.(false);
-    callbacks.onStatusChanged?.('Offline Local Mode (Cloud unavailable)');
+    callbacks.onCloudState?.('offline');
     return () => {};
   }
+  return watchCloud(report => listenToAll(db, callbacks, report), whyNoCloud, state => callbacks.onCloudState?.(state));
+}
 
+function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: CloudReport): () => void {
+  // Some lists are closed to some roles; only the used-up limit is a reason to start them again.
+  const refused = (err: unknown) => { if (isLimitError(err)) report.stopped(err); };
   const unsubscribers: Array<() => void> = [];
 
   try {
@@ -1039,8 +1063,8 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
         { includeMetadataChanges: true },
         snap => {
           const synced = !snap.metadata.fromCache;
-          callbacks.onConnectionChange?.(synced);
-          callbacks.onStatusChanged?.(synced ? 'Live Cloud Synced' : 'Offline');
+          if (synced) report.live();
+          else report.cached();
           if (synced) callbacks.onEntriesSynced?.('production');
           if (snap.docChanges().length === 0 && !snap.empty) return;
           const list: ProductionEntryRecord[] = [];
@@ -1051,10 +1075,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           callbacks.onProductionUpdated?.(list);
           callbacks.onProductionUpdate?.(list);
         },
-        err => {
-          callbacks.onConnectionChange?.(false);
-          callbacks.onStatusChanged?.(`Cloud Sync Standby (${err.code || 'local mode'})`);
-        }
+        report.stopped
       )
     );
 
@@ -1075,7 +1096,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           callbacks.onQualityUpdated?.(list);
           callbacks.onQualityUpdate?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1093,7 +1114,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           callbacks.onIncidentsUpdated?.(list);
           callbacks.onIncidentUpdate?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1111,7 +1132,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           callbacks.onSetupsUpdated?.(list);
           callbacks.onSetupUpdate?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1120,7 +1141,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
       onSnapshot(
         doc(db, 'app_settings', 'demo'),
         snap => callbacks.onDemoModeUpdated?.(snap.exists() && snap.data()?.enabled === true),
-        () => {}
+        refused
       )
     );
 
@@ -1147,7 +1168,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           });
           callbacks.onAlertCommentsUpdated?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1163,7 +1184,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           });
           callbacks.onFloorManpowerUpdated?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1191,7 +1212,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           });
           callbacks.onWeeklyQualityUpdate?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1223,7 +1244,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           });
           callbacks.onMonthlyTargetsUpdate?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1280,7 +1301,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
           });
           callbacks.onUsersUpdated?.(list);
         },
-        () => {}
+        refused
       )
     );
 
@@ -1296,7 +1317,7 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
             }
           }
         },
-        err => console.warn('Line Master listener warning:', err)
+        refused
       )
     );
   } catch (e) {
