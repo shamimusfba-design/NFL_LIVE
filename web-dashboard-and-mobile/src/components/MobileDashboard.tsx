@@ -32,6 +32,7 @@ interface MobileDashboardProps {
   allIncidents?: IncidentRecord[];
   onOpenIncidentPanel: () => void;
   onNavigateToReports: () => void;
+  onOpenLine: (lineId: string) => void;
   pageRequest?: { page: 'PRODUCTION' | 'QUALITY' | 'ALL' | 'TABLE'; n: number };
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;

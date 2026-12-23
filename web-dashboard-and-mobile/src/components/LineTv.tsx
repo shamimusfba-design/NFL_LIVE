@@ -444,7 +444,7 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
 
 const unit = () => (typeof window === 'undefined' ? 19.2 : window.innerWidth < 768 && window.innerHeight > window.innerWidth ? 11 : Math.min(window.innerWidth / 100, window.innerHeight / 56.25));
 
-const goFullScreen = () => {
+export const goFullScreen = () => {
   try {
     void document.documentElement.requestFullscreen?.()?.catch(() => {});
   } catch {
@@ -461,12 +461,14 @@ interface LineTvProps {
   onStationChange: (station: LineStation) => void;
   onToggleTheme: () => void;
   onChangeLine: () => void;
+  /** Goes to the line before (-1) or after (1) this one on the same floor */
+  onStep: (by: 1 | -1) => void;
   onClose: () => void;
   /** Demo screens show this data and never open the cloud. */
   demoData?: LineLiveData;
 }
 
-export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onClose, demoData }) => {
+export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData }) => {
   // The slide on screen. It moves by itself when a slide time is set, so it is kept apart from the chosen start mode.
   const [mode, setMode] = useState(startMode);
   useEffect(() => setMode(startMode), [startMode]);
@@ -580,8 +582,10 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
         <span className="ltv-gap" />
         <button type="button" onClick={() => (isFull ? void document.exitFullscreen() : goFullScreen())}>{isFull ? 'Exit full screen' : 'Full screen'}</button>
         <button type="button" onClick={onToggleTheme}>Day / night</button>
-        <button type="button" onClick={onChangeLine}>Change line</button>
-        <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); }}>Close</button>
+        <button type="button" onClick={() => onStep(-1)}>Previous line</button>
+        <button type="button" onClick={() => onStep(1)}>Next line</button>
+        <button type="button" onClick={onChangeLine}>Choose line</button>
+        <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); }}>Back to dashboard</button>
       </div>
     </div>
   );

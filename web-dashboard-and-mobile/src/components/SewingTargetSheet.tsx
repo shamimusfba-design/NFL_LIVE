@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { LineJob, LineMasterItem, LineTargetConfig, ProductionEntryRecord } from '../types';
 import { GARMENT_ITEMS } from '../data/masterData';
+import { effToneFor } from './lineTvTones';
+import './TargetSheet.css';
 import { PlannedJob, crewOf, dayActuals, jobsOf, planJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
 
 /** A job as it is being typed. Boxes hold text, so an empty box stays empty. */
@@ -8,30 +10,35 @@ export type JobDraft = Record<keyof LineJob, string>;
 export type LineDrafts = Record<string, JobDraft[]>;
 
 type Group = 'job' | 'minutes' | 'bonus';
+/** Columns that belong together share a colour and a heading. */
+type Band = 'job' | 'people' | 'plan' | 'target' | 'minutes' | 'bonus' | 'today';
+const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', target: 'Target', minutes: 'Minutes', bonus: 'Bonus', today: 'Today so far' };
 interface Column {
   key: keyof LineJob;
   title: string;
-  width: string;
+  /** Smallest width in the grid, in pixels */
+  width: number;
   numeric: boolean;
+  band: Band;
   group?: Group;
 }
 
 const COLUMNS: Column[] = [
-  { key: 'buyer', title: 'Buyer', width: 'w-28', numeric: false },
-  { key: 'jobNo', title: 'Job No', width: 'w-28', numeric: false },
-  { key: 'styleNo', title: 'Style No', width: 'w-32', numeric: false, group: 'job' },
-  { key: 'item', title: 'Item', width: 'w-32', numeric: false, group: 'job' },
-  { key: 'orderQty', title: 'Order qty', width: 'w-24', numeric: true, group: 'job' },
-  { key: 'inputQty', title: 'Total input', width: 'w-24', numeric: true, group: 'job' },
-  { key: 'earlierOutputQty', title: 'Earlier output', width: 'w-24', numeric: true, group: 'job' },
-  { key: 'reqOperators', title: 'Req. operator', width: 'w-20', numeric: true, group: 'job' },
-  { key: 'reqHelpers', title: 'Req. helper', width: 'w-20', numeric: true, group: 'job' },
-  { key: 'operators', title: 'Operator', width: 'w-20', numeric: true },
-  { key: 'helpers', title: 'Helper', width: 'w-20', numeric: true },
-  { key: 'finishing', title: 'Finishing', width: 'w-20', numeric: true },
-  { key: 'smv', title: 'SMV', width: 'w-20', numeric: true },
-  { key: 'hours', title: 'Hours', width: 'w-16', numeric: true },
-  { key: 'targetPct', title: 'Target %', width: 'w-20', numeric: true }
+  { key: 'buyer', title: 'Buyer', width: 86, numeric: false, band: 'job' },
+  { key: 'jobNo', title: 'Job No', width: 98, numeric: false, band: 'job' },
+  { key: 'styleNo', title: 'Style No', width: 92, numeric: false, band: 'job', group: 'job' },
+  { key: 'item', title: 'Item', width: 104, numeric: false, band: 'job', group: 'job' },
+  { key: 'orderQty', title: 'Order qty', width: 58, numeric: true, band: 'job', group: 'job' },
+  { key: 'inputQty', title: 'Total input', width: 58, numeric: true, band: 'job', group: 'job' },
+  { key: 'earlierOutputQty', title: 'Earlier output', width: 58, numeric: true, band: 'job', group: 'job' },
+  { key: 'reqOperators', title: 'Req. op.', width: 42, numeric: true, band: 'people', group: 'job' },
+  { key: 'reqHelpers', title: 'Req. helper', width: 48, numeric: true, band: 'people', group: 'job' },
+  { key: 'operators', title: 'Operator', width: 56, numeric: true, band: 'people' },
+  { key: 'helpers', title: 'Helper', width: 48, numeric: true, band: 'people' },
+  { key: 'finishing', title: 'Finishing', width: 56, numeric: true, band: 'people' },
+  { key: 'smv', title: 'SMV', width: 48, numeric: true, band: 'plan' },
+  { key: 'hours', title: 'Hours', width: 42, numeric: true, band: 'plan' },
+  { key: 'targetPct', title: 'Target %', width: 50, numeric: true, band: 'plan' }
 ];
 const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'job', label: 'Job details' },
@@ -194,35 +201,30 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       className={className}
     />
   );
-  const status = (r: LineRow) =>
-    r.changed && r.started ? <span className="text-[11px] font-bold text-orange-800">Not saved</span>
-      : r.saved ? <span className="text-[11px] font-bold text-emerald-800">Saved</span>
-        : <span className="text-[11px] font-bold text-slate-500">Not running</span>;
-  const stopButton = (r: LineRow) => r.saved && (
-    <button type="button" onClick={() => onStop(r.line)} className="text-left text-[11px] font-bold text-red-800 underline">Not running today</button>
-  );
+  const stateOf = (r: LineRow) => (r.changed && r.started ? { name: 'open', text: 'Not saved' } : r.saved ? { name: 'saved', text: 'Saved' } : { name: 'idle', text: 'Off' });
 
   /** Figures of the whole line, however many jobs it has */
-  const lineFigures = (r: LineRow): Array<{ title: string; value: string; group?: Group; strong?: boolean }> => {
+  const lineFigures = (r: LineRow): Array<{ title: string; value: string; band: Band; group?: Group; strong?: boolean; tone?: string; part?: number }> => {
     const d = r.day;
     const ready = r.started && d.target > 0;
     const v = (value: string) => (ready ? value : '—');
     const a = r.actual;
     const left = a ? d.hours - a.hours : 0;
+    const eff = a && a.available > 0 ? (a.earned / a.available) * 100 : null;
     return [
-      { title: 'Line target', value: v(show(d.target)), strong: true },
-      { title: 'Avg. hourly', value: v(show(d.hourly)), strong: true },
-      { title: 'Avg. SMV', value: v(show(d.smv, 2)) },
-      { title: 'Avg. eff.', value: v(`${d.effPct}%`) },
-      { title: 'Minutes to spend', value: v(show(d.spent)), group: 'minutes' },
-      { title: 'Minutes to produce', value: v(show(d.produced)), group: 'minutes' },
-      { title: 'Bonus limit eff.', value: v(`${d.bonusEffPct}%`), group: 'bonus' },
-      { title: 'Bonus limit pcs', value: v(show(d.bonusLimit)), group: 'bonus' },
-      { title: 'Bonus pcs at target', value: v(d.bonusPcs > 0 ? show(d.bonusPcs) : '0'), group: 'bonus' },
-      { title: 'Bonus hours at target', value: v(d.bonusPcs > 0 ? show(d.bonusHours, 1) : '0'), group: 'bonus' },
-      { title: 'Achieved so far', value: a ? a.output.toLocaleString('en-US') : '—' },
-      { title: 'Efficiency so far', value: a && a.available > 0 ? `${((a.earned / a.available) * 100).toFixed(1)}%` : '—' },
-      { title: 'Needed per hour', value: a && left > 0 ? show(Math.max(0, Math.ceil((d.target - a.output) / left))) : '—' }
+      { title: 'Line target', band: 'target', value: v(show(d.target)), strong: true },
+      { title: 'Avg. hourly', band: 'target', value: v(show(d.hourly)), strong: true },
+      { title: 'Avg. SMV', band: 'target', value: v(show(d.smv, 2)) },
+      { title: 'Avg. eff.', band: 'target', value: v(`${d.effPct}%`) },
+      { title: 'To spend', band: 'minutes', value: v(show(d.spent)), group: 'minutes' },
+      { title: 'To produce', band: 'minutes', value: v(show(d.produced)), group: 'minutes' },
+      { title: 'Limit eff.', band: 'bonus', value: v(`${d.bonusEffPct}%`), group: 'bonus' },
+      { title: 'Limit pcs', band: 'bonus', value: v(show(d.bonusLimit)), group: 'bonus' },
+      { title: 'Pcs at target', band: 'bonus', value: v(d.bonusPcs > 0 ? show(d.bonusPcs) : '0'), group: 'bonus' },
+      { title: 'Hours at target', band: 'bonus', value: v(d.bonusPcs > 0 ? show(d.bonusHours, 1) : '0'), group: 'bonus' },
+      { title: 'Achieved', band: 'today', value: a ? a.output.toLocaleString('en-US') : '—', part: a && d.target > 0 ? Math.min(100, (a.output / d.target) * 100) : undefined },
+      { title: 'Efficiency', band: 'today', value: eff !== null ? `${eff.toFixed(1)}%` : '—', tone: effToneFor(d.smv, d.effPct)(eff) || undefined },
+      { title: 'Needed per hour', band: 'today', value: a && left > 0 ? show(Math.max(0, Math.ceil((d.target - a.output) / left))) : '—' }
     ];
   };
 
@@ -232,19 +234,18 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
   const spent = total(r => r.day.spent);
   const produced = total(r => r.day.produced);
   const operators = total(r => r.day.operators), helpers = total(r => r.day.helpers), finishing = total(r => r.day.finishing);
-  const facts: Array<[string, string]> = [
-    ['Running lines', `${running.length} of ${lines.length}`],
-    ['Jobs', String(total(r => r.jobs.length))],
-    ['Total manpower', show(operators + helpers + finishing)],
-    ['Op. / helper / finishing', `${operators} / ${helpers} / ${finishing}`],
-    ['Total target', show(target)],
-    ['Average efficiency', spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—'],
-    ['Average SMV', target > 0 ? (produced / target).toFixed(2) : '—'],
-    ['Loss minutes', show(spent - produced)]
+  const tiles: Array<{ title: string; value: string; note?: string; band: Band }> = [
+    { title: 'Running lines', value: `${running.length} of ${lines.length}`, note: `${total(r => r.jobs.length)} jobs`, band: 'job' },
+    { title: 'Total manpower', value: show(operators + helpers + finishing), note: `${operators} op. + ${helpers} helper + ${finishing} fin.`, band: 'people' },
+    { title: 'Total target', value: show(target), note: 'pcs today', band: 'target' },
+    { title: 'Average efficiency', value: spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—', band: 'plan' },
+    { title: 'Average SMV', value: target > 0 ? (produced / target).toFixed(2) : '—', band: 'minutes' },
+    { title: 'Loss minutes', value: show(spent - produced), band: 'bonus' }
   ];
-
-  const cell = 'h-9 w-full rounded-md border border-slate-300 bg-white px-1.5 text-sm font-bold text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
   const columns = COLUMNS.filter(c => on(c.group));
+  const figures = rows[0] ? lineFigures(rows[0]).filter(f => on(f.group)) : [];
+  // The worked-out columns count too: people has a total, target has the hourly and job targets.
+  const bandWidth = (b: Band) => columns.filter(c => c.band === b).length + figures.filter(f => f.band === b).length + (b === 'people' ? 1 : b === 'target' ? 2 : 0);
   const names = <>
     <datalist id="ts-jobs">{jobNumbers.map(n => <option key={n} value={n} />)}</datalist>
     <datalist id="ts-buyers">{buyers.map(n => <option key={n} value={n} />)}</datalist>
@@ -252,66 +253,71 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
   </>;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {names}
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-4 xl:grid-cols-8">
-        {facts.map(([k, v]) => (
-          <div key={k} className="bg-white px-3 py-2">
-            <dt className="text-[11px] font-bold text-slate-600">{k}</dt>
-            <dd className="text-lg font-black text-[#0A2558]">{v}</dd>
-          </div>
-        ))}
+      <dl className="tgs-tiles">
+        {tiles.map(t => <div key={t.title} className={`tgs-${t.band}`}><dt>{t.title}</dt><dd>{t.value}{t.note && <small>{t.note}</small>}</dd></div>)}
       </dl>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Columns to show">
-        <span className="text-xs font-bold text-slate-600">Show</span>
-        {GROUPS.map(g => (
-          <button key={g.id} type="button" aria-pressed={on(g.id)} onClick={() => toggle(g.id)} className={`min-h-[36px] rounded-lg border px-3 text-xs font-black ${on(g.id) ? 'border-[#0A2558] bg-[#0A2558] text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{g.label}</button>
-        ))}
+      <div className="tgs-chips" role="group" aria-label="Columns to show">
+        Show
+        {GROUPS.map(g => <button key={g.id} type="button" className={`tgs-${g.id}`} aria-pressed={on(g.id)} onClick={() => toggle(g.id)}>{g.label}</button>)}
       </div>
 
       {wide ? (
-        <div className="max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-white" onKeyDown={move}>
-          <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
-            <thead className="sticky top-0 z-20">
-              <tr className="text-[11px] text-white [&>th]:bg-[#0A2558] [&>th]:px-1.5 [&>th]:py-2 [&>th]:align-bottom [&>th]:font-bold">
-                <th className="sticky left-0 z-30 w-32 !px-3 text-left">Line</th>
-                {columns.map(c => <th key={c.key} className={c.numeric ? 'text-center' : 'text-left'}>{c.title}</th>)}
-                <th className="text-right">Total people</th>
-                <th className="text-right">Hourly target</th>
-                <th className="text-right">Job target</th>
-                {rows[0] && lineFigures(rows[0]).filter(f => on(f.group)).map(f => <th key={f.title} className="max-w-[88px] text-right">{f.title}</th>)}
+        <div className="tgs-grid" onKeyDown={move}>
+          <table>
+            <thead>
+              <tr>
+                <th className="tgs-line" rowSpan={2}>Line</th>
+                {(Object.keys(BANDS) as Band[]).filter(b => bandWidth(b) > 0).map(b => <th key={b} colSpan={bandWidth(b)} className={`tgs-${b}`}>{BANDS[b]}</th>)}
+              </tr>
+              <tr>
+                {columns.map(c => (
+                  <React.Fragment key={c.key}>
+                    <th className={`tgs-${c.band}`} style={{ minWidth: c.width }}>{c.title}</th>
+                    {c.key === 'finishing' && <th className="tgs-people">Total</th>}
+                  </React.Fragment>
+                ))}
+                <th className="tgs-target">Hourly</th>
+                <th className="tgs-target">Job target</th>
+                {figures.map(f => <th key={f.title} className={`tgs-${f.band}`}>{f.title}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map(r => r.list.map((_, i) => {
                 const j = r.jobs[i];
-                const edge = i === r.list.length - 1 ? 'border-b border-slate-300' : '';
-                const back = r.started ? 'bg-white' : 'bg-slate-100';
-                const figure = `${back} px-2 ${r.list.length > 1 ? '' : 'pt-3 align-top'} text-right font-bold tabular-nums text-slate-800`;
+                const last = i === r.list.length - 1;
+                const state = stateOf(r);
                 return (
-                  <tr key={`${r.line.id}-${i}`}>
+                  <tr key={`${r.line.id}-${i}`} className={`${last ? 'tgs-last' : 'tgs-more'} ${r.started ? '' : 'tgs-idle'}`}>
                     {i === 0 && (
-                      <td rowSpan={r.list.length} className={`sticky left-0 z-10 w-32 border-b border-r border-slate-300 ${back} px-3 py-1.5 align-top`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-base font-black text-[#0A2558]">{r.line.id}</span>
-                          <button type="button" onClick={() => addJob(r)} aria-label={`Add a job to line ${r.line.id}`} className="h-7 rounded-md border border-blue-700 bg-white px-2 text-[11px] font-black text-blue-800">Add job</button>
+                      <td rowSpan={r.list.length} className={`tgs-line tgs-span tgs-${state.name}`}>
+                        <div>
+                          <b>{r.line.id}</b>
+                          <span className="tgs-tag">{state.text}</span>
+                          {r.saved && <button type="button" className="tgs-off" onClick={() => onStop(r.line)} aria-label={`Line ${r.line.id} is not running today`} title="Not running today">Off</button>}
+                          <button type="button" className="tgs-add" onClick={() => addJob(r)} aria-label={`Add a job to line ${r.line.id}`} title="Add a job">+ Job</button>
                         </div>
-                        <div className="mt-0.5 flex flex-col">{status(r)}{stopButton(r)}</div>
                       </td>
                     )}
                     {columns.map(c => (
-                      <td key={c.key} className={`${edge} ${back} px-1 py-1 align-top`}>
-                        <div className={`${c.width} flex items-center gap-1`}>
-                          {input(r, i, c, `${cell} ${c.numeric ? 'text-center' : ''}`)}
-                          {c.key === 'jobNo' && r.list.length > 1 && <button type="button" onClick={() => removeJob(r, i)} aria-label={`Remove job ${i + 1} of line ${r.line.id}`} className="h-9 w-6 shrink-0 rounded-md bg-slate-200 text-xs font-black text-slate-800">✕</button>}
-                        </div>
-                      </td>
+                      <React.Fragment key={c.key}>
+                        <td className={`tgs-${c.band}`}>
+                          <div className="tgs-cell">
+                            {input(r, i, c, c.numeric ? 'n' : '')}
+                            {c.key === 'jobNo' && r.list.length > 1 && <button type="button" className="tgs-drop" onClick={() => removeJob(r, i)} aria-label={`Remove job ${i + 1} of line ${r.line.id}`}>✕</button>}
+                          </div>
+                        </td>
+                        {c.key === 'finishing' && <td className="tgs-people tgs-num strong">{show(crewOf(j))}</td>}
+                      </React.Fragment>
                     ))}
-                    <td className={`${edge} ${figure}`}>{show(crewOf(j))}</td>
-                    <td className={`${edge} ${figure}`}>{show(j.hourly)}</td>
-                    <td className={`${edge} ${figure}`}>{show(j.hourly * j.hours)}</td>
-                    {i === 0 && lineFigures(r).filter(f => on(f.group)).map((f, n) => (
-                      <td key={f.title} rowSpan={r.list.length} className={`border-b border-slate-300 ${n === 0 ? 'border-l' : ''} ${figure} ${f.strong ? 'text-base !leading-5 !font-black !text-emerald-800' : ''}`}>{f.value}</td>
+                    <td className="tgs-target tgs-num">{show(j.hourly)}</td>
+                    <td className="tgs-target tgs-num">{show(j.hourly * j.hours)}</td>
+                    {i === 0 && lineFigures(r).filter(f => on(f.group)).map(f => (
+                      <td key={f.title} rowSpan={r.list.length} className={`tgs-span tgs-${f.band} tgs-num ${f.strong ? 'strong' : ''}`}>
+                        {f.tone ? <span className={`tgs-pill tgs-${f.tone}`}>{f.value}</span> : f.value}
+                        {f.part !== undefined && <span className="tgs-meter"><i style={{ width: `${f.part}%` }} /></span>}
+                      </td>
                     ))}
                   </tr>
                 );
@@ -320,42 +326,48 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
           </table>
         </div>
       ) : (
-        <div className="space-y-2">
-          {rows.map(r => (
-            <section key={r.line.id} aria-label={`Line ${r.line.id}`} className="rounded-xl border border-slate-300 bg-white p-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xl font-black text-[#0A2558]">{r.line.id}</span>
-                <span className="flex flex-col">{status(r)}{stopButton(r)}</span>
-                {r.started && r.day.target > 0 && <span className="ml-auto text-right text-sm font-black text-emerald-800">{show(r.day.target)} pcs<br />{show(r.day.hourly)} an hour</span>}
-              </div>
-              {r.list.map((_, i) => (
-                <div key={i} className={i > 0 ? 'mt-3 border-t border-slate-300 pt-2' : 'mt-2'}>
-                  {r.list.length > 1 && (
-                    <div className="mb-1 flex items-center justify-between text-xs font-black text-slate-700">Job {i + 1}: {show(r.jobs[i].hourly)} an hour
-                      <button type="button" onClick={() => removeJob(r, i)} className="min-h-[40px] px-2 text-red-800 underline">Remove</button>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-3 gap-2">
-                    {columns.map(c => (
-                      <label key={c.key} className="min-w-0">
-                        <span className="mb-0.5 block truncate text-[11px] font-bold text-slate-600">{c.title}</span>
-                        {input(r, i, c, `${cell} h-11 text-base`)}
-                      </label>
+        <div className="space-y-3">
+          {rows.map(r => {
+            const state = stateOf(r);
+            return (
+              <section key={r.line.id} aria-label={`Line ${r.line.id}`} className={`tgs-card tgs-${state.name}`}>
+                <header>
+                  <b>{r.line.id}</b><span className="text-xs font-bold">{state.text}</span>
+                  {r.started && r.day.target > 0 && <span className="ml-auto text-right text-sm font-black">{show(r.day.target)} pcs, {show(r.day.hourly)} an hour</span>}
+                </header>
+                {r.list.map((_, i) => (
+                  <React.Fragment key={i}>
+                    {r.list.length > 1 && (
+                      <div className="flex items-center justify-between bg-white px-3 text-sm font-black">Job {i + 1}: {show(r.jobs[i].hourly)} an hour
+                        <button type="button" onClick={() => removeJob(r, i)} className="min-h-[44px] px-2 text-red-800 underline">Remove</button>
+                      </div>
+                    )}
+                    {(['job', 'people', 'plan'] as const).map(b => (
+                      <fieldset key={b} className={`tgs-${b}`}>
+                        <legend>{BANDS[b]}</legend>
+                        <div>{columns.filter(c => c.band === b).map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{input(r, i, c, '')}</label>)}</div>
+                      </fieldset>
                     ))}
-                  </div>
+                  </React.Fragment>
+                ))}
+                <div className="flex gap-2 p-3">
+                  <button type="button" onClick={() => addJob(r)} className="min-h-[44px] flex-1 rounded-lg bg-[#dce8fb] text-sm font-black text-[#0d47a1]">Add job</button>
+                  {r.saved && <button type="button" onClick={() => onStop(r.line)} className="min-h-[44px] flex-1 rounded-lg bg-[#fbe0e0] text-sm font-black text-[#9b1c1c]">Not running today</button>}
                 </div>
-              ))}
-              <button type="button" onClick={() => addJob(r)} className="mt-3 min-h-[44px] w-full rounded-lg border border-blue-700 text-sm font-black text-blue-800">Add job</button>
-              {r.started && r.day.target > 0 && (
-                <details className="mt-2 text-xs">
-                  <summary className="min-h-[36px] cursor-pointer py-2 font-black text-slate-700">All figures of line {r.line.id}</summary>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-                    {lineFigures(r).filter(f => on(f.group)).map(f => <div key={f.title} className="flex justify-between gap-2"><dt className="text-slate-600">{f.title}</dt><dd className="font-black text-slate-900">{f.value}</dd></div>)}
-                  </dl>
-                </details>
-              )}
-            </section>
-          ))}
+                {r.started && r.day.target > 0 && (
+                  <details className="px-3 pb-3 text-sm">
+                    <summary className="min-h-[40px] cursor-pointer py-2 font-black">All figures of line {r.line.id}</summary>
+                    {(['target', 'minutes', 'bonus', 'today'] as const).filter(b => bandWidth(b) > 0).map(b => (
+                      <dl key={b} className={`tgs-${b} mb-2`}>
+                        <div className="font-black" style={{ color: 'var(--c)' }}>{BANDS[b]}</div>
+                        {lineFigures(r).filter(f => f.band === b).map(f => <div key={f.title} className="flex justify-between gap-2"><dt>{f.title}</dt><dd className="font-black">{f.value}</dd></div>)}
+                      </dl>
+                    ))}
+                  </details>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

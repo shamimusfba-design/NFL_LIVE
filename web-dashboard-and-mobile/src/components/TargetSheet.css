@@ -1,0 +1,93 @@
+/* The IE's target sheet: a dense grid with one colour for each group of columns */
+.tgs { --job: #3949ab; --people: #00796b; --plan: #1565c0; --target: #2e7d32; --minutes: #6a3fb5; --bonus: #b45309; --today: #ad1457; --line: #d5dce8; color: #0f1b33; font-variant-numeric: tabular-nums; }
+.tgs-job { --c: var(--job); --tint: #f3f4fc; }
+.tgs-people { --c: var(--people); --tint: #eef8f6; }
+.tgs-plan { --c: var(--plan); --tint: #eef5fd; }
+.tgs-target { --c: var(--target); --tint: #edf7ee; }
+.tgs-minutes { --c: var(--minutes); --tint: #f5f1fc; }
+.tgs-bonus { --c: var(--bonus); --tint: #fdf6ea; }
+.tgs-today { --c: var(--today); --tint: #fdf0f5; }
+
+.tgs-bar { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: 12px; background: linear-gradient(90deg, #0a2558, #14418f); color: #fff; box-shadow: 0 6px 16px rgb(10 37 88 / .22); }
+.tgs-bar h3 { padding: 0 8px; font-size: 15px; font-weight: 900; line-height: 1.2; }
+.tgs-bar h3 small { display: block; font-size: 11px; font-weight: 700; color: #cfdcf5; }
+.tgs-floors { display: flex; flex-wrap: wrap; gap: 4px; }
+.tgs-floors button { display: flex; min-height: 40px; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 800; color: #fff; }
+.tgs-floors button:hover { background: rgb(255 255 255 / .14); }
+.tgs-floors button[aria-pressed='true'] { background: #fff; color: #0a2558; }
+.tgs-floors i { min-width: 20px; padding: 1px 6px; border-radius: 99px; background: #c2410c; color: #fff; font-size: 11px; font-style: normal; text-align: center; }
+.tgs-floors i.done { background: #1b7a34; }
+.tgs-bar .tgs-act { min-height: 40px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 900; }
+.tgs-fill { background: #ffb300; color: #2b1b00; }
+.tgs-fill:hover { background: #ffc233; }
+.tgs-save { background: #1f8f41; color: #fff; }
+.tgs-save:hover { background: #1a7a37; }
+.tgs button:focus-visible, .tgs input:focus-visible, .tgs summary:focus-visible { outline: 3px solid #ffb300; outline-offset: -1px; }
+
+.tgs-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tgs-tiles div { padding: 8px 12px; border-radius: 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 10%), var(--c)); color: #fff; box-shadow: 0 3px 8px rgb(15 27 51 / .18); }
+.tgs-tiles dt { font-size: 12px; font-weight: 700; }
+.tgs-tiles dd { font-size: 22px; font-weight: 900; line-height: 1.15; }
+.tgs-tiles dd small { margin-left: 6px; font-size: 12px; font-weight: 700; }
+@media (min-width: 768px) { .tgs-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .tgs-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+.tgs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; }
+.tgs-chips > button { min-height: 32px; padding: 0 12px; border: 1.5px solid var(--c); border-radius: 99px; background: #fff; color: var(--c); }
+.tgs-chips > button[aria-pressed='true'] { background: var(--c); color: #fff; }
+.tgs-chips > span { padding: 4px 10px; border-radius: 99px; background: #fdeadf; color: #8a2f06; }
+.tgs-chips > span.done { background: #dff3e4; color: #14532d; }
+
+.tgs-grid { overflow: auto; border: 1px solid #b9c4d8; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .1); }
+.tgs-grid table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.tgs-grid th { position: sticky; z-index: 20; background: var(--c); color: #fff; border-right: 1px solid rgb(255 255 255 / .28); white-space: nowrap; }
+.tgs-grid tr:first-child > th { top: 0; height: 24px; font-size: 12px; font-weight: 900; }
+.tgs-grid tr:nth-child(2) > th { top: 24px; height: 34px; padding: 2px 5px; background: color-mix(in srgb, var(--c), #fff 84%); color: color-mix(in srgb, var(--c), #000 35%); border-right-color: var(--line); border-bottom: 2px solid var(--c); font-size: 11px; font-weight: 800; line-height: 1.15; white-space: normal; }
+.tgs-grid .tgs-line { position: sticky; left: 0; z-index: 10; width: 172px; min-width: 172px; padding: 0 6px 0 10px; border-right: 2px solid #8fa0bf; background: #fff; box-shadow: inset 5px 0 0 var(--s); vertical-align: top; }
+.tgs-grid th.tgs-line { z-index: 30; background: #0a2558; color: #fff; text-align: left; vertical-align: middle; box-shadow: none; }
+.tgs-line > div { display: flex; height: 33px; align-items: center; gap: 5px; }
+.tgs-line b { min-width: 26px; font-size: 15px; font-weight: 900; }
+.tgs-tag { flex: 1; font-size: 11px; font-weight: 800; color: var(--s); white-space: nowrap; }
+.tgs-line button { flex: none; white-space: nowrap; height: 24px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 900; }
+.tgs-add { background: #dce8fb; color: #0d47a1; }
+.tgs-off { background: #fbe0e0; color: #9b1c1c; }
+.tgs-saved { --s: #1b7a34; }
+.tgs-open { --s: #b45309; }
+.tgs-idle { --s: #5b6b86; }
+.tgs-grid td { height: 34px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--tint); }
+.tgs-grid tr.tgs-more > td:not([rowspan]) { border-bottom-style: dashed; }
+.tgs-grid tr.tgs-last > td, .tgs-grid td.tgs-span { border-bottom: 1px solid #8fa0bf; }
+.tgs-grid tr.tgs-idle > td { background: #f4f6fa; }
+.tgs-grid td > div.tgs-cell { display: flex; height: 100%; }
+.tgs-grid input { width: 100%; min-width: 0; height: 33px; padding: 0 6px; border: 0; background: #fff; font-size: 13px; font-weight: 700; color: #0f1b33; }
+.tgs-grid input.n { text-align: center; padding: 0 3px; }
+.tgs-grid tr.tgs-idle input { background: transparent; }
+.tgs-grid input:hover { background: #fffbe8; }
+.tgs-grid .tgs-drop { width: 22px; flex: none; background: #fbe0e0; color: #9b1c1c; font-size: 11px; font-weight: 900; }
+.tgs-num { padding: 0 6px; text-align: right; font-weight: 700; white-space: nowrap; }
+.tgs-num.strong { font-size: 15px; font-weight: 900; color: color-mix(in srgb, var(--c), #000 15%); }
+.tgs-pill { display: inline-block; min-width: 50px; padding: 2px 6px; border-radius: 6px; color: #fff; text-align: center; font-weight: 900; }
+.tgs-best { background: #1558c0; } .tgs-good { background: #1b7a34; } .tgs-fair { background: #4c7c0b; } .tgs-warn { background: #c2500a; } .tgs-bad { background: #b91c1c; }
+.tgs-meter { display: block; width: 100%; height: 5px; margin-top: 1px; border-radius: 9px; background: #e5cbd7; }
+.tgs-meter i { display: block; height: 100%; border-radius: 9px; background: var(--today); }
+
+.tgs-panel { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
+.tgs-panel > h3 { padding: 7px 12px; background: var(--c); color: #fff; font-size: 14px; font-weight: 900; }
+.tgs-panel > div { padding: 12px; background: var(--tint); }
+.tgs-field { display: block; min-width: 0; }
+.tgs-field span { display: block; overflow: hidden; margin-bottom: 2px; font-size: 11px; font-weight: 700; color: #40506d; text-overflow: ellipsis; white-space: nowrap; }
+.tgs-field input { width: 100%; height: 40px; padding: 0 8px; border: 1px solid #9fb0cc; border-radius: 8px; background: #fff; font-size: 15px; font-weight: 800; color: #0f1b33; }
+.tgs-card { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 12px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
+.tgs-card > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--s); color: #fff; }
+.tgs-card > header b { font-size: 20px; font-weight: 900; }
+.tgs-card fieldset { padding: 8px 12px; background: var(--tint); }
+.tgs-card legend { float: left; width: 100%; margin-bottom: 4px; font-size: 12px; font-weight: 900; color: var(--c); }
+.tgs-card fieldset > div { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+/* On a phone the floors stay in one row that slides, so the bar does not cover the form */
+@media (max-width: 767px) {
+  .tgs-bar { gap: 4px; }
+  .tgs-bar h3 small { display: inline; margin-left: 6px; }
+  .tgs-floors { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .tgs-floors button { flex: none; }
+}

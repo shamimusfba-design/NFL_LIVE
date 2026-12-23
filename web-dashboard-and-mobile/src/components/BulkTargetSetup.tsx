@@ -47,8 +47,6 @@ function useIsDesktop(): boolean {
   return v;
 }
 
-const box = 'h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-base font-bold text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
-const panel = 'rounded-xl border border-slate-200 bg-white p-4';
 
 /** Everything the IE types once in the morning: line targets, iron and packing targets, machines and people. */
 export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targets, productions, floorTotals, date, userName, onSaveSetup, onSaveFloorManpower }) => {
@@ -190,17 +188,18 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
   }, 0);
   const unsaved = (dept ? 0 : floorLines.filter(l => drafts[l.id] && isStarted(drafts[l.id])).length) + unitIds.filter(id => units[id]?.hourly).length + (peopleTouched ? 1 : 0);
 
+  const fillButton = lastDay && <button type="button" onClick={fillFromLastDay} className="tgs-act tgs-fill">Fill from {dayName(lastDay)}</button>;
+  const saveButton = <button type="button" onClick={saveAll} className="tgs-act tgs-save">Save {floor}{unsaved > 0 ? ` (${unsaved})` : ''}</button>;
+
   const unitBoxes = (
-    <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className={`grid gap-x-5 gap-y-3 sm:grid-cols-2 ${dept ? 'lg:grid-cols-4' : ''}`}>
       {unitIds.map(id => {
         const u = unitDraft(id);
         return (
           <fieldset key={id} className="grid grid-cols-[1fr_72px] gap-2">
-            <legend className="mb-1 text-sm font-black text-slate-900">{lineDisplayName(id)}{savedToday(id) && !units[id] ? <span className="ml-2 text-[11px] font-bold text-emerald-800">Saved</span> : null}</legend>
-            <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Hourly target, pcs</span>
-              <input inputMode="numeric" value={u.hourly} onChange={e => setUnit(id, { hourly: digits(e.target.value) })} className={box} /></label>
-            <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Hours</span>
-              <input inputMode="numeric" value={u.hours} onChange={e => setUnit(id, { hours: digits(e.target.value) })} className={box} /></label>
+            <legend className="mb-1 text-sm font-black">{lineDisplayName(id)}{savedToday(id) && !units[id] ? <span className="ml-2 text-xs font-bold text-emerald-800">Saved</span> : null}</legend>
+            <label className="tgs-field"><span>Hourly target, pcs</span><input inputMode="numeric" value={u.hourly} onChange={e => setUnit(id, { hourly: digits(e.target.value) })} /></label>
+            <label className="tgs-field"><span>Hours</span><input inputMode="numeric" value={u.hours} onChange={e => setUnit(id, { hours: digits(e.target.value) })} /></label>
           </fieldset>
         );
       })}
@@ -208,34 +207,26 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
   );
 
   return (
-    <div className="space-y-3">
-      <div className={panel}>
-        <h3 className="text-base font-black text-slate-900">Morning target sheet, {dayName(date)}</h3>
-        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label="Floor">
+    <div className="tgs space-y-2.5">
+      <div className="tgs-bar">
+        <h3>Morning target sheet<small>{dayName(date)}</small></h3>
+        <div className="tgs-floors" role="group" aria-label="Floor">
           {(onlyFloor ? [onlyFloor] : FLOORS).map(f => {
-            const checks = checksOf(f);
-            const left = checks.filter(c => !c.done).length;
-            return (
-              <button key={f} type="button" aria-pressed={floor === f} onClick={() => { setFloor(f); setMessage(null); }}
-                className={`rounded-lg border-2 px-2 py-2 text-left text-sm font-black ${floor === f ? 'border-[#1565C0] bg-[#1565C0] text-white' : 'border-slate-200 bg-white text-slate-900'}`}>
-                {f}<span className={`block text-[11px] font-bold ${floor === f ? 'text-white' : left === 0 ? 'text-emerald-800' : 'text-orange-800'}`}>{left === 0 ? 'Done' : `${left} left`}</span>
-              </button>
-            );
+            const left = checksOf(f).filter(c => !c.done).length;
+            return <button key={f} type="button" aria-pressed={floor === f} onClick={() => { setFloor(f); setMessage(null); }}>{f}<i className={left === 0 ? 'done' : undefined}>{left === 0 ? 'Done' : `${left} left`}</i></button>;
           })}
         </div>
-        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm font-bold">
-          {checksOf(floor).map(c => <li key={c.label} className={c.done ? 'text-emerald-800' : 'text-orange-800'}>{c.done ? '✓' : '○'} {c.label}</li>)}
-        </ul>
-        {lastDay && (
-          <button type="button" onClick={fillFromLastDay} className="mt-3 min-h-[44px] rounded-lg bg-[#0A2558] px-4 text-sm font-black text-white hover:bg-blue-900">Fill from {dayName(lastDay)}, the last working day</button>
-        )}
+        {isDesktop && <div className="ml-auto flex gap-2">{fillButton}{saveButton}</div>}
+        {isDesktop && message && <p role={message.ok ? 'status' : 'alert'} className={`w-full rounded-lg px-3 py-2 text-sm font-bold ${message.ok ? 'bg-emerald-700' : 'bg-red-700'}`}>{message.text}</p>}
+      </div>
+      <div className="tgs-chips">
+        {checksOf(floor).map(c => <span key={c.label} className={c.done ? 'done' : undefined}>{c.done ? '✓' : '○'} {c.label}</span>)}
       </div>
 
       {dept ? (
-        <div className={panel}>
-          <h3 className="text-base font-black text-slate-900">{floor}: hourly target of each {unit.toLowerCase()}</h3>
-          <p className="mt-1 text-sm font-bold text-slate-700">Total for the day: {unitTotal.toLocaleString('en-US')} pcs</p>
-          {unitBoxes}
+        <div className="tgs-panel tgs-target">
+          <h3>{floor}: hourly target of each {unit.toLowerCase()}, {unitTotal.toLocaleString('en-US')} pcs for the day</h3>
+          <div>{unitBoxes}</div>
         </div>
       ) : (
         <>
@@ -244,38 +235,40 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines, targ
             onDrafts={(id, list) => { setMessage(null); setDrafts(prev => ({ ...prev, [id]: list })); }}
             onStop={stopLine}
           />
-          <p className="text-xs text-slate-600">
+          <div className="grid gap-2.5 lg:grid-cols-[2fr_3fr]">
+            <div className="tgs-panel tgs-plan">
+              <h3>Iron and packing, whole floor</h3>
+              <div>{unitBoxes}</div>
+            </div>
+            <div className="tgs-panel tgs-people">
+              <h3>Machines and people, whole floor</h3>
+              <div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  {PEOPLE.map(([k, label]) => (
+                    <label key={k} className="tgs-field"><span title={label}>{label}</span>
+                      <input inputMode="numeric" value={peopleBox(k)} onChange={e => { setMessage(null); const v = digits(e.target.value); setPeople(prev => ({ ...prev, [`${floor}|${k}`]: v })); }} /></label>
+                  ))}
+                </div>
+                <p className="mt-2 text-sm">
+                  Machines running <b>{pct(count('machinesRunning'), count('totalMachines'))}</b>.
+                  Present <b>{count('operatorsPresent') + count('helpersPresent')}</b> of <b>{plannedPeople}</b> people set for the lines.
+                </p>
+              </div>
+            </div>
+          </div>
+          <p className="text-xs text-slate-700">
             Hourly target = people x 60 x target % / SMV, in whole pieces. Jobs of one line run one after another, so give each job its own hours.
             Total input is all pieces given to the line for that job. Earlier output is only for a job that was already running before it was first entered here.
           </p>
-          <div className="grid gap-3 lg:grid-cols-[2fr_3fr]">
-            <div className={panel}>
-              <h3 className="text-base font-black text-slate-900">Iron and packing, whole floor</h3>
-              {unitBoxes}
-            </div>
-            <div className={panel}>
-              <h3 className="text-base font-black text-slate-900">Machines and people, whole floor</h3>
-              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {PEOPLE.map(([k, label]) => (
-                  <label key={k}><span className="mb-0.5 block text-[11px] font-bold text-slate-600">{label}</span>
-                    <input inputMode="numeric" value={peopleBox(k)} onChange={e => { setMessage(null); const v = digits(e.target.value); setPeople(prev => ({ ...prev, [`${floor}|${k}`]: v })); }} className={box} /></label>
-                ))}
-              </div>
-              <p className="mt-3 text-sm text-slate-800">
-                Machines running <b>{pct(count('machinesRunning'), count('totalMachines'))}</b>.
-                Present <b>{count('operatorsPresent') + count('helpersPresent')}</b> of <b>{plannedPeople}</b> people set for the lines.
-              </p>
-            </div>
-          </div>
         </>
       )}
 
-      <div className="sticky bottom-0 z-30 space-y-2 rounded-xl border border-slate-300 bg-white p-3 shadow-lg">
-        {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg px-3 py-2 text-sm font-bold text-white ${message.ok ? 'bg-emerald-800' : 'bg-red-800'}`}>{message.text}</p>}
-        <button type="button" onClick={saveAll} className="min-h-[48px] w-full rounded-lg bg-[#1565C0] text-base font-black text-white hover:bg-blue-800">
-          Save {floor}{unsaved > 0 ? `, ${unsaved} change${unsaved === 1 ? '' : 's'}` : ''}
-        </button>
-      </div>
+      {!isDesktop && (
+        <div className="sticky bottom-0 z-40 space-y-2 rounded-xl bg-[#0a2558] p-2 text-white shadow-lg">
+          {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg px-3 py-2 text-sm font-bold ${message.ok ? 'bg-emerald-700' : 'bg-red-700'}`}>{message.text}</p>}
+          <div className="tgs-bar !static !grid auto-cols-fr grid-flow-col !bg-none !p-0 !shadow-none">{fillButton}{saveButton}</div>
+        </div>
+      )}
     </div>
   );
 };

@@ -26,7 +26,8 @@ import {
   hourLabelOfSlot,
   normalizeHourSlot24h,
   mergeWithSeededWeekly,
-  SEEDED_WEEKLY_QUALITY
+  SEEDED_WEEKLY_QUALITY,
+  isFinishingUnit
 } from './data/masterData';
 import { CalculationEngine } from './services/calculationEngine';
 import {
@@ -59,7 +60,7 @@ import {
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
-import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
+import { goFullScreen, LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -176,6 +177,20 @@ export default function App() {
     }
     if (url.href !== window.location.href) window.history.replaceState(null, '', url);
   }, [lineTv]);
+  // The browser's back button leaves the line page the same way it was opened.
+  useEffect(() => {
+    const back = () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      setLineTv(readLineTvAddress());
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  const openLinePage = (lineId: string) => {
+    goFullScreen();
+    window.history.pushState(null, '', window.location.href);
+    setLineTv(prev => ({ ...prev, lineId: lineId.toUpperCase() }));
+  };
   const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
 
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
@@ -1319,6 +1334,11 @@ export default function App() {
           onStationChange={station => setLineTv(prev => ({ ...prev, station }))}
           onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
           onChangeLine={() => setShowLinePicker(true)}
+          onStep={by => {
+            const floor = lines.filter(l => l.floor === lineTvLine.floor && l.isActive !== false && !isFinishingUnit(l.id));
+            const next = floor[(floor.indexOf(lineTvLine) + by + floor.length) % floor.length];
+            if (next) setLineTv(prev => ({ ...prev, lineId: next.id.toUpperCase() }));
+          }}
           onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
           demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
         />
@@ -1703,6 +1723,7 @@ export default function App() {
               openIncidents={openIncidents}
               allIncidents={incidents}
               onOpenIncidentPanel={() => setShowIncidentModal(true)}
+              onOpenLine={openLinePage}
               onNavigateToReports={() => setShowReportsModal(true)}
             />
           </div>
@@ -1734,6 +1755,7 @@ export default function App() {
             openIncidents={openIncidents}
             allIncidents={incidents}
             onOpenIncidentPanel={() => setShowIncidentModal(true)}
+            onOpenLine={openLinePage}
           />
         )}
       </main>

@@ -265,7 +265,7 @@
 
 /* Controls appear when the remote or mouse is used, then get out of the way. */
 .ltv-controls {
-  position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); display: flex; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: 96%; transform: translateX(-50%);
   background: #0a1a2f; border: 2px solid #ffffff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
   opacity: 0; pointer-events: none; transition: opacity .2s;
 }

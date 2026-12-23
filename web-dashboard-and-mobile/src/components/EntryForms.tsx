@@ -707,7 +707,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl' : activeTab === 'SETUP' ? 'max-w-[1900px]' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 transition-all`}>
+      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl max-h-[92vh]' : activeTab === 'SETUP' ? 'h-full max-w-none' : 'max-w-3xl max-h-[92vh]'} flex flex-col overflow-hidden border border-slate-200 transition-all`}>
         <div className="bg-[#002D62] text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">

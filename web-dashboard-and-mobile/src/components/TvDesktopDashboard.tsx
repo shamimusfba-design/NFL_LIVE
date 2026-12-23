@@ -74,6 +74,8 @@ interface TvDesktopDashboardProps {
   pageRequest?: { page: WbPageId; n: number };
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  /** Opens a sewing line's own full-screen page */
+  onOpenLine: (lineId: string) => void;
 }
 
 function effColor(val: number | null, target = 75): string {
@@ -105,6 +107,10 @@ function oqlColor(oql: number | null, target = 4.5): string {
   return WB_THEME.RED;
 }
 
+/** Kept while a line's page covers the dashboard, so coming back shows the same page. */
+let lastPage: WbPageId = 'ALL';
+let lastRequest = 0;
+
 export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   pageRequest,
   selectedFloor,
@@ -128,18 +134,24 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   departmentSummaries = [],
   finishing = [],
   theme = 'light',
-  onToggleTheme
+  onToggleTheme,
+  onOpenLine
 }) => {
-  const [page, setPage] = useState<WbPageId>('ALL');
+  const [page, setPage] = useState<WbPageId>(lastPage);
+  useEffect(() => { lastPage = page; }, [page]);
   // A page chosen in the side menu is shown at once.
   useEffect(() => {
-    if (pageRequest) setPage(pageRequest.page);
+    if (!pageRequest || pageRequest.n === lastRequest) return;
+    lastRequest = pageRequest.n;
+    setPage(pageRequest.page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageRequest?.n]);
   const [intervalIdx, setIntervalIdx] = useState(0);
   const interval = WB_INTERVALS[intervalIdx];
   const [countdown, setCountdown] = useState(WB_INTERVALS[0]);
   const [deepDiveLine, setDeepDiveLine] = useState<LinePerformanceSummary | null>(null);
+  // Cutting, print and embroidery units have no line page, so they keep the small window.
+  const openLine = (l: LinePerformanceSummary) => (isDepartmentFloor(l.floor) ? setDeepDiveLine(l) : onOpenLine(l.lineId));
   const [weeklyMetric, setWeeklyMetric] = useState<'OQL' | 'PASS_RATE' | 'BOTH'>('BOTH');
   // Cutting, Print and Embroidery get their own page: no sewing cards (DHU, OQL, operator vs machine, efficiency).
   // TV fit mode: when active, dynamically fits all cards and charts into one single screen height (zero vertical scroll).
@@ -659,7 +671,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 <HourlyOutputWallboardChart buckets={hourlySeries} />
               </WbPanel>
               <WbPanel title={`${unit} Target vs Achievement`} sub={`Each ${unit.toLowerCase()} · Grey: target · Coloured: output · % below`} className="lg:col-span-5">
-                <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} />
+                <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={openLine} />
               </WbPanel>
               {hasQc && (
                 <WbPanel title="Hourly Checked vs QC Pass" sub="By hour of work · Blue: checked · Green: QC pass · pcs" className="lg:col-span-7">
@@ -881,7 +893,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="lg:col-span-5"
               compact={tvFit}
             >
-              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} plotH={chartPlotH} />
+              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={openLine} plotH={chartPlotH} />
             </WbPanel>
 
             <WbPanel
@@ -890,7 +902,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="lg:col-span-4"
               compact={tvFit}
             >
-              <EfficiencyByLineChart lines={activeLines} targetEff={kpis.targetEfficiencyPct} onSelectLine={setDeepDiveLine} plotH={chartPlotH} />
+              <EfficiencyByLineChart lines={activeLines} targetEff={kpis.targetEfficiencyPct} onSelectLine={openLine} plotH={chartPlotH} />
             </WbPanel>
 
             <WbPanel
@@ -947,7 +959,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           <div className="mt-2">
             <LiveLinePerformanceTable
               lines={lineSummaries}
-              onSelectLine={setDeepDiveLine}
+              onSelectLine={openLine}
               selectedFloor={selectedFloor}
               selectedPeriod={selectedPeriod}
             />
@@ -1038,7 +1050,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 getColor={v => dhuColor(v, kpis.dhuLimitPct)}
                 formatVal={v => v.toFixed(1)}
                 limitVal={kpis.dhuLimitPct}
-                onSelectLine={setDeepDiveLine}
+                onSelectLine={openLine}
                 plotH={chartPlotH}
               />
             </WbPanel>
@@ -1055,7 +1067,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 getColor={v => oqlColor(v, kpis.oqlCommitmentPct)}
                 formatVal={v => `${v.toFixed(1)}%`}
                 limitVal={kpis.oqlCommitmentPct}
-                onSelectLine={setDeepDiveLine}
+                onSelectLine={openLine}
                 plotH={chartPlotH}
               />
             </WbPanel>
@@ -1256,7 +1268,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="lg:col-span-8"
               compact={tvFit}
             >
-              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={setDeepDiveLine} plotH={tvFit ? '140px' : '160px'} />
+              <LiveTargetVsAchievementChart lines={activeLines} onSelectLine={openLine} plotH={tvFit ? '140px' : '160px'} />
             </WbPanel>
 
             <WbPanel
@@ -1375,7 +1387,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         <div className="flex-1 min-h-[72vh] overflow-auto">
           <LiveLinePerformanceTable
             lines={lineSummaries}
-            onSelectLine={setDeepDiveLine}
+            onSelectLine={openLine}
             selectedFloor={selectedFloor}
             selectedPeriod={selectedPeriod}
           />
@@ -1393,7 +1405,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             <div className="flex items-center justify-between border-b pb-2 shrink-0" style={{ borderColor: WB_THEME.LINE }}>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-black leading-tight text-white">
+                  <h3 className="text-base sm:text-lg font-black leading-tight">
                     {lineDisplayName(deepDiveLine.lineId)}
                   </h3>
                   <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
@@ -1401,7 +1413,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   </span>
                 </div>
                 <p style={{ color: WB_THEME.MUTED }} className="text-[11px] sm:text-xs mt-0.5 truncate">
-                  {deepDiveLine.styleNumber ? `${deepDiveLine.styleNumber} · ` : ''}SMV {deepDiveLine.smv.toFixed(1)} · Ops {deepDiveLine.operators} · Target {deepDiveLine.hourlyTarget}/hr ({deepDiveLine.target} day)
+                  {deepDiveLine.styleNumber ? `${deepDiveLine.styleNumber} · ` : ''}SMV {deepDiveLine.smv.toFixed(1)} · Ops {deepDiveLine.operators} · Target {deepDiveLine.hourlyTarget}/hr ({deepDiveLine.target} so far)
                 </p>
               </div>
               <button
