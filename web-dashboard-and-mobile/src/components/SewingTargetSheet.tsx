@@ -9,10 +9,10 @@ import { PlannedJob, crewOf, dayActuals, jobsOf, planJob, setupFromJobs, summari
 export type JobDraft = Record<keyof LineJob, string>;
 export type LineDrafts = Record<string, JobDraft[]>;
 
-type Group = 'job' | 'minutes' | 'bonus';
+type Group = 'job' | 'minutes';
 /** Columns that belong together share a colour and a heading. */
-type Band = 'job' | 'people' | 'plan' | 'target' | 'minutes' | 'bonus' | 'today';
-const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', target: 'Target', minutes: 'Minutes', bonus: 'Bonus', today: 'Today so far' };
+type Band = 'job' | 'people' | 'plan' | 'target' | 'minutes' | 'today';
+const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', target: 'Target', minutes: 'Minutes', today: 'Today so far' };
 interface Column {
   key: keyof LineJob;
   title: string;
@@ -42,8 +42,7 @@ const COLUMNS: Column[] = [
 ];
 const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'job', label: 'Job details' },
-  { id: 'minutes', label: 'Minutes' },
-  { id: 'bonus', label: 'Bonus' }
+  { id: 'minutes', label: 'Minutes' }
 ];
 const HIDDEN_KEY = 'nfl_target_hidden';
 const DETAILS: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'];
@@ -116,7 +115,7 @@ interface Props {
   wide: boolean;
 }
 
-/** The IE's day sheet: one or more jobs for every line, with the target, minutes and bonus worked out beside them. */
+/** The IE's day sheet: one or more jobs for every line, with the target and minutes worked out beside them. */
 export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions, date, drafts, onDrafts, onStop, wide }) => {
   const [hidden, setHidden] = useState<Group[]>(() => {
     try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') || []; } catch { return []; }
@@ -218,10 +217,6 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       { title: 'Avg. eff.', band: 'target', value: v(`${d.effPct}%`) },
       { title: 'To spend', band: 'minutes', value: v(show(d.spent)), group: 'minutes' },
       { title: 'To produce', band: 'minutes', value: v(show(d.produced)), group: 'minutes' },
-      { title: 'Limit eff.', band: 'bonus', value: v(`${d.bonusEffPct}%`), group: 'bonus' },
-      { title: 'Limit pcs', band: 'bonus', value: v(show(d.bonusLimit)), group: 'bonus' },
-      { title: 'Pcs at target', band: 'bonus', value: v(d.bonusPcs > 0 ? show(d.bonusPcs) : '0'), group: 'bonus' },
-      { title: 'Hours at target', band: 'bonus', value: v(d.bonusPcs > 0 ? show(d.bonusHours, 1) : '0'), group: 'bonus' },
       { title: 'Achieved', band: 'today', value: a ? a.output.toLocaleString('en-US') : '—', part: a && d.target > 0 ? Math.min(100, (a.output / d.target) * 100) : undefined },
       { title: 'Efficiency', band: 'today', value: eff !== null ? `${eff.toFixed(1)}%` : '—', tone: effToneFor(d.smv, d.effPct)(eff) || undefined },
       { title: 'Needed per hour', band: 'today', value: a && left > 0 ? show(Math.max(0, Math.ceil((d.target - a.output) / left))) : '—' }
@@ -234,13 +229,13 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
   const spent = total(r => r.day.spent);
   const produced = total(r => r.day.produced);
   const operators = total(r => r.day.operators), helpers = total(r => r.day.helpers), finishing = total(r => r.day.finishing);
-  const tiles: Array<{ title: string; value: string; note?: string; band: Band }> = [
+  const tiles: Array<{ title: string; value: string; note?: string; band: Band | 'loss' }> = [
     { title: 'Running lines', value: `${running.length} of ${lines.length}`, note: `${total(r => r.jobs.length)} jobs`, band: 'job' },
     { title: 'Total manpower', value: show(operators + helpers + finishing), note: `${operators} op. + ${helpers} helper + ${finishing} fin.`, band: 'people' },
     { title: 'Total target', value: show(target), note: 'pcs today', band: 'target' },
     { title: 'Average efficiency', value: spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—', band: 'plan' },
     { title: 'Average SMV', value: target > 0 ? (produced / target).toFixed(2) : '—', band: 'minutes' },
-    { title: 'Loss minutes', value: show(spent - produced), band: 'bonus' }
+    { title: 'Loss minutes', value: show(spent - produced), band: 'loss' }
   ];
   const columns = COLUMNS.filter(c => on(c.group));
   const figures = rows[0] ? lineFigures(rows[0]).filter(f => on(f.group)) : [];
@@ -357,7 +352,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
                 {r.started && r.day.target > 0 && (
                   <details className="px-3 pb-3 text-sm">
                     <summary className="min-h-[40px] cursor-pointer py-2 font-black">All figures of line {r.line.id}</summary>
-                    {(['target', 'minutes', 'bonus', 'today'] as const).filter(b => bandWidth(b) > 0).map(b => (
+                    {(['target', 'minutes', 'today'] as const).filter(b => bandWidth(b) > 0).map(b => (
                       <dl key={b} className={`tgs-${b} mb-2`}>
                         <div className="font-black" style={{ color: 'var(--c)' }}>{BANDS[b]}</div>
                         {lineFigures(r).filter(f => f.band === b).map(f => <div key={f.title} className="flex justify-between gap-2"><dt>{f.title}</dt><dd className="font-black">{f.value}</dd></div>)}

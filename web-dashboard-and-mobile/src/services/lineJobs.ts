@@ -89,24 +89,14 @@ export function summarizeJobs(jobs: PlannedJob[]) {
   const perHour = (pick: (j: PlannedJob) => number) => (hours > 0 ? Math.round(sum(jobs, j => pick(j) * j.hours) / hours) : 0);
   const smv = target > 0 ? produced / target : 0;
   const effPct = spent > 0 ? (asked / spent) * 100 : 0;
-  const bonusEffPct = bonusLimitPct(smv);
-  const bonusLimit = effPct > 0 ? (target * bonusEffPct) / effPct : 0;
   return {
     hours, target, spent, produced,
     hourly: hours > 0 ? Math.round(target / hours) : 0,
     smv: round(smv, 2),
     effPct: round(effPct, 1),
-    operators: perHour(j => j.operators), helpers: perHour(j => j.helpers), finishing: perHour(j => j.finishing),
-    bonusEffPct,
-    /** Pieces after which the bonus starts */
-    bonusLimit,
-    bonusPcs: target - bonusLimit,
-    bonusHours: bonusLimit > 0 ? (target - bonusLimit) / (bonusLimit / hours) : 0
+    operators: perHour(j => j.operators), helpers: perHour(j => j.helpers), finishing: perHour(j => j.finishing)
   };
 }
-
-/** The IE sheet's rule: the efficiency a line must pass before its bonus starts, by average SMV. */
-export const bonusLimitPct = (smv: number): number => (smv <= 11.5 ? 75 : smv <= 16.5 ? 60 : 55);
 
 /** The set-up saved for a line's day. The first job also fills the single-job fields that older screens read. */
 export function setupFromJobs(line: Pick<LineTargetConfig, 'lineId' | 'floor' | 'date'>, jobs: LineJob[]): LineTargetConfig {
