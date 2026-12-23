@@ -3,6 +3,8 @@ import { LineMasterItem } from '../types';
 import { getBangladeshTodayIso, hourNoOfSlot, isDepartmentFloor, isFinishingUnit } from '../data/masterData';
 import { LineHourRow, LineStation, LineTvStats, computeLineTvStats } from '../services/lineTvStats';
 import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
+import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
+import { LineTvTicker } from './LineTvTicker';
 import './LineTv.css';
 
 export type LineTvMode = 'BOTH' | 'PRODUCTION' | 'QUALITY';
@@ -12,10 +14,6 @@ const MODES: Array<{ id: LineTvMode; label: string }> = [
   { id: 'QUALITY', label: 'Quality' },
   { id: 'BOTH', label: 'Production and quality' }
 ];
-
-/** Factory limits: DHU below 4%, audit passes at OQL 4.5% or less. */
-const DHU_LIMIT = 4;
-const OQL_LIMIT = 4.5;
 
 /** Seconds each slide stays up. 0 = the chosen slide stays. */
 export type LineTvSlide = 0 | 30 | 60;
@@ -32,20 +30,6 @@ const STOPPAGE_NAMES: Record<string, string> = {
   INPUT_MATERIAL: 'Waiting for input',
   LOW_PRODUCTION: 'Low production'
 };
-
-type Tone = 'good' | 'warn' | 'bad' | '';
-/** Colour follows the number as it is shown: 64.97 reads 65.0%, so it has met a 65% target. */
-const shown = (v: number) => Math.round(v * 10) / 10;
-const higherIsBetter = (v: number | null, good: number, near: number): Tone => (v === null ? '' : shown(v) >= good ? 'good' : shown(v) >= near ? 'warn' : 'bad');
-const lowerIsBetter = (v: number | null, limit: number, near: number): Tone => (v === null ? '' : v <= limit ? 'good' : v <= near ? 'warn' : 'bad');
-const perfTone = (v: number | null) => higherIsBetter(v, 95, 80);
-const dhuTone = (v: number | null) => lowerIsBetter(v, DHU_LIMIT, 6);
-const oqlTone = (v: number | null) => lowerIsBetter(v, OQL_LIMIT, 7);
-
-const num = (v: number | null) => (v === null ? '—' : Math.round(v).toLocaleString('en-US'));
-const pc = (digits: number) => (v: number | null) => (v === null ? '—' : `${v.toFixed(digits)}%`);
-const pc1 = pc(1);
-const pc2 = pc(2);
 
 const stillness = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
@@ -71,7 +55,8 @@ const Count: React.FC<{ value: number | null; format: (v: number | null) => stri
   return <>{format(now)}</>;
 };
 
-type Hue = 'blue' | 'violet' | 'teal' | 'indigo' | 'pink' | 'slate';
+/** For plain quantities that are neither good nor bad. None of them comes near the green to red scale. */
+type Hue = 'blue' | 'violet' | 'sky' | 'indigo' | 'slate';
 
 interface TileProps {
   label: string;
@@ -112,27 +97,29 @@ interface Column {
   cell: (h: LineHourRow) => string;
   total: (s: LineTvStats) => string;
   tone?: (h: LineHourRow) => Tone;
+  totalTone?: (s: LineTvStats) => Tone;
 }
 
 function columnsFor(mode: LineTvMode, effTone: (v: number | null) => Tone): { production: Column[]; quality: Column[] } {
   const production: Column[] = [
     { label: 'Hourly target', cell: h => num(h.target), total: s => num(s.todayTargetDue) },
     { label: 'Hourly output', cell: h => num(h.output), total: s => num(s.todayOutput) },
-    { label: 'Efficiency', cell: h => pc1(h.efficiencyPct), total: s => pc1(s.todayEfficiencyPct), tone: h => effTone(h.efficiencyPct) },
-    { label: 'Performance', cell: h => pc1(h.performancePct), total: s => pc1(s.todayPerformancePct), tone: h => perfTone(h.performancePct) }
+    { label: 'Efficiency', cell: h => pc1(h.efficiencyPct), total: s => pc1(s.todayEfficiencyPct), tone: h => effTone(h.efficiencyPct), totalTone: s => effTone(s.todayEfficiencyPct) },
+    { label: 'Performance', cell: h => pc1(h.performancePct), total: s => pc1(s.todayPerformancePct), tone: h => perfTone(h.performancePct), totalTone: s => perfTone(s.todayPerformancePct) }
   ];
   const rates: Column[] = [
-    { label: 'DHU in line', cell: h => pc2(h.dhuPct.INLINE), total: s => pc2(s.stations.INLINE.todayDhuPct), tone: h => dhuTone(h.dhuPct.INLINE) },
-    { label: 'DHU end line', cell: h => pc2(h.dhuPct.END), total: s => pc2(s.stations.END.todayDhuPct), tone: h => dhuTone(h.dhuPct.END) },
-    { label: 'OQL', cell: h => pc2(h.oqlPct), total: s => pc2(s.todayOqlPct), tone: h => oqlTone(h.oqlPct) }
+    { label: 'DHU in line', cell: h => pc2(h.dhuPct.INLINE), total: s => pc2(s.stations.INLINE.todayDhuPct), tone: h => dhuTone(h.dhuPct.INLINE), totalTone: s => dhuTone(s.stations.INLINE.todayDhuPct) },
+    { label: 'DHU end line', cell: h => pc2(h.dhuPct.END), total: s => pc2(s.stations.END.todayDhuPct), tone: h => dhuTone(h.dhuPct.END), totalTone: s => dhuTone(s.stations.END.todayDhuPct) },
+    { label: 'OQL', cell: h => pc2(h.oqlPct), total: s => pc2(s.todayOqlPct), tone: h => (h.audit?.result === 'FAIL' ? 'bad' : oqlTone(h.oqlPct)), totalTone: s => oqlTone(s.todayOqlPct) },
+    { label: 'Audit', cell: h => (h.audit ? (h.audit.result === 'PASS' ? 'Pass' : 'Fail') : '—'), total: s => (s.auditPass + s.auditFail > 0 ? `${s.auditPass}P ${s.auditFail}F` : '—'), tone: h => auditTone(h.audit?.result ?? null), totalTone: s => auditsTone(s.auditPass, s.auditFail) }
   ];
   const repair: Column[] = [
     { label: 'Defect sent', cell: h => num(h.defectSent), total: s => num(s.defectSent) },
     { label: 'Defect received', cell: h => num(h.defectReceived), total: s => num(s.defectReceived) },
-    { label: 'Defect balance', cell: h => num(h.defectBalance), total: s => num(s.defectBalance), tone: h => (h.defectBalance ? 'bad' : '') },
+    { label: 'Defect balance', cell: h => num(h.defectBalance), total: s => num(s.defectBalance), tone: h => balanceTone(h.defectBalance, h.defectSentSoFar), totalTone: s => balanceTone(s.defectBalance, s.defectSent) },
     { label: 'Spot sent', cell: h => num(h.spotSent), total: s => num(s.spotSent) },
     { label: 'Spot received', cell: h => num(h.spotReceived), total: s => num(s.spotReceived) },
-    { label: 'Spot balance', cell: h => num(h.spotBalance), total: s => num(s.spotBalance), tone: h => (h.spotBalance ? 'bad' : '') }
+    { label: 'Spot balance', cell: h => num(h.spotBalance), total: s => num(s.spotBalance), tone: h => balanceTone(h.spotBalance, h.spotSentSoFar), totalTone: s => balanceTone(s.spotBalance, s.spotSent) }
   ];
   return {
     production: mode === 'QUALITY' ? [] : production,
@@ -146,7 +133,8 @@ const HourTable: React.FC<{ stats: LineTvStats; mode: LineTvMode; height: number
   const split = production.length > 0 && quality.length > 0 ? production.length : -1;
   const group = (i: number) => `${i === split ? 'ltv-split ' : ''}${i < production.length ? 'ltv-p' : 'ltv-q'}`;
   // Text grows with the free height: fewer rows, bigger numbers.
-  const rowFont = Math.min(2.1, (height / (stats.hours.length + 2.6)) * 0.7);
+  const cell = (text: string, tone?: Tone) => (text === '—' ? <span className="ltv-idle">—</span> : tone ? <span className={`ltv-pill ltv-${tone}`}>{text}</span> : text);
+  const rowFont = Math.min(2.1, ((height - 2.5) / (stats.hours.length + 2.6)) * 0.7);
   return (
     <div className="ltv-table" style={{ ['--row-font' as any]: `calc(var(--u) * ${rowFont})` }}>
       <table>
@@ -160,18 +148,14 @@ const HourTable: React.FC<{ stats: LineTvStats; mode: LineTvMode; height: number
           {stats.hours.map(h => (
             <tr key={h.no} className={h.no === currentHour ? 'ltv-current' : undefined}>
               <th scope="row">{h.label}</th>
-              {columns.map((c, i) => {
-                const text = c.cell(h);
-                const tone = c.tone?.(h);
-                return <td key={c.label} className={i === split ? 'ltv-split' : undefined}>{text === '—' ? <span className="ltv-idle">—</span> : tone ? <span className={`ltv-pill ltv-${tone}`}>{text}</span> : text}</td>;
-              })}
+              {columns.map((c, i) => <td key={c.label} className={i === split ? 'ltv-split' : undefined}>{cell(c.cell(h), c.tone?.(h))}</td>)}
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
             <th scope="row">Total</th>
-            {columns.map((c, i) => <td key={c.label} className={i === split ? 'ltv-split' : undefined}>{c.total(stats)}</td>)}
+            {columns.map((c, i) => <td key={c.label} className={i === split ? 'ltv-split' : undefined}>{cell(c.total(stats), c.totalTone?.(stats))}</td>)}
           </tr>
         </tfoot>
       </table>
@@ -202,10 +186,27 @@ const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: 
   );
 };
 
-const STATIONS: Array<{ id: LineStation; label: string }> = [
-  { id: 'INLINE', label: 'In line' },
-  { id: 'END', label: 'End line' }
+/** Every hour's audit: passed or failed, on how many pieces, and how many defective ones AQL 1.5 allows. */
+const AuditByHour: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => (
+  <div className="ltv-chart">
+    <h2>Audit by hour<span>AQL 1.5: {s.auditPass} pass, {s.auditFail} fail</span></h2>
+    <div className="ltv-audits" style={{ gridTemplateRows: equal(Math.ceil(s.hours.length / 2)) }}>
+      {s.hours.map(h => (
+        <div key={h.no} className={h.audit ? `ltv-${auditTone(h.audit.result)}` : undefined}>
+          <span>{h.label}</span>
+          {h.audit ? <><b>{h.audit.result === 'PASS' ? 'Pass' : 'Fail'}</b><small>{h.audit.defective} of {h.audit.sample}, limit {h.audit.accept}</small></> : <small>No audit</small>}
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+const STATIONS: Array<{ id: LineStation; label: string; none: string }> = [
+  { id: 'INLINE', label: 'In line', none: 'in-line' },
+  { id: 'END', label: 'End line', none: 'end-line' },
+  { id: 'AUDIT', label: 'Audit', none: 'audit' }
 ];
+const nameOf = (station: LineStation) => STATIONS.find(x => x.id === station)!.none;
 
 interface ListProps {
   stats: LineTvStats;
@@ -227,7 +228,7 @@ const TopDefects: React.FC<ListProps> = ({ stats, station, onStation }) => {
     <div className="ltv-list ltv-list-pink">
       <h2>Today top 5 defects<StationSwitch station={station} onStation={onStation} /></h2>
       <div className="ltv-line ltv-line-head"><i /><em>Defect</em><b>Defects</b><b>DHU</b></div>
-      {s.topDefects.length === 0 ? <p>No {station === 'INLINE' ? 'in-line' : 'end-line'} defects entered yet today.</p> : (
+      {s.topDefects.length === 0 ? <p>No {nameOf(station)} defects entered yet today.</p> : (
         <ol key={station}>{s.topDefects.map((d, i) => (
           <li key={d.name} className="ltv-line">
             <u style={{ width: `${(d.count / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
@@ -246,7 +247,7 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
     <div className="ltv-list ltv-list-violet">
       <h2>Today top 5 defective operators<StationSwitch station={station} onStation={onStation} /></h2>
       <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><b>Defects</b><b>DHU</b></div>
-      {s.topOperators.length === 0 ? <p>No {station === 'INLINE' ? 'in-line' : 'end-line'} operator entered yet today.</p> : (
+      {s.topOperators.length === 0 ? <p>No {nameOf(station)} operator entered yet today.</p> : (
         <ol key={station}>{s.topOperators.map((o, i) => (
           <li key={`${o.name}|${o.process}`} className="ltv-line">
             <u style={{ width: `${(o.defects / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
@@ -260,19 +261,17 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
 
 /** One slide: takes finished numbers and fills the screen with them. */
 export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; currentHour: number | null; station: LineStation; onStation: (station: LineStation) => void; header: React.ReactNode }> = ({ stats: s, mode, currentHour, station, onStation, header }) => {
-  const effTarget = s.targetEfficiencyPct ?? 75;
-  const effTone = (v: number | null) => higherIsBetter(v, effTarget, effTarget * 0.85);
+  const effTone = effToneFor(s.targetEfficiencyPct);
   const minus = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
   const wip = minus(s.inputQty, s.outputQty);
-  const repairTone = (v: number): Tone => (v !== 0 ? 'bad' : 'good');
 
-  const achieved = <Tile label="Total achieved" value={s.todayOutput} hue="teal" note={`Day target ${num(s.dayTarget)}`} />;
+  const achieved = <Tile label="Total achieved" value={s.todayOutput} hue="sky" tone={outputTone(s.todayOutput, s.todayTargetDue)} note={`Day target ${num(s.dayTarget)}`} />;
   const dueTarget = <Tile label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" />;
   const quantities = (
     <>
       <Tile label="Order quantity" value={s.orderQty} hue="blue" />
       <Tile label="Input quantity" value={s.inputQty} hue="violet" />
-      <Tile label="Output quantity" value={s.outputQty} hue="teal" note="Of this job" />
+      <Tile label="Output quantity" value={s.outputQty} hue="sky" note="Of this job" />
     </>
   );
   const upToDateNote = s.upToDateScope === 'JOB' ? 'Since this job started' : 'This month';
@@ -290,11 +289,11 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   const repair = (size: number) => (
     <Row size={size} columns={equal(6)} className="ltv-slim">
       <Tile label="Total defect sent" value={s.defectSent} hue="blue" />
-      <Tile label="Defect rectified" value={s.defectReceived} hue="teal" />
-      <Tile label="Defect balance" value={s.defectBalance} tone={repairTone(s.defectBalance)} />
+      <Tile label="Defect rectified" value={s.defectReceived} hue="sky" />
+      <Tile label="Defect balance" value={s.defectBalance} tone={balanceTone(s.defectBalance, s.defectSent)} />
       <Tile label="Spot sent" value={s.spotSent} hue="blue" />
-      <Tile label="Spot rectified" value={s.spotReceived} hue="teal" />
-      <Tile label="Spot balance" value={s.spotBalance} tone={repairTone(s.spotBalance)} />
+      <Tile label="Spot rectified" value={s.spotReceived} hue="sky" />
+      <Tile label="Spot balance" value={s.spotBalance} tone={balanceTone(s.spotBalance, s.spotSent)} />
     </Row>
   );
   const table = (height: number) => <HourTable stats={s} mode={mode} height={height} currentHour={currentHour} effTone={effTone} />;
@@ -328,13 +327,13 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
             </Row>
             <Row size={7} columns={equal(5)}>
               {quantities}
-              <Tile label="In line (input − output)" value={wip} hue="pink" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
+              <Tile label="In line (input − output)" value={wip} hue="violet" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
               <Tile label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
             </Row>
             <Row size={4.2} columns={equal(5)} className="ltv-slim">
               <Tile label="Day target" value={s.dayTarget} hue="blue" />
-              <Tile label="Needed per hour" value={s.neededPerHour} hue="violet" />
-              <Tile label="Expected today" value={s.expectedDayOutput} hue="teal" />
+              <Tile label="Needed per hour" value={s.neededPerHour} hue="violet" tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
+              <Tile label="Expected today" value={s.expectedDayOutput} hue="sky" tone={outputTone(s.expectedDayOutput, s.dayTarget)} />
               <Tile label="Checked by QC" value={s.checkedPcs} hue="indigo" />
               {stoppage}
             </Row>
@@ -346,15 +345,15 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
           <>
             <Row size={8} columns={equal(8)} className="ltv-narrow">
               {rates}
-              <Tile label="QC pass" value={s.qcPassPct} format={pc1} hue="teal" note={`${num(s.defectivePcs)} of ${num(s.checkedPcs)} failed`} />
-              <Tile label="Audit pass / fail" value={null} text={`${s.auditPass} / ${s.auditFail}`} hue="violet" tone={s.auditFail > 0 ? 'bad' : ''} />
+              <Tile label="QC pass" value={s.qcPassPct} format={pc1} hue="sky" tone={oqlTone(s.qcPassPct === null ? null : 100 - s.qcPassPct)} note={`${num(s.defectivePcs)} of ${num(s.checkedPcs)} failed`} />
+              <Tile label="Audit pass / fail" value={null} text={`${s.auditPass} / ${s.auditFail}`} hue="violet" tone={auditsTone(s.auditPass, s.auditFail)} note="Today, AQL 1.5" />
             </Row>
             <Row size={14} columns="minmax(0, 9fr) minmax(0, 11fr)"><TopDefects stats={s} station={station} onStation={onStation} /><TopOperators stats={s} station={station} onStation={onStation} /></Row>
             {repair(4.2)}
             <Row size={21} columns="minmax(0, 13fr) minmax(0, 7fr)">
               {table(21)}
-              <HourChart title={`DHU by hour, ${station === 'INLINE' ? 'in line' : 'end line'}`} lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))}
-                rows={s.hours.map(h => ({ no: h.no, value: h.dhuPct[station], tone: dhuTone(h.dhuPct[station]) }))} />
+              {station === 'AUDIT' ? <AuditByHour stats={s} /> : <HourChart title={`DHU by hour, ${station === 'INLINE' ? 'in line' : 'end line'}`} lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))}
+                rows={s.hours.map(h => ({ no: h.no, value: h.dhuPct[station], tone: dhuTone(h.dhuPct[station]) }))} />}
             </Row>
           </>
         )}
@@ -375,10 +374,11 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
               <TopOperators stats={s} station={station} onStation={onStation} />
             </Row>
             {repair(3.9)}
-            <Row size={22} columns="minmax(0, 15fr) minmax(0, 5fr)">{table(22)}{outputChart}</Row>
+            <Row size={22} columns="minmax(0, 15fr) minmax(0, 5fr)">{table(22)}{station === 'AUDIT' ? <AuditByHour stats={s} /> : outputChart}</Row>
           </>
         )}
       </div>
+      <LineTvTicker stats={s} />
     </>
   );
 };

@@ -27,7 +27,7 @@ import {
   lineDisplayName,
   isDepartmentFloor,
   isFinishingUnit,
-  AUDIT_PASS_OQL_PCT,
+  aqlAcceptNumber,
   floorMatches,
   ordinalHr,
   canWriteWeeklyQualityOrBiHourlyAudit,
@@ -131,8 +131,8 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const [biPairNo, setBiPairNo] = useState(1);
   const [checkedGarments, setCheckedGarments] = useState('');
   const [defectiveGarments, setDefectiveGarments] = useState('');
-  const [auditStatus, setAuditStatus] = useState<'PASS' | 'FAIL'>('PASS');
-  const [auditManualOverride, setAuditManualOverride] = useState(false);
+  // The auditor failed the audit although the defective pieces are within AQL 1.5 (a critical defect)
+  const [auditFailedByHand, setAuditFailedByHand] = useState(false);
   const [qcPass, setQcPass] = useState('');
   const [defectCounts, setDefectCounts] = useState<Record<string, number>>({});
   const [sewSent, setSewSent] = useState('');
@@ -391,10 +391,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setQaRemarks(existingQa.remarks || '');
       setBadOperators((existingQa.defectiveOperators || []).map(o => ({ name: o.name, process: o.process, defects: String(o.defects) })));
       if (qaMode === 'BI_HOURLY_AUDIT') {
-        const resolved =
-          auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments, existingQa.auditResult) || 'PASS';
-        setAuditStatus(resolved);
-        setAuditManualOverride(Boolean(existingQa.auditResult));
+        setAuditFailedByHand(existingQa.auditResult === 'FAIL' && auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments) === 'PASS');
       }
     } else {
       setCheckedGarments('');
@@ -407,8 +404,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotRecv('');
       setQaRemarks('');
       setBadOperators([]);
-      setAuditStatus('PASS');
-      setAuditManualOverride(false);
+      setAuditFailedByHand(false);
     }
   }, [activeTab, formDate, formLine, activeQaSlot, qaMode, qaKind, deptFloor, existingQa]);
 
@@ -418,10 +414,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const totalDefects = Object.values(defectCounts).reduce((s, c) => s + c, 0);
   const liveOql = numChecked > 0 ? ((numDefective / numChecked) * 100).toFixed(2) : '0.00';
   const liveDhu = numChecked > 0 ? ((totalDefects / numChecked) * 100).toFixed(2) : '0.00';
-  // Audit result: the auditor's PASS/FAIL choice when made, otherwise the standard rule (PASS when OQL <= limit).
-  const effectiveAuditStatus: 'PASS' | 'FAIL' = auditManualOverride
-    ? auditStatus
-    : numChecked > 0 && (numDefective / numChecked) * 100 > AUDIT_PASS_OQL_PCT ? 'FAIL' : 'PASS';
+  // Audit result: AQL 1.5 decides. The auditor can still fail an audit that is within it, never pass one that is over.
+  const auditAccept = aqlAcceptNumber(numChecked);
+  const overAql = numDefective > auditAccept;
+  const effectiveAuditStatus: 'PASS' | 'FAIL' = overAql || auditFailedByHand ? 'FAIL' : 'PASS';
 
   const handleDefectChange = (defect: string, delta: number) => {
     const current = defectCounts[defect] || 0;
@@ -558,7 +554,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       .map(([defectType, count]) => ({ defectType, count }));
 
     const typedOperators = badOperators.filter(o => o.name.trim() !== '' || o.process.trim() !== '' || o.defects.trim() !== '');
-    if (qaMode === 'HOURLY_DHU' && typedOperators.some(o => o.name.trim() === '' || o.process.trim() === '' || !(Number(o.defects) > 0))) {
+    if (typedOperators.some(o => o.name.trim() === '' || o.process.trim() === '' || !(Number(o.defects) > 0))) {
       setQaError('Defective operators: each one needs a name, a process and a defect count above 0.');
       return;
     }
@@ -575,15 +571,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       defectiveGarments: numDefective,
       defects: defectsList,
       totalDefects,
-      ...(qaMode === 'HOURLY_DHU'
-        ? {
-            defectiveOperators: typedOperators.map(o => ({
-              name: o.name.trim(),
-              process: o.process.trim(),
-              defects: Number(o.defects)
-            }))
-          }
-        : {}),
+      defectiveOperators: typedOperators.map(o => ({
+        name: o.name.trim(),
+        process: o.process.trim(),
+        defects: Number(o.defects)
+      })),
       defectSent: qaKind !== 'END' ? 0 : Number(sewSent) || 0,
       defectReceived: qaKind !== 'END' ? 0 : Number(sewRecv) || 0,
       spotSent: qaKind !== 'END' ? 0 : Number(spotSent) || 0,
@@ -1256,14 +1248,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuditStatus('PASS');
-                        setAuditManualOverride(true);
-                        if (numChecked > 0 && (numDefective / numChecked) * 100 > AUDIT_PASS_OQL_PCT) {
-                          setDefectiveGarments('0');
-                        }
-                      }}
-                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
+                      disabled={overAql}
+                      onClick={() => setAuditFailedByHand(false)}
+                      className={`disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
                         effectiveAuditStatus === 'PASS'
                           ? 'bg-emerald-600 text-white border-emerald-700 shadow-emerald-200 ring-2 ring-emerald-400'
                           : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
@@ -1275,13 +1262,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuditStatus('FAIL');
-                        setAuditManualOverride(true);
-                        if (numDefective === 0) {
-                          setDefectiveGarments('1');
-                        }
-                      }}
+                      onClick={() => setAuditFailedByHand(true)}
                       className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-black border-2 transition-all shadow-sm ${
                         effectiveAuditStatus === 'FAIL'
                           ? 'bg-red-600 text-white border-red-700 shadow-red-200 ring-2 ring-red-400'
@@ -1294,7 +1275,10 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   </div>
 
                   <div className="text-[11px] font-bold text-center text-slate-600">
-                    Standard Rule: PASS when OQL is ≤ {AUDIT_PASS_OQL_PCT}% · Select PASS or FAIL above to record decision.
+                    {numChecked > 0
+                      ? `AQL 1.5, sample ${numChecked}: passes with up to ${auditAccept} defective, fails from ${auditAccept + 1}.`
+                      : 'Pass or fail follows AQL 1.5. A sample of 32 passes with up to 1 defective.'}
+                    {!overAql && ' Choose AUDIT FAIL yourself for a critical defect.'}
                   </div>
                 </div>
               )}
@@ -1375,9 +1359,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               </div>
 
               {/* Operators whose pieces were defective this hour: the line TV ranks them */}
-              {qaMode === 'HOURLY_DHU' && (
+              {!deptFloor && (
                 <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-xs font-black text-slate-800">Defective operators ({hourLabel})</div>
+                  <div className="text-xs font-black text-slate-800">Defective operators ({qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})</div>
                   {badOperators.map((o, i) => {
                     const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
                     const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';

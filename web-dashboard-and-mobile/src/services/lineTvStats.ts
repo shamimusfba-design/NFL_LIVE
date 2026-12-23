@@ -1,5 +1,5 @@
 import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
-import { auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
+import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** A normal working day. Hours after this are overtime and get a row only once they are worked. */
 const NORMAL_HOURS = 8;
@@ -17,6 +17,7 @@ export interface LineHourRow {
   checkedIn: boolean;
   dhuPct: Record<LineStation, number | null>;
   oqlPct: number | null;
+  audit: HourAudit | null;
   defectSent: number | null;
   defectReceived: number | null;
   /** Pieces still out for repair at the end of this hour, counted from the first hour */
@@ -24,10 +25,22 @@ export interface LineHourRow {
   spotSent: number | null;
   spotReceived: number | null;
   spotBalance: number | null;
+  /** Sent for repair from the first hour up to the end of this one */
+  defectSentSoFar: number;
+  spotSentSoFar: number;
 }
 
-/** One DHU check point of the line */
-export type LineStation = 'INLINE' | 'END';
+/** One hourly audit, judged by AQL 1.5 */
+export interface HourAudit {
+  result: 'PASS' | 'FAIL';
+  sample: number;
+  defective: number;
+  /** Most defective pieces this sample may have and still pass */
+  accept: number;
+}
+
+/** One place where the line's pieces are checked */
+export type LineStation = 'INLINE' | 'END' | 'AUDIT';
 
 export interface StationStats {
   todayDhuPct: number | null;
@@ -109,7 +122,7 @@ function efficiencyOver(setups: LineTargetConfig[], productions: ProductionEntry
   return pct(earned, available);
 }
 
-/** DHU, worst defects and worst operators of one check point. `week` holds the last 7 days. */
+/** Defects per 100 pieces, worst defects and worst operators of one check point. `week` holds the last 7 days. */
 function stationStats(week: QualityEntryRecord[], todayIso: string): StationStats {
   const checks = week.filter(q => q.date === todayIso);
   const checked = sum(checks, q => q.checkedGarments);
@@ -135,6 +148,11 @@ function stationStats(week: QualityEntryRecord[], todayIso: string): StationStat
       .slice(0, 5),
     topOperators: Array.from(byOperator.values(), o => ({ ...o, dhuPct: pct(o.defects, checked) ?? 0 })).sort((a, b) => b.defects - a.defects).slice(0, 5)
   };
+}
+
+function hourAudit(q: QualityEntryRecord | undefined): HourAudit | null {
+  const result = q ? auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) : null;
+  return q && result ? { result, sample: q.checkedGarments, defective: q.defectiveGarments, accept: aqlAcceptNumber(q.checkedGarments) } : null;
 }
 
 export function computeLineTvStats(
@@ -196,6 +214,8 @@ export function computeLineTvStats(
   let totalOutput = 0;
   let defectBalance = 0;
   let spotBalance = 0;
+  let defectSentSoFar = 0;
+  let spotSentSoFar = 0;
   const hours = options.slice(0, rowCount).map((opt): LineHourRow => {
     const inHour = <T extends { hourSlot: string }>(list: T[]) => list.filter(r => hourNoOfSlot(lineId, r.hourSlot) === opt.no);
     const p = inHour(prods);
@@ -211,6 +231,8 @@ export function computeLineTvStats(
     const defectReceived = sum(q, x => x.defectReceived);
     const spotSent = sum(q, x => x.spotSent);
     const spotReceived = sum(q, x => x.spotReceived);
+    defectSentSoFar += defectSent;
+    spotSentSoFar += spotSent;
     defectBalance += defectSent - defectReceived;
     spotBalance += spotSent - spotReceived;
     return {
@@ -222,14 +244,17 @@ export function computeLineTvStats(
       efficiencyPct: reported ? hourEfficiency(output, 1) : null,
       performancePct: reported ? pct(output, hourly) : null,
       checkedIn,
-      dhuPct: { INLINE: dhuOf(inHour(inline)), END: dhuOf(q) },
+      dhuPct: { INLINE: dhuOf(inHour(inline)), END: dhuOf(q), AUDIT: dhuOf(inHour(audits)) },
       oqlPct: oqlOf(inHour(audits)),
+      audit: hourAudit(inHour(audits)[0]),
       defectSent: checkedIn ? defectSent : null,
       defectReceived: checkedIn ? defectReceived : null,
       defectBalance: checkedIn ? defectBalance : null,
       spotSent: checkedIn ? spotSent : null,
       spotReceived: checkedIn ? spotReceived : null,
-      spotBalance: checkedIn ? spotBalance : null
+      spotBalance: checkedIn ? spotBalance : null,
+      defectSentSoFar,
+      spotSentSoFar
     };
   });
 
@@ -282,7 +307,11 @@ export function computeLineTvStats(
       ? efficiencyOver(jobSetups, jobProductions)
       : efficiencyOver(setups.filter(t => t.date.startsWith(month)), productions),
     upToDateScope: jobNo ? 'JOB' : 'MONTH',
-    stations: { INLINE: stationStats(ofKind('INLINE'), todayIso), END: stationStats(ofKind('END'), todayIso) },
+    stations: {
+      INLINE: stationStats(ofKind('INLINE'), todayIso),
+      END: stationStats(ofKind('END'), todayIso),
+      AUDIT: stationStats(ofKind('AUDIT'), todayIso)
+    },
     todayOqlPct: oqlOf(audits),
     weeklyOqlPct: oqlOf(ofKind('AUDIT')),
     defectSent,

@@ -624,8 +624,8 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       remarks: 'Demo in-line check'
     });
 
-    // Also seed a Bi-Hourly Audit (2-Hr OQL) record
-    const biDefective = 1 + (idx % 3);
+    // Also seed an hourly audit: 32 pieces, AQL 1.5
+    const biDefective = idx % 3;
     qualities.push({
       id: `demo-biqa-${line.id}-${dateStr}`,
       submissionId: `demo-biqa-${line.id}-${dateStr}`,
@@ -635,11 +635,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       hourSlot: hourOptionsForLine(line.id)[idx % 3].key,
       entryType: 'AUDIT',
       styleNumber: styleObj.styleNumber,
-      checkedGarments: 80,
+      checkedGarments: 32,
       defectiveGarments: biDefective,
-      defects: [
-        { defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }
-      ],
+      defects: biDefective > 0 ? [{ defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }] : [],
+      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective }] : [],
       totalDefects: biDefective,
       defectSent: 0,
       defectReceived: 0,
@@ -908,13 +907,23 @@ export function nptCategoriesFor(floor: string): Array<{ id: string; label: stri
   ];
 }
 
-/** Audit rule: an hourly OQL audit PASSES when its OQL is at or below this limit (the weekly commitment, 4.5%). */
+/** The weekly OQL commitment. A single audit passes or fails by AQL 1.5 instead, see auditResultOf. */
 export const AUDIT_PASS_OQL_PCT = 4.5;
+
+/** AQL 1.5, single sampling, normal inspection (ANSI/ASQ Z1.4, ISO 2859-1): sample size and most defective pieces allowed. */
+const AQL_1_5_PLANS: Array<[sample: number, accept: number]> = [
+  [8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]
+];
+
+/** Defective pieces allowed at AQL 1.5. A sample between two sizes of the table follows the smaller one. */
+export function aqlAcceptNumber(sample: number): number {
+  return AQL_1_5_PLANS.reduce((accept, [size, ac]) => (sample >= size ? ac : accept), 0);
+}
 
 export function auditResultOf(checked: number, defective: number, storedResult?: 'PASS' | 'FAIL' | string | null): 'PASS' | 'FAIL' | null {
   if (storedResult === 'PASS' || storedResult === 'FAIL') return storedResult;
   if (!(checked > 0)) return null;
-  return (defective / checked) * 100 <= AUDIT_PASS_OQL_PCT ? 'PASS' : 'FAIL';
+  return defective <= aqlAcceptNumber(checked) ? 'PASS' : 'FAIL';
 }
 
 /** Basic garment items for sewing floors. "Custom item" lets anyone type another one. */

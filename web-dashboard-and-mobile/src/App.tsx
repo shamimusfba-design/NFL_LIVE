@@ -101,7 +101,7 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
     lineId: q.get('line')?.trim().toUpperCase() || null,
     mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH',
     slideSec: q.get('slide') === 'off' ? 0 : q.get('slide') === '60' ? 60 : 30,
-    station: q.get('at') === 'inline' ? 'INLINE' : 'END'
+    station: q.get('at') === 'inline' ? 'INLINE' : q.get('at') === 'audit' ? 'AUDIT' : 'END'
   };
 }
 
@@ -165,7 +165,7 @@ export default function App() {
     if (lineTv.lineId) {
       url.searchParams.set('line', lineTv.lineId);
       url.searchParams.set('show', lineTv.mode.toLowerCase());
-      url.searchParams.set('at', lineTv.station === 'INLINE' ? 'inline' : 'end');
+      url.searchParams.set('at', lineTv.station.toLowerCase());
       url.searchParams.set('slide', lineTv.slideSec ? String(lineTv.slideSec) : 'off');
     } else if (url.searchParams.has('line')) {
       url.searchParams.delete('line');
