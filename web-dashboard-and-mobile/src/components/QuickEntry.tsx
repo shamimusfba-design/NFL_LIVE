@@ -8,6 +8,7 @@ import {
   isDepartmentFloor, isFinishingUnit, nptCategoriesFor, nptName, qualityKindOf
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
+import { EntryNeeds } from '../services/firebaseLiveSync';
 import { PlannedJob, expectedJobAt, jobInHour, jobsOf, sameJob, withInput } from '../services/lineJobs';
 
 type Job = 'OUTPUT' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
@@ -50,8 +51,15 @@ interface QuickEntryProps {
   onResolveNpt: (id: string, by: string, note: string) => void;
   onOpenTarget: () => void;
   readOnlyDemo: boolean;
-  /** The server refused an entry, so the page must not say it was saved */
-  notSaved?: boolean;
+  /** Entries the server refused, so the page must not say they were saved */
+  refused?: string[];
+  onRefusedSeen?: () => void;
+  /** How many entries are still waiting on this phone for the connection */
+  unsent?: number;
+  /** The hours already saved for this line are not known yet */
+  loading?: boolean;
+  /** Tells which line and which records this page needs */
+  onLook?: (look: { lineId: string; needs: EntryNeeds; key: string }) => void;
   onClose: () => void;
 }
 
@@ -310,7 +318,7 @@ const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: In
 
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, notSaved, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, onLook, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const myLines = useMemo(() => lines.filter(l =>
@@ -325,6 +333,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const [pickedHour, setPickedHour] = useState<number | null>(null);
   const [pickedJob, setPickedJob] = useState<{ at: string; jobNo: string; styleNo: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [refusedBefore, setRefusedBefore] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -333,6 +342,12 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   useEffect(() => {
     if (!job || !lineId) return;
     try { localStorage.setItem(MEMORY_KEY, JSON.stringify({ job, line: lineId })); } catch { /* storage is off: the choice is just not remembered */ }
+  }, [job, lineId]);
+
+  useEffect(() => {
+    if (!job || !lineId) return;
+    const needs: EntryNeeds = { production: job === 'OUTPUT' || job === 'END', quality: job !== 'OUTPUT' && job !== 'NPT', npt: job === 'NPT' };
+    onLook?.({ lineId, needs, key: `${job} ${lineId}` });
   }, [job, lineId]);
 
   const today = getBangladeshTodayIso();
@@ -366,6 +381,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const choose = (change: () => void) => { change(); setPickedHour(null); setDone(null); };
   const saved = (text: string) => {
     setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. Line ${lineId}, ${text}`);
+    setRefusedBefore(refused.length);
     setPickedHour(null);
     document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
   };
@@ -384,6 +400,8 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const minutesOf = (i: IncidentRecord) => Math.max(0, Math.round(((i.endTimeMillis || now) - i.startTimeMillis) / 60000));
 
   const record = job === 'OUTPUT' ? outputIn(hour) : job && job !== 'NPT' ? checkIn(hour) : undefined;
+  // The server lets only Admin, IE and Auditor change an hour that is already saved.
+  const closedHour = Boolean(record) && !readOnlyDemo && (user.role === 'PRODUCTION_REPORTER' || user.role === 'QUALITY_REPORTER');
   const formKey = `${job}|${lineId}|${hour}|${record ? record.id : 'new'}`;
 
   return (
@@ -419,7 +437,22 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <span className="min-w-0 text-sm font-bold text-slate-700">{lineJob ? [lineJob.jobNo && `Job ${lineJob.jobNo}`, lineJob.styleNo, lineJob.item].filter(Boolean).join(', ') : 'No target set today'}</span>
             </div>
 
-            {done && !notSaved && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
+            {refused.length > 0 && (
+              <div role="alert" className="mt-3 flex items-start gap-3 rounded-xl bg-red-700 p-3 text-white">
+                <div className="min-w-0 flex-1 text-sm font-bold">
+                  <p className="text-base font-black">Not saved</p>
+                  <p>{refused.slice(0, 4).join('; ')}{refused.length > 4 ? ` and ${refused.length - 4} more` : ''}</p>
+                  <p className="mt-1 font-semibold">The server refused it. You may not have permission for this line. Ask an Admin or IE to enter it.</p>
+                </div>
+                <button type="button" onClick={onRefusedSeen} className="min-h-[44px] shrink-0 rounded-lg bg-white px-4 text-sm font-black text-red-800">OK</button>
+              </div>
+            )}
+            {unsent > 0 ? (
+              <p role="status" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{unsent === 1 ? '1 entry is' : `${unsent} entries are`} saved only on this phone. The app sends {unsent === 1 ? 'it' : 'them'} when the connection is back. Do not log out before that.</p>
+            ) : done && refused.length <= refusedBefore && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
+
+            {loading && <p className={`${card} mt-3 text-base font-bold`}>Loading what is already saved for line {lineId}</p>}
+            <div hidden={loading}>
 
             {job !== 'NPT' && (
               <div className="mt-3">
@@ -440,6 +473,10 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               </div>
             )}
 
+            {closedHour && (
+              <p className={`${card} mb-3 text-base font-bold`}>{hourName} is already saved{job === 'OUTPUT' ? `: ${(record as ProductionEntryRecord).outputQty} pieces` : `: ${(record as QualityEntryRecord).checkedGarments} checked, ${(record as QualityEntryRecord).defectiveGarments} defective`}. If it is wrong, tell IE or Admin the right number. They can change it.</p>
+            )}
+
             {job === 'OUTPUT' && (
               <>
                 {lineJobs.length > 1 && (
@@ -454,15 +491,15 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                     </div>
                   </div>
                 )}
-                <OutputForm key={formKey} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
-                  onSave={qty => { onSaveProduction({ ...base(), ...(lineJobs.length > 1 && lineJob ? { jobNo: lineJob.jobNo, styleNo: lineJob.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 }); saved(`${hourName}: ${qty} pieces.`); }} />
+                {!closedHour && <OutputForm key={formKey} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
+                  onSave={qty => { onSaveProduction({ ...base(), ...(lineJobs.length > 1 && lineJob ? { jobNo: lineJob.jobNo, styleNo: lineJob.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 }); saved(`${hourName}: ${qty} pieces.`); }} />}
                 {setup && lineJob?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
                   <InputTotal key={`${lineId}|${lineJob.jobNo}|${lineJob.styleNo}|${lineJob.inputQty}`} lineJob={lineJob} onSave={qty => { onSaveSetup(withInput(setup, lineJob, qty)); saved(`total input ${qty} pieces.`); }} />
                 )}
               </>
             )}
 
-            {(job === 'INLINE' || job === 'END' || job === 'AUDIT') && (
+            {!closedHour && (job === 'INLINE' || job === 'END' || job === 'AUDIT') && (
               <QualityForm key={formKey} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
                 onSave={v => {
                   onSaveQuality({ ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind });
@@ -498,6 +535,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 {canUseEntryModule('TARGET', user.role, user.permissions) && <button type="button" onClick={onOpenTarget} className={`${chip(false)} w-full`}>Open Target Setting</button>}
               </div>
             )}
+            </div>
           </>
         )}
       </div>
