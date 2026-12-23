@@ -37,6 +37,8 @@
 .ltv-fact { flex: 0 1 auto; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 calc(var(--u) * 1.4); border-right: 1px solid var(--ltv-line); }
 .ltv-fact b { font-variant-numeric: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 2.3); font-weight: 750; }
 .ltv-fact span { color: var(--ltv-soft); font-size: calc(var(--u) * 1.15); }
+/* Beside the clock there is room for the notice or the date, not both. */
+.ltv-brand .ltv-offline + span { display: none; }
 .ltv-offline { color: var(--ltv-bad-txt) !important; font-weight: 700; }
 
 .ltv-firm { flex: none; }
@@ -281,7 +283,12 @@
 @media (max-width: 767px) and (orientation: portrait) {
   .ltv { overflow: auto; display: block; }
   .ltv-brand { height: auto; flex-wrap: wrap; }
-  .ltv-brand em { flex-basis: 100%; order: 1; margin-left: 0; }
+  .ltv-brand em { flex-basis: 100%; margin: 2px 0 4px; }
+  .ltv-brand span { margin-left: 0; }
+  .ltv-brand .ltv-clock { margin-left: auto; }
+  .ltv-brand .ltv-offline { order: 1; flex-basis: 100%; margin: 4px 0 6px; white-space: normal; line-height: 1.3; }
+  .ltv-brand .ltv-offline + span { display: inline; }
+  .ltv-wait { margin: 32px 8px !important; font-size: 20px; line-height: 1.4; text-align: center; }
   .ltv-stack { display: block; grid-column: 1 / -1; }
   .ltv-gauge, .ltv-qc { height: 200px; }
   .ltv-pair { grid-template-columns: 1fr; }

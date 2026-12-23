@@ -4,6 +4,7 @@ import { getBangladeshTodayIso, hourNoOfSlot, isDepartmentFloor, isFinishingUnit
 import { LineHourRow, LineStation, LineTvStats, computeLineTvStats } from '../services/lineTvStats';
 import { LineTargetPanel } from './LineTargetPanel';
 import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
+import { CloudState, limitResetText } from '../services/cloudWatch';
 import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
 import { Count, Donut, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
@@ -421,13 +422,14 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
 };
 
 /** Factory name, the line, its job and today's plan. The factory name is left out of client demos. */
-export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; offline?: boolean; seamKey: string; slideSec: number }> = ({ lineId, stats, demo, clock, place, offline, seamKey, slideSec }) => (
+export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec }) => (
   <>
     <div className="ltv-brand">
       <NflLogo size={30} demoMode={demo} />
       <b>{demo ? 'Demo Garments Limited' : 'Northern Fashions Limited'}</b>
       {!demo && <em>Clothing the World in Style</em>}
-      <span className={offline ? 'ltv-offline' : undefined}>{offline ? 'Offline. Numbers may be old.' : place}</span>
+      {notice && <span className="ltv-offline" role="status">{notice}</span>}
+      <span>{place}</span>
       <b className="ltv-clock">{clock}</b>
     </div>
     <header className="ltv-head">
@@ -472,9 +474,11 @@ interface LineTvProps {
   onClose: () => void;
   /** Demo screens show this data and never open the cloud. */
   demoData?: LineLiveData;
+  /** Records the app already has on this device, shown until the cloud answers for this line */
+  saved?: LineLiveData;
 }
 
-export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData }) => {
+export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData, saved }) => {
   // The slide on screen. It moves by itself when a slide time is set, so it is kept apart from the chosen start mode.
   const [mode, setMode] = useState(startMode);
   useEffect(() => setMode(startMode), [startMode]);
@@ -487,7 +491,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   }, [mode, slideSec]);
 
   const [data, setData] = useState<LineLiveData | null>(null);
-  const [connected, setConnected] = useState(true);
+  const [cloud, setCloud] = useState<CloudState>('connecting');
   const [now, setNow] = useState(() => new Date());
   const [u, setU] = useState(unit);
   const [isFull, setIsFull] = useState(() => Boolean(document.fullscreenElement));
@@ -500,7 +504,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   useEffect(() => {
     if (demoData) return;
     setData(null);
-    return startLineListeners(line.id, setData, setConnected);
+    return startLineListeners(line.id, setData, setCloud);
   }, [line.id, todayIso, Boolean(demoData)]);
 
   useEffect(() => {
@@ -557,7 +561,8 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     };
   }, []);
 
-  const source = demoData || data;
+  const savedToday = saved && [saved.setups, saved.productions, saved.qualities].some(list => list.some(r => r.lineId === line.id && r.date === todayIso));
+  const source = demoData || data || (savedToday ? saved : null);
   const minute = Math.floor(now.getTime() / 60000);
   const stats = useMemo(
     () => (source ? computeLineTvStats(line.id, line.floor, todayIso, source.setups, source.productions, source.qualities, source.incidents, minute * 60000) : null),
@@ -567,10 +572,15 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   const dhaka = (opts: Intl.DateTimeFormatOptions) => now.toLocaleString('en-US', { timeZone: 'Asia/Dhaka', ...opts });
   const hour24 = (now.getUTCHours() + 6) % 24;
   const currentHour = hourNoOfSlot(line.id, `${hour24}:00 - ${hour24 + 1}:00`);
-  const online = Boolean(demoData) || connected;
+  const limitUsedUp = !demoData && cloud === 'limit';
+  const offline = !demoData && cloud === 'offline';
+  const notice = !stats ? undefined : limitUsedUp ? `Daily cloud limit used up until ${limitResetText(now.getTime())}.` : offline ? 'Offline. Numbers may be old.' : undefined;
+  const waitText = limitUsedUp
+    ? `Today's free cloud limit is used up. Your internet is fine. This page fills in by itself after ${limitResetText(now.getTime())}.`
+    : offline ? 'No answer from the cloud. This page fills in by itself when the connection is back.' : `Loading line ${line.id}…`;
 
   const header = (
-    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} offline={!online} seamKey={`${mode}-${slideSec}`} slideSec={slideSec}
+    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec}
       clock={dhaka({ hour: 'numeric', minute: '2-digit', hour12: true })}
       place={`${line.floor}, ${dhaka({ weekday: 'short', day: 'numeric', month: 'short' })}`} />
   );
@@ -580,7 +590,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
       {stats ? (
         <LineTvBoard onTarget={() => setShowTarget(true)} stats={stats} mode={mode} station={station} onStation={onStationChange} currentHour={currentHour} header={header} />
       ) : (
-        <>{header}<div className="ltv-wait">{connected ? `Loading line ${line.id}…` : 'No connection. This page fills in when the internet is back.'}</div></>
+        <>{header}<div className="ltv-wait">{waitText}</div></>
       )}
       {showTarget && source && (
         <LineTargetPanel lineId={line.id} setup={source.setups.find(t => t.lineId === line.id && t.date === todayIso && t.dailyTargetPcs > 0)}

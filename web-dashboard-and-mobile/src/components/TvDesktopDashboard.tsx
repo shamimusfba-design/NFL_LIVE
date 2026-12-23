@@ -49,6 +49,8 @@ const WB_THEME = {
 };
 
 interface TvDesktopDashboardProps {
+  /** The cloud is answering, so the numbers are up to date */
+  live: boolean;
   selectedFloor: FloorId;
   onSelectFloor: (floor: FloorId) => void;
   selectedPeriod: PeriodId;
@@ -113,6 +115,7 @@ let lastPage: WbPageId = 'ALL';
 let lastRequest = 0;
 
 export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
+  live,
   pageRequest,
   selectedFloor,
   onSelectFloor,
@@ -374,7 +377,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         style={{ backgroundColor: WB_THEME.PANEL, borderColor: WB_THEME.LINE }}
       >
         {/* Left: Brand + Floor Selector */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex min-w-0 max-w-full items-center gap-2 flex-wrap">
           <div className="bg-[#002D62] text-white px-2.5 py-1 rounded-lg flex items-center gap-1.5 font-black text-xs sm:text-sm shadow-xs shrink-0">
             <span className="inline-flex h-4 w-4 items-center justify-center overflow-hidden rounded-sm">
               <NflLogo size={16} />
@@ -384,7 +387,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
           {/* Floor Segmented Control */}
           <div
-            className="nfl-scroll flex items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
+            className="nfl-scroll flex max-w-full items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
             style={{ backgroundColor: WB_THEME.BG, borderColor: WB_THEME.LINE }}
           >
             {FLOOR_BUTTONS.map(fl => (
@@ -404,11 +407,11 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         </div>
 
         {/* Right: Page Switcher + Global Controls */}
-        <div className="flex items-center gap-2 flex-wrap ml-auto">
+        <div className="flex min-w-0 max-w-full items-center gap-2 flex-wrap ml-auto">
           {/* Page Switcher */}
           {!isDept && (
             <div
-              className="flex items-center p-0.5 rounded-lg border gap-0.5"
+              className="nfl-scroll flex max-w-full items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
               style={{ backgroundColor: WB_THEME.BG, borderColor: WB_THEME.LINE }}
             >
               {[
@@ -506,11 +509,11 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
             {/* Live Sync Badge */}
             <span
-              style={{ backgroundColor: '#10B98118', color: WB_THEME.GREEN, borderColor: '#10B98140' }}
+              style={live ? { backgroundColor: '#10B98118', color: WB_THEME.GREEN, borderColor: '#10B98140' } : { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#F59E0B' }}
               className="px-2 py-1 rounded-lg border font-black text-[11px] flex items-center gap-1 shadow-xs"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Live</span>
+              <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
+              <span>{live ? 'Live' : 'Not live'}</span>
             </span>
           </div>
         </div>

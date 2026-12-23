@@ -6,12 +6,14 @@ import {
   deleteCurrentAuthUser,
   sendOwnerPasswordReset,
   fetchOwnUserRecord,
+  whyNoCloud,
   bootstrapOwnerAdminRecord,
   bindFirebaseUidToEmployee,
   submitWebRegistration,
   signOutWebCloudSession,
   setDemoSession
 } from '../services/firebaseLiveSync';
+import { limitResetText } from '../services/cloudWatch';
 import { accountFromRecord, saveSessionCache } from '../services/sessionUser';
 import { DESIGNATIONS, FLOOR_CHOICES } from '../data/designations';
 import {
@@ -205,8 +207,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
       const uid = signedIn.user.uid;
       let rec = await fetchOwnUserRecord(employeeId);
       if (rec === undefined) {
+        const cause = await whyNoCloud();
         await signOutWebCloudSession();
-        setErrorMessage('Could not reach the server. Check the internet and try again.');
+        setErrorMessage(cause === 'limit'
+          ? `Today's free cloud limit is used up, so nobody can sign in now. Your internet and password are fine. Try again after ${limitResetText()}.`
+          : 'Could not reach the server. Check the internet and try again.');
         return;
       }
       if (rec === null && ownerStyle) {
