@@ -35,7 +35,7 @@ export function watchCloud(
   start: (report: CloudReport) => () => void,
   findCause: () => Promise<'limit' | 'offline'>,
   onState: (state: CloudState) => void,
-  { patience = 4000, retry = 5 * 60000 } = {}
+  { patience = 4000, retry = 5 * 60000, sooner = 60000 } = {}
 ): () => void {
   let ended = false;
   let stopAll = () => {};
@@ -66,12 +66,15 @@ export function watchCloud(
       stopped: error => {
         if (!current || ended || restarting) return;
         calm();
-        onState(isLimitError(error) ? 'limit' : 'offline');
+        const limited = isLimitError(error);
+        onState(limited ? 'limit' : 'offline');
+        // A used-up limit often looks like a dead line at first.
+        if (!limited) void findCause().then(cause => { if (current && !ended && restarting) onState(cause); });
         restarting = setTimeout(() => {
           stopAll();
           restarting = undefined;
           run();
-        }, retry);
+        }, limited ? retry : sooner);
       }
     });
     stopAll = () => { current = false; stopListeners(); };

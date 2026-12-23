@@ -29,6 +29,7 @@ import {
   isFinishingUnit,
   aqlAcceptNumber,
   floorMatches,
+  newestFirst,
   ordinalHr,
   canWriteWeeklyQualityOrBiHourlyAudit,
   isoWeeksOfYear,
@@ -200,8 +201,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     if (activeTab !== 'MONTHLY') return;
     const isLine = moScope === 'LINE';
     const cleanLine = formLine.replace(/^Line\s*/i, '').trim();
-    const existing = monthlyTargets.find(m =>
-      floorMatches(m.floor, formFloor) &&
+    // The chosen month, or else the targets of the month before it
+    const existing = newestFirst(monthlyTargets).find(m =>
+      m.monthYear <= monthYear && floorMatches(m.floor, formFloor) &&
       (isLine
         ? (m.lineId === formLine || m.lineId === cleanLine || m.lineId === 'Line ' + cleanLine)
         : (!m.lineId || m.lineId === ''))
@@ -213,10 +215,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setMoOqlCommitment(String(existing.targetOqlPct || 4.5));
       setMoBsQaOql(String(existing.bsQaOqlPct || 2.4));
       setMoFriPass(String(existing.friPassRatePct || 98.5));
-      setMoActualEff(existing.actualEfficiencyPct !== undefined ? String(existing.actualEfficiencyPct) : '');
-      setMoActualAchieve(existing.actualAchievePct !== undefined ? String(existing.actualAchievePct) : '');
-      setMoActualOql(existing.actualOqlPct !== undefined ? String(existing.actualOqlPct) : '');
-      setMoActualDhu(existing.actualDhuPct !== undefined ? String(existing.actualDhuPct) : '');
+      const actual = existing.monthYear === monthYear;
+      setMoActualEff(actual && existing.actualEfficiencyPct !== undefined ? String(existing.actualEfficiencyPct) : '');
+      setMoActualAchieve(actual && existing.actualAchievePct !== undefined ? String(existing.actualAchievePct) : '');
+      setMoActualOql(actual && existing.actualOqlPct !== undefined ? String(existing.actualOqlPct) : '');
+      setMoActualDhu(actual && existing.actualDhuPct !== undefined ? String(existing.actualDhuPct) : '');
     }
   }, [activeTab, moScope, formFloor, formLine, monthYear, monthlyTargets]);
 
