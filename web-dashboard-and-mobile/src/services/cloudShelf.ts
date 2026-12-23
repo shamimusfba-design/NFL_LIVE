@@ -24,11 +24,17 @@ interface Shelf {
   cursor: number;
   fullAt: number;
   days: Record<string, number>;
+  /** When each record of today and yesterday was last changed, deleted ones included */
+  seen?: Record<string, number>;
+  checkedAt?: number;
 }
 
 const HOUR = 3600 * 1000;
 /** Clocks of phones differ, and an entry can arrive a little after it was made. */
-const OVERLAP = 20 * 60 * 1000;
+const OVERLAP = 10 * 60 * 1000;
+/** How often the count of changes is compared with the cloud, and how much time one count covers */
+const CHECK_EVERY = 2 * HOUR;
+const CHECK_SPAN = 3 * HOUR;
 /** After a longer pause it costs less to start again than to ask for every change since. */
 const TOO_OLD = 36 * HOUR;
 const KEEP_DAYS = 40;
@@ -105,6 +111,7 @@ function saveShelf(name: string, shelf: Shelf): void {
   saving.set(name, setTimeout(() => {
     const oldest = isoDay(Date.now() - KEEP_DAYS * 24 * HOUR);
     for (const [key, r] of Object.entries(shelf.records)) if (r.date && r.date < oldest) delete shelf.records[key];
+    for (const [key, at] of Object.entries(shelf.seen || {})) if (at < Date.now() - TOO_OLD) delete shelf.seen![key];
     for (const day of Object.keys(shelf.days)) if (day < oldest) delete shelf.days[day];
     void keepOnDevice(name, shelf);
   }, 1500));
@@ -119,8 +126,8 @@ export interface Followed<T extends { id: string }> {
   toRecord: (d: QueryDocumentSnapshot) => T | null;
   /** What has to be known in full. `empty` is true when this device knows nothing yet. */
   full: (empty: boolean) => Query;
-  /** How long a full reading is good for; it catches entries that came in late */
-  fullEveryHours: number;
+  /** How long a full reading is good for. 'count' asks only how many changes there were, and reads what is missing. */
+  fullEveryHours: number | 'count';
   onRecords: (records: T[]) => void;
   onRemoved?: (ids: string[]) => void;
   /** The server has answered and everything is up to date */
@@ -142,7 +149,12 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
       const gone: string[] = [];
       docs.forEach(d => {
         const record = what.toRecord(d);
+        const at = Number(d.data()[what.changedField]);
+        if (at > 0) (shelf.seen ||= {})[d.id] = at;
         if (record) {
+          // Saved again from a phone that did not know the first entry: the new one takes its place.
+          const before = shelf.records[d.id]?.id;
+          if (before && before !== record.id) gone.push(before);
           shelf.records[d.id] = record;
           fresh.push(record);
         } else {
@@ -150,18 +162,22 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
           delete shelf.records[d.id];
         }
       });
-      if (fresh.length > 0) what.onRecords(fresh);
       if (gone.length > 0) what.onRemoved?.(gone);
+      if (fresh.length > 0) what.onRecords(fresh);
     };
 
     const started = Date.now();
     const unknown = started - shelf.cursor > TOO_OLD;
     const since = unknown ? started : shelf.cursor;
-    let due = unknown || started - shelf.fullAt > what.fullEveryHours * HOUR;
+    let due = unknown || (what.fullEveryHours !== 'count' && started - shelf.fullAt > what.fullEveryHours * HOUR);
     const readInFull = async () => {
       const all = await getDocsFromServer(what.full(unknown));
       if (ended) return;
-      if (unknown) shelf.days = {};
+      if (unknown) {
+        shelf.days = {};
+        shelf.seen = {};
+        shelf.checkedAt = started;
+      }
       take(all.docs);
       shelf.fullAt = started;
       due = false;
@@ -169,6 +185,32 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
     // Without a connection the listener below waits for it, and the full reading follows then.
     if (due) await readInFull().catch(e => { if (isLimitError(e)) throw e; });
     if (ended) return;
+
+    // An entry typed without internet arrives late, with the time it was typed. One count for every three hours
+    // finds it; the old way was to read the whole day again.
+    const changedBetween = (from: number, to: number) =>
+      query(collection(db, what.name), where(what.changedField, '>', from), where(what.changedField, '<=', to));
+    const lookForLateOnes = async () => {
+      const now = Date.now();
+      const midnight = Date.parse(`${isoDay(now)}T00:00:00+06:00`);
+      const end = since - OVERLAP;
+      const spans: Array<[number, number]> = [];
+      if ((shelf.checkedAt || 0) < midnight) spans.push([midnight - 24 * HOUR, Math.min(midnight, end)]);
+      for (let from = midnight; from < end; from += CHECK_SPAN) spans.push([from, Math.min(from + CHECK_SPAN, end)]);
+      await Promise.all(spans.map(async ([from, to]) => {
+        const known = () => Object.entries(shelf.seen || {}).filter(([, at]) => at > from && at <= to).map(([key]) => key);
+        const there = (await getCountFromServer(changedBetween(from, to))).data().count;
+        if (ended || there === known().length) return;
+        const all = await getDocsFromServer(changedBetween(from, to));
+        if (ended) return;
+        known().forEach(key => delete shelf.seen![key]);
+        take(all.docs);
+      }));
+      if (ended) return;
+      shelf.checkedAt = now;
+      saveShelf(what.name, shelf);
+    };
+    let checking = what.fullEveryHours === 'count' && !unknown && started - (shelf.checkedAt || 0) > CHECK_EVERY;
 
     stop = onSnapshot(
       query(collection(db, what.name), where(what.changedField, '>', since - OVERLAP)),
@@ -195,6 +237,7 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
             else {
               what.onRemoved?.([shelf.records[d.id]?.id || d.id]);
               delete shelf.records[d.id];
+              delete shelf.seen?.[d.id];
             }
             saveShelf(what.name, shelf);
           });
@@ -213,6 +256,10 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
         saveShelf(what.name, shelf);
         report.live();
         what.onSynced?.();
+        if (checking) {
+          checking = false;
+          lookForLateOnes().catch(error => { if (!ended && isLimitError(error)) report.stopped(error); });
+        }
       },
       report.stopped
     );

@@ -49,6 +49,8 @@ import {
   pushSetupToCloud,
   pushWeeklyQualityToCloud,
   pushMonthlyTargetToCloud,
+  startEntryLineListeners,
+  EntryNeeds,
   monthlyKey,
   fetchPastDays,
   pushLineMasterToCloud,
@@ -283,8 +285,14 @@ export default function App() {
   const isClientDemo = isClientDemoUser(currentUser);
   // Records the cloud refused. The screen must never say "Saved" about something nobody else will see.
   const [refused, setRefused] = useState<string[]>([]);
+  // Entries the cloud has not answered for yet: no internet, or the daily limit. The phone keeps them and sends them later.
+  const [unsent, setUnsent] = useState(0);
   const confirmSaved = (saving: Promise<boolean>, what: string, undo?: () => void) => {
+    let counted = false;
+    const slow = window.setTimeout(() => { counted = true; setUnsent(n => n + 1); }, 2500);
     void saving.then(ok => {
+      window.clearTimeout(slow);
+      if (counted) setUnsent(n => n - 1);
       if (ok) return;
       undo?.();
       setRefused(prev => [what, ...prev.filter(x => x !== what)]);
@@ -469,30 +477,93 @@ export default function App() {
   // A line's TV reads only its own line (see LineTv), not the whole factory. Once the dashboard has been open
   // its listeners stay on, so looking at a line and coming back does not read everything again.
   const [dashboardOpened, setDashboardOpened] = useState(false);
-  useEffect(() => { if (!lineTvLine) setDashboardOpened(true); }, [lineTvLine]);
+  // Someone whose whole work is typing hours starts on the entry page on a phone. Close brings the dashboard.
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!currentUser) return;
+    const typesHours = currentUser.role === 'PRODUCTION_REPORTER' || currentUser.role === 'QUALITY_REPORTER';
+    if (typesHours && !isClientDemo && !lineTv.lineId && window.matchMedia('(max-width: 767px)').matches) setShowQuickEntry(true);
+    setLanded(true);
+  }, [currentUser?.id]);
+  useEffect(() => { if (landed && !lineTvLine && !showQuickEntry) setDashboardOpened(true); }, [landed, lineTvLine, showQuickEntry]);
 
   // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
   const [entriesReady, setEntriesReady] = useState(false);
-  const [waitedLong, setWaitedLong] = useState(false);
+  // While only the entry page is open, it follows the one line that is being typed in.
+  const [entryLook, setEntryLook] = useState<{ lineId: string; needs: EntryNeeds; key: string } | null>(null);
+  const [readyLooks, setReadyLooks] = useState<string[]>([]);
+  const entryOnly = Boolean(currentUser) && landed && showQuickEntry && !dashboardOpened && !isClientDemo;
+  const lookKey = `${entryLook?.key} ${todayIso}`;
+  const entryLoading = !isClientDemo && !entriesReady && !readyLooks.includes(lookKey);
   useEffect(() => {
-    if (!showQuickEntry || entriesReady) return;
-    const timer = window.setTimeout(() => setWaitedLong(true), 10000);
+    if (!showQuickEntry || !entryLoading) return;
+    const timer = window.setTimeout(() => setReadyLooks(prev => [...prev, lookKey]), 10000);
     return () => window.clearTimeout(timer);
-  }, [showQuickEntry, entriesReady]);
+  }, [showQuickEntry, entryLoading, lookKey]);
+  useEffect(() => {
+    if (!entryOnly || !entryLook) return;
+    const { lineId, needs } = entryLook;
+    const theirs = (r: { lineId: string; date: string; isDemo?: boolean }) => r.lineId === lineId && r.date >= todayIso && !r.isDemo;
+    const put = <T extends { lineId: string; date: string; timestamp: number; isDemo?: boolean }>(list: T[]) => (prev: T[]) =>
+      [...list.filter(r => r.timestamp > lastResetMs), ...prev.filter(r => !theirs(r))].sort((a, b) => b.timestamp - a.timestamp);
+    return startEntryLineListeners(lineId, needs, {
+      production: list => setProductions(put(list)),
+      quality: list => setQualities(put(list)),
+      incidents: list => takeIncidents(list),
+      ready: () => setReadyLooks(prev => (prev.includes(lookKey) ? prev : [...prev, lookKey]))
+    }, setCloudState);
+  }, [entryOnly, lookKey, lastResetMs]);
+
+  const takeIncidents = (remoteIncs: IncidentRecord[]) => {
+    const cutoff = Date.now() - 48 * 3600 * 1000;
+    const validRemote = remoteIncs.filter(
+      r =>
+        !r.isDemo &&
+        !r.id.startsWith('demo-') &&
+        !r.id.startsWith('inc-demo-') &&
+        (r.startTimeMillis || 0) > cutoff &&
+        r.startTimeMillis > lastResetMs
+    );
+    setIncidents(prev => {
+      const map = new Map<string, IncidentRecord>();
+      prev
+        .filter(
+          i =>
+            !i.isDemo &&
+            !i.id.startsWith('demo-') &&
+            !i.id.startsWith('inc-demo-') &&
+            (i.startTimeMillis || 0) > cutoff
+        )
+        .forEach(i => map.set(i.id, i));
+      validRemote.forEach(r => {
+        const existing = map.get(r.id);
+        map.set(r.id, {
+          ...r,
+          isMutedOnCurrentDevice: existing?.isMutedOnCurrentDevice ?? false
+        });
+      });
+      const result = Array.from(map.values()).sort((a, b) => b.startTimeMillis - a.startTimeMillis);
+      try {
+        localStorage.setItem(STORAGE_KEYS.INCIDENTS, JSON.stringify(result));
+      } catch {}
+      return result;
+    });
+  };
 
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    if (!currentUser || isClientDemo || !dashboardOpened) return;
+    if (!currentUser || isClientDemo || !(dashboardOpened || entryOnly)) return;
     const waiting = new Set(['production', 'quality']);
     const unsubscribe = startLiveFirestoreListeners({
       admin: currentUser.role === 'ADMIN',
+      basicsOnly: !dashboardOpened,
       onProductionRemoved: ids => setProductions(prev => prev.filter(p => !ids.includes(p.id))),
       onQualityRemoved: ids => setQualities(prev => prev.filter(q => !ids.includes(q.id))),
       onEntriesSynced: what => {
         waiting.delete(what);
         if (waiting.size === 0) setEntriesReady(true);
       },
-      onCloudState: setCloudState,
+      onCloudState: dashboardOpened ? setCloudState : undefined,
       onProductionUpdated: remoteProds => {
         const validRemote = remoteProds.filter(r => r.timestamp > lastResetMs);
         setProductions(prev => {
@@ -511,41 +582,7 @@ export default function App() {
           return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
         });
       },
-      onIncidentsUpdated: remoteIncs => {
-        const cutoff = Date.now() - 48 * 3600 * 1000;
-        const validRemote = remoteIncs.filter(
-          r =>
-            !r.isDemo &&
-            !r.id.startsWith('demo-') &&
-            !r.id.startsWith('inc-demo-') &&
-            (r.startTimeMillis || 0) > cutoff &&
-            r.startTimeMillis > lastResetMs
-        );
-        setIncidents(prev => {
-          const map = new Map<string, IncidentRecord>();
-          prev
-            .filter(
-              i =>
-                !i.isDemo &&
-                !i.id.startsWith('demo-') &&
-                !i.id.startsWith('inc-demo-') &&
-                (i.startTimeMillis || 0) > cutoff
-            )
-            .forEach(i => map.set(i.id, i));
-          validRemote.forEach(r => {
-            const existing = map.get(r.id);
-            map.set(r.id, {
-              ...r,
-              isMutedOnCurrentDevice: existing?.isMutedOnCurrentDevice ?? false
-            });
-          });
-          const result = Array.from(map.values()).sort((a, b) => b.startTimeMillis - a.startTimeMillis);
-          try {
-            localStorage.setItem(STORAGE_KEYS.INCIDENTS, JSON.stringify(result));
-          } catch {}
-          return result;
-        });
-      },
+      onIncidentsUpdated: takeIncidents,
       onSetupsUpdated: remoteSetups => {
         if (remoteSetups.length === 0) return;
         setTargets(prev => {
@@ -602,7 +639,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id, currentUser?.role, isClientDemo, dashboardOpened, todayIso]);
+  }, [lastResetMs, currentUser?.id, currentUser?.role, isClientDemo, dashboardOpened, entryOnly && !dashboardOpened, todayIso]);
 
   // Past days are read only when somebody looks at them, once per device.
   const [pastState, setPastState] = useState<{ status: 'ready' | 'reading' | 'limit' | 'failed' } | { status: 'ask'; reads: number }>({ status: 'ready' });
@@ -961,20 +998,12 @@ export default function App() {
       showReadOnlyNotice('Resolve NPT Incident');
       return;
     }
-    setIncidents(prev =>
-      prev.map(i => {
-        if (i.id !== id) return i;
-        const updated: IncidentRecord = {
-          ...i,
-          status: 'RESOLVED',
-          resolvedBy: resBy,
-          resolutionNote: note,
-          endTimeMillis: Date.now()
-        };
-        pushIncidentToCloud(updated);
-        return updated;
-      })
-    );
+    const open = incidents.find(i => i.id === id);
+    if (!open) return;
+    const updated: IncidentRecord = { ...open, status: 'RESOLVED', resolvedBy: resBy, resolutionNote: note, endTimeMillis: Date.now() };
+    const show = (inc: IncidentRecord) => setIncidents(prev => prev.map(i => (i.id === id ? inc : i)));
+    show(updated);
+    confirmSaved(pushIncidentToCloud(updated), `End of NPT, line ${lineDisplayName(open.lineId)}`, () => show(open));
   };
 
   const handlePurgeDemoAlerts = async () => {
@@ -1609,7 +1638,7 @@ export default function App() {
             <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-white shadow-sm">
               <NflLogo size={22} demoMode={isClientDemo} />
             </span>
-            <span className="md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
+            <span className="max-[400px]:hidden md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
             <span className="hidden md:inline">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'} Production &amp; Quality</span>
           </div>
           <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1A62D6] px-3 text-[12px] font-bold text-white hover:bg-[#1550b5]">
@@ -1936,7 +1965,7 @@ export default function App() {
         />
       )}
 
-      {refused.length > 0 && (
+      {refused.length > 0 && !showQuickEntry && (
         <div role="alert" className="fixed inset-x-2 top-2 z-[90] mx-auto flex max-w-xl items-start gap-3 rounded-xl bg-red-700 p-4 text-white shadow-2xl">
           <div className="min-w-0 flex-1 text-sm font-bold">
             <p className="text-base font-black">Not saved</p>
@@ -1947,16 +1976,13 @@ export default function App() {
         </div>
       )}
 
-      {showQuickEntry && !entriesReady && !waitedLong && !isClientDemo && (
-        <div role="dialog" aria-modal="true" aria-label="Quick entry" className="fixed inset-0 z-50 grid place-items-center bg-slate-100 p-6 text-center text-slate-900">
-          <div><p className="text-lg font-black">Loading today's entries</p><p className="mt-1 text-sm font-semibold text-slate-600">The hours already saved will show in a moment.</p>
-            <button type="button" onClick={() => setShowQuickEntry(false)} className="mt-4 min-h-[44px] rounded-xl bg-slate-800 px-5 text-sm font-black text-white">Close</button></div>
-        </div>
-      )}
-
-      {showQuickEntry && (entriesReady || waitedLong || isClientDemo) && (
+      {showQuickEntry && (
         <QuickEntry
-          notSaved={refused.length > 0}
+          refused={refused}
+          onRefusedSeen={() => setRefused([])}
+          unsent={unsent}
+          loading={entryLoading}
+          onLook={setEntryLook}
           user={currentUser}
           lines={lines}
           lockedFloor={lockedFloor}

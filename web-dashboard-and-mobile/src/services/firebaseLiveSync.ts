@@ -585,6 +585,8 @@ export function canonicalSetupDocId(setup: LineTargetConfig): string {
 export interface LiveCloudCallbacks {
   /** The signed-in person is an Admin and may see the list of users */
   admin?: boolean;
+  /** Only what an entry page needs beside its own line: set-ups, line list, demo switch */
+  basicsOnly?: boolean;
   /** The server, not the device's own copy, has answered for these entries */
   onEntriesSynced?: (what: 'production' | 'quality') => void;
   onCloudState?: (state: CloudState) => void;
@@ -1006,6 +1008,14 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
       setups: before.setups.filter(r => r.date < setupsFrom && r.date >= oldest),
       incidents: [] as IncidentRecord[]
     };
+    const tell = () => {
+      if (!got.productions || !got.qualities || !got.setups) return;
+      const data = { productions: got.productions, qualities: got.qualities, setups: got.setups };
+      onData({ ...data, incidents: (got.incidents || []).filter(i => i.lineId === lineId) });
+      if (fresh.has('productions') && fresh.has('qualities') && fresh.has('setups')) {
+        void keepOnDevice(shelfKey, { ...data, through: settledBefore, fullAt: before.fullAt } satisfies LineShelf);
+      }
+    };
     const watch = <K extends keyof LineLiveData>(key: K, q: Query, toRecord: (d: QueryDocumentSnapshot) => LineLiveData[K][number] | null) =>
       onSnapshot(
         q,
@@ -1019,12 +1029,7 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
           // An empty cache answers first when the network is down; that is not "no data".
           if (snap.metadata.fromCache && snap.empty && !got[key]) return;
           got[key] = [...old[key], ...(snap.docs.map(toRecord).filter(Boolean) as LineLiveData[K])] as LineLiveData[K];
-          if (!got.productions || !got.qualities || !got.setups) return;
-          const data = { productions: got.productions, qualities: got.qualities, setups: got.setups };
-          onData({ ...data, incidents: (got.incidents || []).filter(i => i.lineId === lineId) });
-          if (fresh.has('productions') && fresh.has('qualities') && fresh.has('setups')) {
-            void keepOnDevice(shelfKey, { ...data, through: settledBefore, fullAt: before.fullAt } satisfies LineShelf);
-          }
+          tell();
         },
         err => {
           console.warn(`Line TV ${key} listener:`, err);
@@ -1035,7 +1040,10 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
       watch('productions', range('production_entries', `PROD_${line}_`, productionsFrom), productionFromDoc),
       watch('qualities', range('quality_entries', `QA_${line}_`, qualitiesFrom), qualityFromDoc),
       watch('setups', range('daily_setups', `${line}_`, setupsFrom), setupFromDoc),
-      watch('incidents', query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)), d => incidentFromDoc(d))
+      followIncidents(db, list => {
+        got.incidents = list;
+        tell();
+      }, report)
     );
   };
   go().catch(err => { if (!ended) report.stopped(err); });
@@ -1103,16 +1111,161 @@ export function startLiveFirestoreListeners(callbacks: LiveCloudCallbacks): () =
   return watchCloud(report => listenToAll(db, callbacks, report), whyNoCloud, state => callbacks.onCloudState?.(state));
 }
 
+const TWO_DAYS = 48 * 3600 * 1000;
+
+/**
+ * Stoppages of the last two days. A stoppage has no time of its last change, but it is either still open or has an end:
+ * so everything since the oldest open one is followed, and everything that ended since the last look.
+ */
+function followIncidents(db: Firestore, onList: (list: IncidentRecord[]) => void, report: CloudReport): () => void {
+  let ended = false;
+  const stops: Array<() => void> = [];
+  const alerts = collection(db, 'factory_alerts');
+  const go = async () => {
+    const now = Date.now();
+    const shelf = (await readFromDevice<{ list: IncidentRecord[]; cursor: number; fullAt: number }>('incidents')) || { list: [], cursor: 0, fullAt: 0 };
+    const all = new Map(shelf.list.filter(i => i.startTimeMillis > now - TWO_DAYS).map(i => [i.id, i]));
+    const put = (docs: QueryDocumentSnapshot[]) => docs.forEach(d => {
+      const i = incidentFromDoc(d);
+      if (i) all.set(i.id, i);
+      else all.delete(String(d.data().id || d.id));
+    });
+    const keep = (heardAt: number) => {
+      onList([...all.values()]);
+      shelf.cursor = Math.max(shelf.cursor, heardAt);
+      void keepOnDevice('incidents', { list: [...all.values()], cursor: shelf.cursor, fullAt: shelf.fullAt });
+    };
+    if (all.size > 0) onList([...all.values()]);
+    if (now - shelf.fullAt > 12 * 3600 * 1000) {
+      try {
+        const snap = await getDocsFromServer(query(alerts, where('startTimeMillis', '>=', now - TWO_DAYS)));
+        all.clear();
+        put(snap.docs);
+        shelf.fullAt = now;
+        keep(now);
+      } catch (error) {
+        if (isLimitError(error)) throw error;
+      }
+    }
+    if (ended) return;
+    const known = shelf.cursor > now - TWO_DAYS ? shelf.cursor - 10 * 60 * 1000 : now - TWO_DAYS;
+    const open = [...all.values()].filter(i => i.status !== 'RESOLVED').map(i => i.startTimeMillis);
+    const listen = (field: string, from: number) =>
+      onSnapshot(query(alerts, where(field, '>=', from)), { includeMetadataChanges: true }, snap => {
+        if (snap.metadata.fromCache) return;
+        put(snap.docChanges({ includeMetadataChanges: true }).filter(c => c.type !== 'removed').map(c => c.doc));
+        keep(Date.now());
+      }, report.stopped);
+    stops.push(listen('startTimeMillis', Math.min(known, ...open)), listen('endTimeMillis', known));
+  };
+  go().catch(error => { if (!ended) report.stopped(error); });
+  return () => {
+    ended = true;
+    stops.forEach(stop => stop());
+  };
+}
+
+export interface EntryNeeds { production: boolean; quality: boolean; npt: boolean }
+
+/** The entry page of a phone follows only the line that is being typed in, not the whole factory. */
+export function startEntryLineListeners(
+  lineId: string,
+  needs: EntryNeeds,
+  on: { production: (list: ProductionEntryRecord[]) => void; quality: (list: QualityEntryRecord[]) => void; incidents: (list: IncidentRecord[]) => void; ready: () => void },
+  onState: (state: CloudState) => void
+): () => void {
+  const db = getDb();
+  if (!db) {
+    onState('offline');
+    return () => {};
+  }
+  const today = bangladeshIsoDaysAgo(0);
+  const waiting = new Set((['production', 'quality'] as const).filter(k => needs[k]));
+  return watchCloud(report => {
+    const stops: Array<() => void> = [];
+    const listen = <T,>(key: 'production' | 'quality', name: string, prefix: string, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[]) => void) => {
+      const start = `${prefix}_${idPart(lineId)}_${today}`;
+      stops.push(onSnapshot(
+        query(collection(db, name), where(documentId(), '>=', start), where(documentId(), '<=', `${start}~`)),
+        { includeMetadataChanges: true },
+        snap => {
+          if (snap.metadata.fromCache) return report.cached();
+          give(snap.docs.map(toRecord).filter((r): r is Awaited<T> & T => r !== null));
+          report.live();
+          waiting.delete(key);
+          if (waiting.size === 0) on.ready();
+        },
+        report.stopped
+      ));
+    };
+    if (needs.production) listen('production', 'production_entries', 'PROD', productionFromDoc, on.production);
+    if (needs.quality) listen('quality', 'quality_entries', 'QA', qualityFromDoc, on.quality);
+    if (needs.npt) {
+      stops.push(followIncidents(db, list => { on.incidents(list); report.live(); on.ready(); }, report));
+    }
+    return () => stops.forEach(stop => stop());
+  }, whyNoCloud, onState);
+}
+
+function listenToBasics(db: Firestore, callbacks: LiveCloudCallbacks, quiet: CloudReport): Array<() => void> {
+  const refused = quiet.stopped;
+  const today = bangladeshIsoDaysAgo(0);
+  const unsubscribers: Array<() => void> = [];
+  // Daily set-ups: two weeks, so that a line's last job is known in the morning
+  unsubscribers.push(
+    follow(db, {
+      name: 'daily_setups',
+      changedField: 'snapshotTimestamp',
+      toRecord: d => {
+        const setup = setupFromDoc(d);
+        return setup && { ...setup, id: d.id };
+      },
+      full: empty => query(collection(db, 'daily_setups'), where('date', '>=', empty ? bangladeshIsoDaysAgo(14) : today)),
+      fullEveryHours: 'count',
+      onRecords: list => { callbacks.onSetupsUpdated?.(list); callbacks.onSetupUpdate?.(list); }
+    }, quiet)
+  );
+
+  unsubscribers.push(
+    onSnapshot(
+      doc(db, 'app_settings', 'demo'),
+      snap => callbacks.onDemoModeUpdated?.(snap.exists() && snap.data()?.enabled === true),
+      refused
+    )
+  );
+
+  // Line Master Active/Inactive Settings
+  unsubscribers.push(
+    onSnapshot(
+      doc(db, 'app_settings', 'line_master'),
+      snap => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (Array.isArray(data?.lines) && callbacks.onLineMasterUpdated) {
+            callbacks.onLineMasterUpdated(data.lines as LineMasterItem[]);
+          }
+        }
+      },
+      refused
+    )
+  );
+  return unsubscribers;
+}
+
 function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: CloudReport): () => void {
   // Some lists are closed to some roles; only the used-up limit is a reason to start them again.
   const refused = (err: unknown) => { if (isLimitError(err)) report.stopped(err); };
   // One collection speaks for the connection; the others only say when the limit is used up.
-  const quiet: CloudReport = { live: () => {}, cached: () => {}, stopped: refused };
+  const quiet: CloudReport = callbacks.basicsOnly ? { ...report, stopped: refused } : { live: () => {}, cached: () => {}, stopped: refused };
   const unsubscribers: Array<() => void> = [];
   const today = bangladeshIsoDaysAgo(0);
   const everything = (name: string, most: number) => () => query(collection(db, name), limit(most));
 
   try {
+    // Daily set-ups, the line list and the demo switch: entry pages need them too
+    unsubscribers.push(...listenToBasics(db, callbacks, quiet));
+    if (callbacks.basicsOnly) return () => unsubscribers.forEach(stop => stop());
+
     // 1. Production and 2. quality entries (hourly DHU and hourly OQL audit)
     unsubscribers.push(
       follow(db, {
@@ -1120,7 +1273,7 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
         changedField: 'timestamp',
         toRecord: productionFromDoc,
         full: () => query(collection(db, 'production_entries'), where('date', '==', today)),
-        fullEveryHours: 3,
+        fullEveryHours: 'count',
         onRecords: list => { callbacks.onProductionUpdated?.(list); callbacks.onProductionUpdate?.(list); },
         onRemoved: callbacks.onProductionRemoved,
         onSynced: () => callbacks.onEntriesSynced?.('production')
@@ -1130,7 +1283,7 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
         changedField: 'timestamp',
         toRecord: qualityFromDoc,
         full: () => query(collection(db, 'quality_entries'), where('date', '==', today)),
-        fullEveryHours: 3,
+        fullEveryHours: 'count',
         onRecords: list => { callbacks.onQualityUpdated?.(list); callbacks.onQualityUpdate?.(list); },
         onRemoved: callbacks.onQualityRemoved,
         onSynced: () => callbacks.onEntriesSynced?.('quality')
@@ -1139,41 +1292,13 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
 
     // 3. Factory alerts: older ones are not shown on the dashboard
     unsubscribers.push(
-      onSnapshot(
-        query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.now() - 48 * 3600 * 1000)),
-        snap => {
-          const list = snap.docs.map(d => incidentFromDoc(d)).filter((r): r is IncidentRecord => r !== null);
-          callbacks.onIncidentsUpdated?.(list);
-          callbacks.onIncidentUpdate?.(list);
-        },
-        refused
-      )
-    );
-
-    // 4. Daily set-ups: two weeks, so that a line's last job is known in the morning
-    unsubscribers.push(
-      follow(db, {
-        name: 'daily_setups',
-        changedField: 'snapshotTimestamp',
-        toRecord: d => {
-          const setup = setupFromDoc(d);
-          return setup && { ...setup, id: d.id };
-        },
-        full: empty => query(collection(db, 'daily_setups'), where('date', '>=', empty ? bangladeshIsoDaysAgo(14) : today)),
-        fullEveryHours: 3,
-        onRecords: list => { callbacks.onSetupsUpdated?.(list); callbacks.onSetupUpdate?.(list); }
+      followIncidents(db, list => {
+        callbacks.onIncidentsUpdated?.(list);
+        callbacks.onIncidentUpdate?.(list);
       }, quiet)
     );
 
     // 5. Weekly BS OQL & NFL AQC
-    unsubscribers.push(
-      onSnapshot(
-        doc(db, 'app_settings', 'demo'),
-        snap => callbacks.onDemoModeUpdated?.(snap.exists() && snap.data()?.enabled === true),
-        refused
-      )
-    );
-
     unsubscribers.push(
       follow(db, {
         name: 'alert_comments',
@@ -1239,13 +1364,16 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       }, quiet)
     );
 
-    // 6. Monthly targets: a small list, and the old Android app saves it without the time field used here
+    // 6. Monthly targets. The old Android app saves them without a time, so those show up with the daily full reading.
     unsubscribers.push(
-      onSnapshot(
-        query(collection(db, 'monthly_targets'), limit(500)),
-        snap => callbacks.onMonthlyTargetsUpdate?.(snap.docs.flatMap(monthlyFromDoc)),
-        refused
-      )
+      follow(db, {
+        name: 'monthly_targets',
+        changedField: 'updatedAt',
+        toRecord: d => ({ id: d.id, months: monthlyFromDoc(d) }),
+        full: everything('monthly_targets', 500),
+        fullEveryHours: 24,
+        onRecords: list => callbacks.onMonthlyTargetsUpdate?.(list.flatMap(t => t.months))
+      }, quiet)
     );
 
     // 7. Users & Pending Registrations / TV Setup Requests
@@ -1306,21 +1434,6 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       )
     );
 
-    // 8. Line Master Active/Inactive Settings
-    unsubscribers.push(
-      onSnapshot(
-        doc(db, 'app_settings', 'line_master'),
-        snap => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (Array.isArray(data?.lines) && callbacks.onLineMasterUpdated) {
-              callbacks.onLineMasterUpdated(data.lines as LineMasterItem[]);
-            }
-          }
-        },
-        refused
-      )
-    );
   } catch (e) {
     console.warn('Error subscribing to Firestore:', e);
   }
