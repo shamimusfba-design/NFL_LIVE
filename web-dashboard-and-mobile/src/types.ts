@@ -247,19 +247,27 @@ export interface LinePerformanceSummary {
   hoursReported?: number;
   targetDue: number;
   output: number | null;
+  /** Minutes of work in the pieces made, and minutes the people were there for */
+  earnedMinutes: number;
+  availableMinutes: number;
+  /** Target of the whole day and its hours. Null when no target is set for that day. */
+  dayPlan: { target: number; hours: number } | null;
   isConfirmedZero: boolean;
   gap: number;
   achievementPct: number | null;
   efficiencyPct: number | null;
   targetEfficiencyPct: number;
   todayOqlPct: number | null;
-  monthlyOqlPct: number;
-  monthlyEfficiencyPct: number;
-  monthlyAchievePct?: number;
-  monthlyDhuPct?: number;
+  /** This month's typed figures. Null when nobody has typed them. */
+  monthlyOqlPct: number | null;
+  monthlyEfficiencyPct: number | null;
+  monthlyDhuPct: number | null;
   auditPassCount?: number;
   auditFailCount?: number;
   dhu: number | null;
+  /** Pieces of the hourly checks. Audits are counted apart and give the OQL. */
+  auditChecked: number;
+  auditDefective: number;
   checkedGarments: number;
   defectiveGarments: number;
   totalDefects: number;
@@ -281,11 +289,10 @@ export interface LinePerformanceSummary {
 export interface FloorKpis {
   todayEfficiencyPct: number;
   targetEfficiencyPct: number;
-  monthlyEfficiencyPct: number;
-  monthlyEfficiencyDelta: number;
-  monthlyAchievePct?: number;
-  monthlyDhuPct?: number;
-  monthlyOqlPct?: number;
+  /** This month's typed figures. Null when nobody has typed them. */
+  monthlyEfficiencyPct: number | null;
+  monthlyDhuPct: number | null;
+  monthlyOqlPct: number | null;
   todayOutputPcs: number;
   todayTargetPcs: number;
   todayTargetDuePcs: number;
@@ -295,10 +302,12 @@ export interface FloorKpis {
   helpersCount: number;
   todayDhuPct: number;
   dhuLimitPct: number;
-  todayOqlPct: number;
+  /** From audits only. Null when there was no audit. */
+  todayOqlPct: number | null;
   oqlCommitmentPct: number;
-  bsQaOqlPct: number;
-  friPassRatePct: number;
+  bsQaOqlPct: number | null;
+  auditChecked: number;
+  auditDefective: number;
   checkedGarments: number;
   defectiveGarments: number;
   totalDefects: number;

@@ -383,7 +383,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Today OQL %</div>
-              <div className="text-2xl font-black text-sky-600">{kpis.todayOqlPct}%</div>
+              <div className="text-2xl font-black text-sky-600">{kpis.todayOqlPct === null ? '—' : `${kpis.todayOqlPct}%`}</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Pass Rate (Week)</div>
@@ -540,7 +540,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <td className="py-2 px-3 font-black text-[#002D62]">{l.lineId}</td>
                         <td className="py-2 px-3 text-right">{l.checkedGarments}</td>
                         <td className="py-2 px-3 text-right">{l.defectiveGarments}</td>
-                        <td className="py-2 px-3 text-right font-bold">{l.todayOqlPct ?? '—'}%</td>
+                        <td className="py-2 px-3 text-right font-bold">{l.todayOqlPct === null ? '—' : `${l.todayOqlPct}%`}</td>
                         <td className="py-2 px-3 text-right font-bold">{l.dhu ?? '—'}%</td>
                         <td className="py-2 px-3 text-right font-black text-amber-700">{l.sewBal}</td>
                         <td className="py-2 px-3 text-right font-black text-sky-700">{l.spotBal}</td>

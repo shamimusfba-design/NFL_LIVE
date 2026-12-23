@@ -509,19 +509,12 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
   const productions: ProductionEntryRecord[] = [];
   const qualities: QualityEntryRecord[] = [];
 
-  const demoSlots = [
-    '08:00 - 09:00',
-    '09:00 - 10:00',
-    '10:00 - 11:00',
-    '11:00 - 12:00',
-    '12:00 - 13:00',
-    '14:00 - 15:00',
-    '15:00 - 16:00'
-  ];
-
   ALL_FACTORY_LINES.filter(l => l.isActive).forEach((line, idx) => {
     const styleObj = STANDARD_STYLES[idx % STANDARD_STYLES.length];
-    const dailyTarget = 480 + (idx % 6) * 40;
+    // Hours of the line's own shift, so far
+    const demoSlots = hourOptionsForLine(line.id).slice(0, 7).map(h => h.key);
+    // Iron and packing work for the whole floor, not for one line.
+    const dailyTarget = (480 + (idx % 6) * 40) * (isFinishingUnit(line.id) ? 15 : 1);
     const hourlyTarget = Math.round(dailyTarget / 8);
 
     targets.push({

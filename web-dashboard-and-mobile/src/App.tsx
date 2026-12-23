@@ -703,9 +703,11 @@ export default function App() {
       qualities,
       incidents,
       todayIso,
-      selectedPeriod
+      selectedPeriod,
+      monthlyTargets,
+      targets
     );
-  }, [targetedConfigs, productions, qualities, incidents, todayIso, selectedPeriod]);
+  }, [targetedConfigs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets, targets]);
 
   const floorKpis = useMemo(() => {
     return CalculationEngine.computeFloorKpis(
@@ -714,9 +716,10 @@ export default function App() {
       monthlyTargets,
       sewingView,
       floorTotals,
-      todayIso
+      todayIso,
+      selectedPeriod
     );
-  }, [lineSummaries, incidents, monthlyTargets, sewingView, floorTotals, todayIso]);
+  }, [lineSummaries, incidents, monthlyTargets, sewingView, floorTotals, todayIso, selectedPeriod]);
 
   const floorBenchmarks = useMemo(() => {
     const scopes: Array<{ id: FloorId; label: string }> = [
@@ -733,13 +736,15 @@ export default function App() {
         qualities,
         incidents,
         todayIso,
-        selectedPeriod
+        selectedPeriod,
+        monthlyTargets,
+        targets
       );
-      const k = CalculationEngine.computeFloorKpis(sums, incidents, monthlyTargets, sc.id, floorTotals, todayIso);
+      const k = CalculationEngine.computeFloorKpis(sums, incidents, monthlyTargets, sc.id, floorTotals, todayIso, selectedPeriod);
       return {
         floor: sc.label,
         todayEff: k.todayEfficiencyPct,
-        monthEff: k.monthlyEfficiencyPct
+        monthEff: k.monthlyEfficiencyPct ?? 0
       };
     });
   }, [lines, targets, productions, qualities, incidents, monthlyTargets, todayIso, selectedPeriod, isDemoMode, floorTotals]);
@@ -769,7 +774,7 @@ export default function App() {
           productions.some(p => !p.isDemo && p.lineId === c.lineId && CalculationEngine.isDateInPeriod(p.date, todayIso, selectedPeriod)) ||
           qualities.some(q => !q.isDemo && q.lineId === c.lineId && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
       );
-      const sums = CalculationEngine.computeLineSummaries(cfgs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets);
+      const sums = CalculationEngine.computeLineSummaries(cfgs, productions, qualities, incidents, todayIso, selectedPeriod, monthlyTargets, targets);
       const target = sums.reduce((a, x) => a + (x.target || 0), 0);
       const output = sums.reduce((a, x) => a + (x.output || 0), 0);
       const checked = sums.reduce((a, x) => a + (x.checkedGarments || 0), 0);

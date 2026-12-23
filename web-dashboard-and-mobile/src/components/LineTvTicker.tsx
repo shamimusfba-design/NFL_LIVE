@@ -3,7 +3,7 @@ import { LineStation, LineTvStats } from '../services/lineTvStats';
 import { nptName } from '../data/masterData';
 import { DHU_LIMIT, TONE_KEY, Tone, auditTone, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, nptItemTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
-interface News { text: string; tone: Tone }
+export interface News { text: string; tone: Tone }
 
 const POINTS: Array<{ id: LineStation; label: string }> = [
   { id: 'INLINE', label: 'In line' },
@@ -56,8 +56,9 @@ const SPEED = 6;
 const LETTER = 0.95;
 
 /** News that moves from the left edge to the right. It stays through slide changes, so every item gets its turn. */
-export const LineTvTicker: React.FC<{ stats: LineTvStats }> = ({ stats }) => {
-  const news = useMemo(() => lineNews(stats), [stats]);
+export const LineTvTicker: React.FC<{ stats: LineTvStats }> = ({ stats }) => <NewsTicker news={useMemo(() => lineNews(stats), [stats])} />;
+
+export const NewsTicker: React.FC<{ news: News[] }> = ({ news }) => {
   if (news.length === 0) return null;
   const width = news.reduce((a, n) => a + n.text.length * LETTER + 5, 0);
   // Two equal halves make the loop seamless, so one half must be wider than the screen.

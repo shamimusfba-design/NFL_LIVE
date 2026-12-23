@@ -41,7 +41,7 @@ interface TileProps {
   bar?: number | null;
 }
 
-const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar }) => (
+export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar }) => (
   <div className={`ltv-tile ltv-${tone || hue}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
@@ -54,7 +54,7 @@ const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, ton
   </div>
 );
 
-const Row: React.FC<{ size: number; columns: string; className?: string; children: React.ReactNode }> = ({ size, columns, className = '', children }) => (
+export const Row: React.FC<{ size: number; columns: string; className?: string; children: React.ReactNode }> = ({ size, columns, className = '', children }) => (
   <div className={`ltv-row ${className}`} style={{ flex: `${size} 1 0`, gridTemplateColumns: columns }}>{children}</div>
 );
 const equal = (n: number) => `repeat(${n}, minmax(0, 1fr))`;
@@ -131,8 +131,8 @@ const HourTable: React.FC<{ stats: LineTvStats; mode: LineTvMode; height: number
 };
 
 /** One column per hour, coloured by result, with the target or limit drawn across it. The table beside it holds the same numbers. */
-const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: number; value: number | null; tone: Tone }>; mark: number | null; format: (v: number | null) => string; /** Shows the target as a pale column behind every hour */ ghost?: boolean }> = ({ title, lineLabel, rows, mark, format, ghost }) => {
-  const top = Math.max(mark || 0, ...rows.map(r => r.value || 0)) * 1.15 || 1;
+export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: number; value: number | null; tone: Tone; /** This hour's own target, when the hours differ */ target?: number }>; mark: number | null; format: (v: number | null) => string; /** Shows the target as a pale column behind every hour */ ghost?: boolean }> = ({ title, lineLabel, rows, mark, format, ghost }) => {
+  const top = Math.max(mark || 0, ...rows.map(r => Math.max(r.value || 0, r.target || 0))) * 1.15 || 1;
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
@@ -140,7 +140,7 @@ const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: 
         {mark !== null && <div className="ltv-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
         {rows.map((r, i) => (
           <div key={r.no} className="ltv-col">
-            {mark !== null && ghost && <div className="ltv-ghost" style={{ height: `${(mark / top) * 100}%` }} />}
+            {ghost && (r.target ?? mark) !== null && <div className="ltv-ghost" style={{ height: `${((r.target ?? mark)! / top) * 100}%` }} />}
             {r.value !== null && (
               <div className={`ltv-bar ltv-${r.tone || 'slate'}`} style={{ height: `${(r.value / top) * 100}%`, animationDelay: `${0.25 + i * 0.07}s` }}>
                 {rows.length <= 10 && <b>{format(r.value)}</b>}
