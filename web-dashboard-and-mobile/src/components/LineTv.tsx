@@ -300,8 +300,9 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
     </Row>
   );
   const table = (height: number) => <HourTable stats={s} mode={mode} height={height} currentHour={currentHour} effTone={effTone} />;
+  const hourTargets = new Set(s.hours.map(h => h.target));
   const outputChart = (
-    <HourChart ghost title="Output by hour" lineLabel="Target" mark={s.hours[0]?.target ?? null} format={num}
+    <HourChart ghost title="Output by hour" lineLabel={hourTargets.size > 1 ? 'Average target' : 'Target'} mark={hourTargets.size > 1 && s.dayTarget ? Math.round(s.dayTarget / s.plannedHours) : s.hours[0]?.target ?? null} format={num}
       rows={s.hours.map(h => ({ no: h.no, value: h.output, tone: perfTone(h.performancePct) }))} />
   );
   const stoppage = <Tile icon="clock" label="NPT today" value={s.stoppedMinutes} format={v => `${num(v)} min`} tone={s.openStoppages.length > 0 ? 'bad' : s.stoppedMinutes === 0 ? 'good' : nptTone(s.nptPct) || 'warn'} />;
@@ -426,10 +427,10 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
     <header className="ltv-head">
       <div className="ltv-sign"><Icon name="machine" />Line {lineId}</div>
       <div className="ltv-facts">
-        <div className="ltv-fact"><span>Job no</span><b>{stats?.jobNo || '—'}</b></div>
+        <div className="ltv-fact"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
         <div className="ltv-fact"><span>Style no</span><b>{stats?.styleNo || '—'}</b></div>
         {stats?.item && <div className="ltv-fact"><span>Item</span><b>{stats.item}</b></div>}
-        {stats?.smv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.smv}</b></div>}
+        {stats?.jobSmv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.jobSmv}</b></div>}
         {stats?.manpower && <div className="ltv-fact ltv-firm"><span>Manpower</span><b>{stats.manpower}</b></div>}
         {stats && <div className="ltv-fact ltv-firm ltv-plan"><span>Planned today</span><b>{stats.hasTargetToday ? `${stats.plannedHours} hours` : 'Not set'}</b></div>}
       </div>

@@ -8,6 +8,7 @@ import {
   isDepartmentFloor, isFinishingUnit, nptCategoriesFor, nptName, qualityKindOf
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
+import { PlannedJob, expectedJobAt, jobInHour, jobsOf, sameJob, withInput } from '../services/lineJobs';
 
 type Job = 'OUTPUT' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
 
@@ -91,15 +92,15 @@ const OutputForm: React.FC<{ saved?: ProductionEntryRecord; target: number; onSa
 };
 
 /** Pieces that have gone into the line for the running job. It is one running total, not an hourly number. */
-const InputTotal: React.FC<{ setup: LineTargetConfig; onSave: (qty: number) => void }> = ({ setup, onSave }) => {
-  const [qty, setQty] = useState(setup.inputQty ? String(setup.inputQty) : '');
+const InputTotal: React.FC<{ lineJob: PlannedJob; onSave: (qty: number) => void }> = ({ lineJob, onSave }) => {
+  const [qty, setQty] = useState(lineJob.inputQty ? String(lineJob.inputQty) : '');
   const n = whole(qty);
   return (
     <form className={`${card} mt-3`} onSubmit={e => { e.preventDefault(); if (n !== null) onSave(n); }}>
-      <label htmlFor="qe-input" className={label}>Total input so far, job {setup.jobNo}</label>
+      <label htmlFor="qe-input" className={label}>Total input so far, job {lineJob.jobNo}</label>
       <div className="flex gap-2">
         <input id="qe-input" inputMode="numeric" autoComplete="off" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} className={textInput} />
-        <button type="submit" disabled={n === null || n === setup.inputQty} className="h-12 shrink-0 rounded-xl bg-slate-800 px-4 text-sm font-black text-white disabled:bg-slate-300 disabled:text-slate-600">Save input</button>
+        <button type="submit" disabled={n === null || n === lineJob.inputQty} className="h-12 shrink-0 rounded-xl bg-slate-800 px-4 text-sm font-black text-white disabled:bg-slate-300 disabled:text-slate-600">Save input</button>
       </div>
       <p className="mt-1 text-xs font-semibold text-slate-600">Change it only when new input goes into the line.</p>
     </form>
@@ -320,6 +321,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const [job, setJob] = useState<Job | undefined>(() => (jobs.find(j => j.id === remembered.job) || jobs.find(j => j.id === usualJob(user)) || jobs[0])?.id);
   const [lineId, setLineId] = useState(() => (myLines.find(l => l.id === remembered.line) || myLines[0])?.id || '');
   const [pickedHour, setPickedHour] = useState<number | null>(null);
+  const [pickedJob, setPickedJob] = useState<{ at: string; jobNo: string; styleNo: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -351,6 +353,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const running = options.find(o => startOf(o) === clockHour)?.no;
   const missing = options.filter(o => o.no <= Math.min(finished, planned) && !isSaved(o.no)).map(o => o.no);
   const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
+  // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
+  const lineJobs = setup && setup.hourlyTargetPcs > 0 ? jobsOf(setup) : [];
+  const hourEntry = outputIn(hour);
+  const usualLineJob = lineJobs.length > 0 ? (hourEntry ? jobInHour(lineJobs, hour, hourEntry) : expectedJobAt(lineJobs, hour, outputIn(hour - 1))) : undefined;
+  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualLineJob;
   const shownHours = options.filter(o => o.no <= Math.max(planned, running ?? 0, hour) || isSaved(o.no));
   const hourName = options[hour - 1]?.label || '';
 
@@ -360,7 +367,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     setPickedHour(null);
     document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
   };
-  const base = () => ({ lineId, floor: line!.floor as PhysicalFloor, date: today, hourSlot: options[hour - 1].key, styleNumber: setup?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
+  const base = () => ({ lineId, floor: line!.floor as PhysicalFloor, date: today, hourSlot: options[hour - 1].key, styleNumber: lineJob?.item || setup?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
 
   const lineChecks = useMemo(() => qualities.filter(q => q.lineId === lineId), [qualities, lineId]);
   const defectNames = useMemo(() => {
@@ -407,7 +414,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   return own.length > 0 && <optgroup key={f} label={f}>{own.map(l => <option key={l.id} value={l.id}>{l.id}</option>)}</optgroup>;
                 })}
               </select>
-              <span className="min-w-0 text-sm font-bold text-slate-700">{setup ? [setup.jobNo && `Job ${setup.jobNo}`, setup.styleNo, setup.styleNumber].filter(Boolean).join(', ') : 'No target set today'}</span>
+              <span className="min-w-0 text-sm font-bold text-slate-700">{lineJob ? [lineJob.jobNo && `Job ${lineJob.jobNo}`, lineJob.styleNo, lineJob.item].filter(Boolean).join(', ') : 'No target set today'}</span>
             </div>
 
             {done && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
@@ -433,10 +440,22 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
             {job === 'OUTPUT' && (
               <>
-                <OutputForm key={formKey} saved={record as ProductionEntryRecord | undefined} target={setup?.hourlyTargetPcs || 0}
-                  onSave={qty => { onSaveProduction({ ...base(), outputQty: qty, isConfirmedZero: qty === 0 }); saved(`${hourName}: ${qty} pieces.`); }} />
-                {setup?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
-                  <InputTotal key={`${lineId}|${setup.inputQty}`} setup={setup} onSave={qty => { onSaveSetup({ ...setup, inputQty: qty }); saved(`total input ${qty} pieces.`); }} />
+                {lineJobs.length > 1 && (
+                  <div className={`${card} mb-3`} role="group" aria-label="Job sewn in this hour">
+                    <p className={label}>Job sewn in this hour</p>
+                    <div className="flex flex-wrap gap-2">
+                      {lineJobs.map((j, i) => (
+                        <button key={i} type="button" aria-pressed={j === lineJob} className={chip(j === lineJob)} onClick={() => setPickedJob({ at: `${lineId}|${hour}`, jobNo: j.jobNo, styleNo: j.styleNo })}>
+                          {[j.jobNo, j.styleNo || j.item].filter(Boolean).join(', ')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <OutputForm key={formKey} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
+                  onSave={qty => { onSaveProduction({ ...base(), ...(lineJobs.length > 1 && lineJob ? { jobNo: lineJob.jobNo, styleNo: lineJob.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 }); saved(`${hourName}: ${qty} pieces.`); }} />
+                {setup && lineJob?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
+                  <InputTotal key={`${lineId}|${lineJob.jobNo}|${lineJob.styleNo}|${lineJob.inputQty}`} lineJob={lineJob} onSave={qty => { onSaveSetup(withInput(setup, lineJob, qty)); saved(`total input ${qty} pieces.`); }} />
                 )}
               </>
             )}

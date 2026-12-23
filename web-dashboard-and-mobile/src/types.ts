@@ -48,6 +48,28 @@ export interface LineMasterItem {
   notes?: string;
 }
 
+/** One job in a sewing line's day. Jobs run one after another, each for its own hours. */
+export interface LineJob {
+  jobNo: string;
+  buyer: string;
+  /** Buyer style number */
+  styleNo: string;
+  item: string;
+  smv: number;
+  hours: number;
+  targetPct: number;
+  operators: number;
+  helpers: number;
+  finishing: number;
+  reqOperators: number;
+  reqHelpers: number;
+  orderQty: number;
+  /** Total pieces of this job given to the line up to now */
+  inputQty: number;
+  /** Pieces this line had already made of the job before its Job No was first entered here */
+  earlierOutputQty: number;
+}
+
 export interface LineTargetConfig {
   lineId: string;
   floor: PhysicalFloor;
@@ -75,6 +97,8 @@ export interface LineTargetConfig {
   inputQty?: number;
   /** Pieces this line had already made of the job before its Job No was first entered here */
   earlierOutputQty?: number;
+  /** Every job of the day in running order. The fields above then hold the day's totals and averages. */
+  jobs?: LineJob[];
   isDemo?: boolean;
 }
 
@@ -116,6 +140,9 @@ export interface ProductionEntryRecord {
   hourSlot: string;
   styleNumber: string;
   outputQty: number;
+  /** The job sewn in this hour, when the line has more than one today */
+  jobNo?: string;
+  styleNo?: string;
   isConfirmedZero: boolean;
   remarks?: string;
   reportedBy: string;
@@ -211,6 +238,8 @@ export interface LinePerformanceSummary {
   styleNumber: string;
   smv: number;
   hourlyTarget: number;
+  /** Target of each hour of today, first hour first. Differs from hourlyTarget when the line changes job. */
+  hourTargets?: number[];
   target: number;
   dailyTarget?: number;
   hoursReported?: number;
@@ -241,6 +270,7 @@ export interface LinePerformanceSummary {
   operators: number;
   machines: number;
   helpers: number;
+  finishing: number;
   reportingStatus: 'Complete' | 'Not reported' | 'In Progress';
   openIncidentsCount: number;
   lastUpdate: string;

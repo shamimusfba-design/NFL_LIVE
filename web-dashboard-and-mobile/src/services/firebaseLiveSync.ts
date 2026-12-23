@@ -35,6 +35,7 @@ import {
   Firestore
 } from 'firebase/firestore';
 import {
+  LineJob,
   LineTargetConfig,
   ProductionEntryRecord,
   QualityEntryRecord,
@@ -737,6 +738,7 @@ function productionFromDoc(d: QueryDocumentSnapshot): ProductionEntryRecord | nu
     hourSlot: normalizeHourSlot24h(String(data.hourSlot)),
     styleNumber: String(data.styleNumber || ''),
     outputQty: Number(data.outputQty || 0),
+    ...(data.jobNo ? { jobNo: String(data.jobNo), styleNo: String(data.styleNo || '') } : {}),
     isConfirmedZero: Boolean(data.isConfirmedZero),
     remarks: String(data.remarks || ''),
     reportedBy: String(data.modifiedBy || 'Production Reporter'),
@@ -792,6 +794,16 @@ function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
   };
 }
 
+function jobFromDoc(j: any): LineJob {
+  const n = (v: unknown) => Number(v) || 0;
+  return {
+    jobNo: String(j?.jobNo || ''), buyer: String(j?.buyer || ''), styleNo: String(j?.styleNo || ''), item: String(j?.item || ''),
+    smv: n(j?.smv), hours: n(j?.hours), targetPct: n(j?.targetPct),
+    operators: n(j?.operators), helpers: n(j?.helpers), finishing: n(j?.finishing), reqOperators: n(j?.reqOperators), reqHelpers: n(j?.reqHelpers),
+    orderQty: n(j?.orderQty), inputQty: n(j?.inputQty), earlierOutputQty: n(j?.earlierOutputQty)
+  };
+}
+
 function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
   const data = d.data();
   if (!data.lineId || !data.date) return null;
@@ -818,6 +830,7 @@ function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
     orderQty: Number(data.orderQty || 0),
     inputQty: Number(data.inputQty || 0),
     earlierOutputQty: Number(data.earlierOutputQty || 0),
+    jobs: Array.isArray(data.jobs) ? data.jobs.map(jobFromDoc) : undefined,
     isDemo: false
   };
 }
@@ -1236,6 +1249,7 @@ export async function pushProductionToCloud(entry: ProductionEntryRecord): Promi
         hourSlot: normSlot,
         styleNumber: entry.styleNumber,
         outputQty: entry.outputQty,
+        ...(entry.jobNo ? { jobNo: entry.jobNo, styleNo: entry.styleNo || '' } : {}),
         remarks: entry.remarks || '',
         timestamp: entry.timestamp,
         revision: entry.revision,
@@ -1526,6 +1540,7 @@ export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean
               earlierOutputQty: setup.earlierOutputQty || 0
             }
           : {}),
+        ...(setup.jobs ? { jobs: setup.jobs } : {}),
         snapshotTimestamp: Date.now()
       },
       { merge: true }

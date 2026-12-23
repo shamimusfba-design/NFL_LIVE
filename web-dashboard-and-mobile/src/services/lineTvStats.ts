@@ -1,4 +1,5 @@
 import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
+import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, sameJob } from './lineJobs';
 import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** The day's plan when no target is set. */
@@ -68,8 +69,14 @@ export interface LineTvStats {
   neededPerHour: number | null;
   /** Day total if the line keeps today's average hour */
   expectedDayOutput: number | null;
+  /** The day's average, weighted by pieces when the line sews more than one job */
   smv: number | null;
+  /** SMV of the running job */
+  jobSmv: number | null;
+  /** Manpower of the running job */
   manpower: number | null;
+  /** Today's jobs in running order. Empty when no target is set. */
+  jobs: Array<{ jobNo: string; styleNo: string; smv: number; hours: number; target: number; running: boolean }>;
   checkedPcs: number | null;
   defectivePcs: number | null;
   qcPassPct: number | null;
@@ -107,7 +114,6 @@ export interface LineTvStats {
 
 const sum = <T>(list: T[], pick: (x: T) => number | undefined): number => list.reduce((a, x) => a + (pick(x) || 0), 0);
 const pct = (part: number, whole: number): number | null => (whole > 0 ? (part / whole) * 100 : null);
-const manpowerOf = (t: LineTargetConfig) => t.operatorsCount + t.helpersCount + (t.finishingStaffCount ?? 0);
 
 /** DHU comes from hourly QC checks only, OQL from audits only. The two are never mixed. */
 const dhuOf = (qc: QualityEntryRecord[]) => pct(sum(qc, q => q.totalDefects), sum(qc, q => q.checkedGarments));
@@ -117,18 +123,12 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
 }
 
+type DayPlan = { date: string; jobs: PlannedJob[] };
+
 /** Earned minutes / available minutes over many days, added up first and divided once. */
-function efficiencyOver(setups: LineTargetConfig[], productions: ProductionEntryRecord[]): number | null {
-  let earned = 0;
-  let available = 0;
-  setups.forEach(t => {
-    const day = productions.filter(p => p.date === t.date);
-    const manpower = manpowerOf(t);
-    if (day.length === 0 || !(t.smv > 0) || !(manpower > 0)) return;
-    earned += sum(day, p => p.outputQty) * t.smv;
-    available += manpower * 60 * new Set(day.map(p => p.hourSlot)).size;
-  });
-  return pct(earned, available);
+function efficiencyOver(plans: DayPlan[], lineId: string, productions: ProductionEntryRecord[], only?: (j: PlannedJob) => boolean): number | null {
+  const days = plans.map(d => dayActuals(d.jobs, lineId, productions.filter(p => p.date === d.date), only));
+  return pct(sum(days, d => d.earned), sum(days, d => d.available));
 }
 
 /** Defects per 100 pieces, worst defects and worst operators of one check point. `week` holds the last 7 days. */
@@ -185,21 +185,14 @@ export function computeLineTvStats(
   });
 
   const today = setups.find(t => t.date === todayIso && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0));
-  // The Android form knows nothing about jobs, so a set-up without a Job No keeps the last one.
-  const job = setups.find(t => t.jobNo);
-  const jobNo = job?.jobNo || '';
-
-  // ---- the running job: every day back to the last day that had a different job ----
-  let jobSetups: LineTargetConfig[] = [];
-  let jobProductions: ProductionEntryRecord[] = [];
-  if (jobNo) {
-    const previousJob = setups.find(t => t.jobNo && t.jobNo !== jobNo);
-    const firstDay = setups
-      .filter(t => t.jobNo === jobNo && (!previousJob || t.date > previousJob.date))
-      .reduce((min, t) => (t.date < min ? t.date : min), todayIso);
-    jobSetups = setups.filter(t => t.date >= firstDay);
-    jobProductions = productions.filter(p => p.date >= firstDay);
-  }
+  // ---- every day's jobs, oldest day first. The Android form knows nothing about jobs, so a day without a Job No keeps the last one. ----
+  let lastJob: PlannedJob | undefined;
+  const plans: DayPlan[] = [...setups].reverse().map(t => {
+    const before = lastJob;
+    const jobs = jobsOf(t).map(j => (j.jobNo || !before ? j : { ...j, jobNo: before.jobNo, styleNo: before.styleNo, orderQty: before.orderQty, inputQty: before.inputQty, earlierOutputQty: before.earlierOutputQty }));
+    if (jobs[jobs.length - 1].jobNo) lastJob = jobs[jobs.length - 1];
+    return { date: t.date, jobs };
+  });
   const month = todayIso.slice(0, 7);
 
   // ---- today, hour by hour ----
@@ -210,16 +203,33 @@ export function computeLineTvStats(
   const checks = onToday(ofKind('END'));
   const inline = onToday(ofKind('INLINE'));
   const audits = onToday(ofKind('AUDIT'));
-  const hourly = today ? today.hourlyTargetPcs || Math.round(today.dailyTargetPcs / (today.totalShiftHours || NORMAL_HOURS)) : 0;
-  const manpower = today ? manpowerOf(today) : 0;
-  const hourEfficiency = (output: number, hours: number) =>
-    today && today.smv > 0 ? pct(output * today.smv, manpower * 60 * hours) : null;
+  const todayJobs = (today && plans.find(d => d.date === todayIso)?.jobs) || [];
+  const entryAt = (no: number) => prods.find(p => hourNoOfSlot(lineId, p.hourSlot) === no);
+  const jobAt = (no: number): PlannedJob | undefined => {
+    if (todayJobs.length === 0) return undefined;
+    const entry = entryAt(no);
+    return entry ? jobInHour(todayJobs, no, entry) : expectedJobAt(todayJobs, no, entryAt(no - 1));
+  };
 
   const plannedHours = today?.totalShiftHours || NORMAL_HOURS;
 
   const options = hourOptionsForLine(lineId);
   const lastWorked = Math.max(0, ...[...prods, ...checks, ...inline, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));
   const rowCount = Math.min(options.length, Math.max(Math.ceil(plannedHours), lastWorked));
+
+  const lastEntered = Math.max(0, ...prods.map(p => hourNoOfSlot(lineId, p.hourSlot) ?? 0));
+  const running = jobAt(lastEntered < plannedHours ? lastEntered + 1 : lastEntered) || lastJob;
+  const jobNo = running?.jobNo || '';
+  const ofRunning = (j: { jobNo?: string; styleNo?: string }) => Boolean(running) && sameJob(j, running!);
+  /** Pieces of the running job. A day without a set-up counts for the job of the day before it. */
+  const jobPieces = () => {
+    const byDate = new Map(plans.map(d => [d.date, d.jobs]));
+    return Array.from(new Set(productions.map(p => p.date))).reduce((a, date) => {
+      const day = productions.filter(p => p.date === date);
+      const jobs = byDate.get(date) || plans.filter(d => d.date < date).slice(-1).map(d => d.jobs[d.jobs.length - 1]);
+      return jobs.length > 0 ? a + dayActuals(jobs, lineId, day, ofRunning).output : a;
+    }, 0);
+  };
 
   let hoursReported = 0;
   let totalOutput = 0;
@@ -234,6 +244,7 @@ export function computeLineTvStats(
     const reported = p.length > 0;
     const checkedIn = q.length > 0;
     const output = sum(p, x => x.outputQty);
+    const job = jobAt(opt.no);
     if (reported) {
       hoursReported += 1;
       totalOutput += output;
@@ -250,10 +261,10 @@ export function computeLineTvStats(
       no: opt.no,
       label: opt.label,
       reported,
-      target: hourly > 0 ? hourly : null,
+      target: job?.hourly || null,
       output: reported ? output : null,
-      efficiencyPct: reported ? hourEfficiency(output, 1) : null,
-      performancePct: reported ? pct(output, hourly) : null,
+      efficiencyPct: reported && job && job.smv > 0 ? pct(output * job.smv, crewOf(job) * 60) : null,
+      performancePct: reported ? pct(output, job?.hourly || 0) : null,
       checkedIn,
       dhuPct: { INLINE: dhuOf(inHour(inline)), END: dhuOf(q), AUDIT: dhuOf(inHour(audits)) },
       oqlPct: oqlOf(inHour(audits)),
@@ -289,7 +300,7 @@ export function computeLineTvStats(
     byCause.set(i.category, { minutes: cur.minutes + minutes, lost: cur.lost + minutes * Math.max(1, i.affectedManpower || 0) });
   });
   const lostMinutes = sum(Array.from(byCause.values()), c => c.lost);
-  const workedMinutes = manpower * 60 * hoursReported;
+  const workedMinutes = sum(hours.filter(h => h.reported), h => { const j = jobAt(h.no); return j ? crewOf(j) * 60 : 0; });
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const at = new Date(Date.parse(`${todayIso}T00:00:00Z`) - (6 - i) * 86400000);
@@ -297,14 +308,15 @@ export function computeLineTvStats(
     const on = (kind: QualityKind) => ofKind(kind).filter(q => q.date === date);
     return {
       label: at.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
-      efficiencyPct: efficiencyOver(setups.filter(t => t.date === date), productions),
+      efficiencyPct: efficiencyOver(plans.filter(d => d.date === date), lineId, productions),
       dhuInline: dhuOf(on('INLINE')),
       dhuEnd: dhuOf(on('END')),
       oql: oqlOf(on('AUDIT'))
     };
   });
 
-  const dayTarget = today ? today.dailyTargetPcs || hourly * plannedHours : null;
+  const dayTarget = today ? today.dailyTargetPcs || today.hourlyTargetPcs * plannedHours : null;
+  const targetDue = sum(hours, h => (h.reported ? h.target || 0 : 0));
   const hoursLeft = plannedHours - hoursReported;
   const auditResults = audits.map(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult));
 
@@ -313,18 +325,20 @@ export function computeLineTvStats(
     floor,
     hasTargetToday: Boolean(today),
     jobNo,
-    styleNo: job?.styleNo || '',
-    item: (today || setups[0])?.styleNumber || '',
-    orderQty: job?.orderQty || null,
-    inputQty: job?.inputQty || null,
-    outputQty: jobNo ? (job?.earlierOutputQty || 0) + sum(jobProductions, p => p.outputQty) : null,
+    styleNo: running?.styleNo || '',
+    item: (today ? running?.item : setups[0]?.styleNumber) || '',
+    orderQty: running?.orderQty || null,
+    inputQty: running?.inputQty || null,
+    outputQty: jobNo ? running!.earlierOutputQty + jobPieces() : null,
     todayOutput: hoursReported > 0 ? totalOutput : null,
-    todayTargetDue: hoursReported > 0 && hourly > 0 ? hourly * hoursReported : null,
+    todayTargetDue: targetDue > 0 ? targetDue : null,
     dayTarget,
     neededPerHour: dayTarget !== null && hoursLeft > 0 ? Math.max(0, Math.ceil((dayTarget - totalOutput) / hoursLeft)) : null,
     expectedDayOutput: hoursReported > 0 ? Math.round((totalOutput / hoursReported) * Math.max(plannedHours, hoursReported)) : null,
     smv: today?.smv || null,
-    manpower: manpower || null,
+    jobSmv: (today && running?.smv) || null,
+    manpower: (today && running && crewOf(running)) || null,
+    jobs: todayJobs.map(j => ({ jobNo: j.jobNo, styleNo: j.styleNo, smv: j.smv, hours: j.hours, target: j.hourly * j.hours, running: j === running })),
     checkedPcs: checks.length > 0 ? checked : null,
     defectivePcs: checks.length > 0 ? sum(checks, q => q.defectiveGarments) : null,
     qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),
@@ -341,11 +355,11 @@ export function computeLineTvStats(
       .filter(i => i.status !== 'RESOLVED')
       .map(i => ({ id: i.id, category: i.category, description: i.description, minutes: minutesFrom(i.startTimeMillis, i) })),
     targetEfficiencyPct: today?.targetEfficiencyPct ?? null,
-    todayEfficiencyPct: hoursReported > 0 ? hourEfficiency(totalOutput, hoursReported) : null,
-    todayPerformancePct: hoursReported > 0 ? pct(totalOutput, hourly * hoursReported) : null,
+    todayEfficiencyPct: efficiencyOver(plans.filter(d => d.date === todayIso && today), lineId, prods),
+    todayPerformancePct: hoursReported > 0 ? pct(totalOutput, targetDue) : null,
     upToDateEfficiencyPct: jobNo
-      ? efficiencyOver(jobSetups, jobProductions)
-      : efficiencyOver(setups.filter(t => t.date.startsWith(month)), productions),
+      ? efficiencyOver(plans, lineId, productions, ofRunning)
+      : efficiencyOver(plans.filter(d => d.date.startsWith(month)), lineId, productions),
     upToDateScope: jobNo ? 'JOB' : 'MONTH',
     stations: {
       INLINE: stationStats(ofKind('INLINE'), todayIso),

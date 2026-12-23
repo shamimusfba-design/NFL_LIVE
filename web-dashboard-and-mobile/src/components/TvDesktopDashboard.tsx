@@ -20,7 +20,9 @@ import {
 import { HourlyWallboardBucket, FinishingFloorSummary } from '../services/calculationEngine';
 import { formatHourSlot12h,
   hourLabelOfSlot, isAuditEntry, floorMatches, lineDisplayName, isDepartmentFloor, unitWord,
-  AUDIT_PASS_OQL_PCT, auditResultOf, getBangladeshTodayIso, hourOptionsForLine, normalizeHourSlot24h } from '../data/masterData';
+  AUDIT_PASS_OQL_PCT, auditResultOf, getBangladeshTodayIso, hourOptionsForLine, normalizeHourSlot24h,
+  hourNoOfSlot
+} from '../data/masterData';
 import { CalculationEngine as CalcForPeriod } from '../services/calculationEngine';
 import { NflLogo } from './NflLogo';
 import { isClientDemoSession } from '../data/clientDemo';
@@ -1478,7 +1480,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                       <td className="p-2 font-black whitespace-nowrap" style={{ color: WB_THEME.BLUE }}>
                         {r.label}
                       </td>
-                      <td className="p-2 text-right font-black whitespace-nowrap" style={{ color: r.output !== null ? (r.output >= deepDiveLine.hourlyTarget ? WB_THEME.GREEN : WB_THEME.AMBER) : WB_THEME.MUTED }}>
+                      <td className="p-2 text-right font-black whitespace-nowrap" style={{ color: r.output !== null ? (r.output >= (deepDiveLine.hourTargets?.[(hourNoOfSlot(deepDiveLine.lineId, r.slotKey) ?? 0) - 1] ?? deepDiveLine.hourlyTarget) ? WB_THEME.GREEN : WB_THEME.AMBER) : WB_THEME.MUTED }}>
                         {r.output !== null ? `${r.output} pcs` : '—'}
                       </td>
                       <td className="p-2 text-right font-semibold whitespace-nowrap">

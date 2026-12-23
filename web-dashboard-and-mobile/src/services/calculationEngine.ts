@@ -11,6 +11,7 @@ import {
   FloorKpis,
   FloorManpowerRecord
 } from '../types';
+import { dayActuals, jobsOf, plannedJobAt } from './lineJobs';
 import {
   STANDARD_HOUR_SLOTS,
   floorMatches,
@@ -88,7 +89,8 @@ export class CalculationEngine {
           finishingStaffCount: target?.finishingStaffCount || 0,
           includeHelpersInEfficiency: true,
           workingHoursSoFar: target?.workingHoursSoFar || 8,
-          totalShiftHours: target?.totalShiftHours || 8
+          totalShiftHours: target?.totalShiftHours || 8,
+          jobs: target?.jobs
         };
       })
       .filter(cfg => !onlyConfiguredOrReported || cfg.dailyTargetPcs > 0 || true);
@@ -131,12 +133,16 @@ export class CalculationEngine {
           ? Math.round(config.dailyTargetPcs / 8)
           : 0;
 
+      // A line with several jobs today is measured hour by hour against the job sewn in that hour.
+      const dayJobs = period === 'Today' ? jobsOf(config) : [];
+      const actual = dayJobs.length > 1 ? dayActuals(dayJobs, config.lineId, lineProds) : null;
+
       // Target is dynamic: evaluated strictly for the number of hours of production entered so far
       const currentTarget =
         hasReportedProd && reportedHoursCount > 0
           ? Math.min(
               config.dailyTargetPcs > 0 ? config.dailyTargetPcs : Infinity,
-              hourlyTarget * reportedHoursCount
+              actual ? actual.targetDue : hourlyTarget * reportedHoursCount
             )
           : (hasReportedProd ? hourlyTarget : 0);
 
@@ -149,11 +155,11 @@ export class CalculationEngine {
           ? Number(((totalOutput / currentTarget) * 100).toFixed(1))
           : (totalOutput !== null && currentTarget === 0 ? 100 : null);
 
-      const earnedMinutes = totalOutput !== null ? totalOutput * (config.smv || 0) : 0;
+      const earnedMinutes = actual ? actual.earned : totalOutput !== null ? totalOutput * (config.smv || 0) : 0;
       const effectiveHours = reportedHoursCount > 0 ? reportedHoursCount : 1;
       const totalManpower =
         config.operatorsCount + config.helpersCount + (config.finishingStaffCount ?? 0);
-      const availableMinutes = totalManpower * effectiveHours * 60;
+      const availableMinutes = actual ? actual.available : totalManpower * effectiveHours * 60;
 
       const efficiencyPct =
         totalOutput !== null && availableMinutes > 0 && config.smv > 0
@@ -218,6 +224,7 @@ export class CalculationEngine {
         styleNumber: config.styleNumber,
         smv: config.smv,
         hourlyTarget,
+        ...(actual ? { hourTargets: Array.from({ length: 15 }, (_, i) => plannedJobAt(dayJobs, i + 1).hourly) } : {}),
         target: currentTarget,
         dailyTarget: config.dailyTargetPcs,
         hoursReported: reportedHoursCount,
@@ -248,6 +255,7 @@ export class CalculationEngine {
         operators: config.operatorsCount,
         machines: config.machinesCount,
         helpers: config.helpersCount,
+        finishing: config.finishingStaffCount ?? 0,
         reportingStatus,
         openIncidentsCount: openIncidents,
         lastUpdate: lineProds.length > 0 ? 'Live Synced' : 'Not reported'
@@ -315,7 +323,7 @@ export class CalculationEngine {
     let targetMinutes = 0;
     let availableMinutes = 0;
     summaries.forEach(i => {
-      const manpower = (i.operators || 0) + (i.helpers || 0);
+      const manpower = (i.operators || 0) + (i.helpers || 0) + (i.finishing || 0);
       if (i.hourlyTarget > 0 && i.smv > 0 && manpower > 0) {
         targetMinutes += i.hourlyTarget * i.smv;
         availableMinutes += manpower * 60;
@@ -448,7 +456,7 @@ export class CalculationEngine {
       // The target of an hour is the sum of the hourly targets of the lines that work that hour.
       const target = activeLines
         .filter(l => hourOptionsForLine(l.lineId).length >= k)
-        .reduce((s, l) => s + l.hourlyTarget, 0);
+        .reduce((s, l) => s + (l.hourTargets?.[k - 1] ?? l.hourlyTarget), 0);
 
       const output = slotProds.reduce((s, p) => s + p.outputQty, 0);
       const dhuChecked = slotDhuQas.reduce((s, q) => s + q.checkedGarments, 0);
