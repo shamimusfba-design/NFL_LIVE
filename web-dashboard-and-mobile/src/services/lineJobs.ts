@@ -1,4 +1,4 @@
-import { LineJob, LineTargetConfig, ProductionEntryRecord } from '../types';
+import { LineJob, LineTargetConfig, NextJob, ProductionEntryRecord } from '../types';
 import { hourNoOfSlot } from '../data/masterData';
 
 /** A job with the target it gives in one hour */
@@ -38,6 +38,13 @@ export function jobsOf(setup: LineTargetConfig): PlannedJob[] {
     orderQty: setup.orderQty || 0, inputQty: setup.inputQty || 0, earlierOutputQty: setup.earlierOutputQty || 0,
     hourly: setup.hourlyTargetPcs || Math.round(setup.dailyTargetPcs / hours)
   }];
+}
+
+/** The job written down as next for a line, from its newest set-up that says anything about it. A job the line already has is not next. */
+export function nextJobOf(lineId: string, date: string, setups: LineTargetConfig[], has: JobName[]): NextJob | null {
+  const newest = setups.filter(t => t.lineId === lineId && t.date <= date && t.nextJob !== undefined).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const next = newest?.nextJob;
+  return next?.jobNo && !has.some(j => sameJob(j, next)) ? next : null;
 }
 
 /** The job planned for an hour. Overtime past the plan belongs to the last job. */

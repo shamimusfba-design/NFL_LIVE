@@ -1,6 +1,6 @@
 /* The TV hanging over one line. Everything is sized in --u (1/100 of a 16:9 screen), so the page fills any TV. */
 .ltv {
-  --ltv-bg: #050f24; --ltv-panel: #0b1d3f; --ltv-line: #234a80; --ltv-edge: #2f6fd0; --ltv-glow: rgba(45, 125, 255, .38); --ltv-s1: #a78bfa; --ltv-s2: #22c3e6; --ltv-s3: #f472b6; --ltv-txt: #ffffff; --ltv-soft: #b4c6da;
+  --ltv-bg: #050f24; --ltv-panel: #0b1d3f; --ltv-next: #0a4a5e; --ltv-line: #234a80; --ltv-edge: #2f6fd0; --ltv-glow: rgba(45, 125, 255, .38); --ltv-s1: #a78bfa; --ltv-s2: #22c3e6; --ltv-s3: #f472b6; --ltv-txt: #ffffff; --ltv-soft: #b4c6da;
   --ltv-sign: #1553c4; --ltv-sign-txt: #ffffff; --ltv-now: #1d3d66; --ltv-total: #203a5c; --ltv-bar-tint: .5; --ltv-ghost: rgba(255, 255, 255, .14);
   --ltv-best: #0f5fd2; --ltv-good: #08703f; --ltv-fair: #4a910f; --ltv-warn: #cf5b06; --ltv-bad: #bd1722; --ltv-bad-txt: #ff8f8f;
   --ltv-best-draw: #3d8bff; --ltv-good-draw: #16a765; --ltv-fair-draw: #8bd13a; --ltv-warn-draw: #ff8a1f; --ltv-bad-draw: #ef3340;
@@ -14,7 +14,7 @@
   font-variant-numeric: tabular-nums; overflow: hidden;
 }
 [data-theme="light"] .ltv {
-  --ltv-bg: #dfe8f2; --ltv-panel: #ffffff; --ltv-line: #c3d1e0; --ltv-edge: #ffffff; --ltv-glow: transparent; --ltv-s1: #6d3fd1; --ltv-s2: #0b7fa3; --ltv-s3: #c02673; --ltv-txt: #0a1a2f; --ltv-soft: #40566f;
+  --ltv-bg: #dfe8f2; --ltv-panel: #ffffff; --ltv-next: #d3f0f7; --ltv-line: #c3d1e0; --ltv-edge: #ffffff; --ltv-glow: transparent; --ltv-s1: #6d3fd1; --ltv-s2: #0b7fa3; --ltv-s3: #c02673; --ltv-txt: #0a1a2f; --ltv-soft: #40566f;
   --ltv-sign: #0a1a2f; --ltv-sign-txt: #ffffff; --ltv-now: #cfe2fb; --ltv-total: #dde6f0; --ltv-bar-tint: .24; --ltv-ghost: rgba(10, 26, 47, .13); --ltv-bad-txt: #b01020;
 }
 .ltv > * + * { margin-top: calc(var(--u) * .6); }
@@ -34,8 +34,13 @@
 .ltv-brand .ltv-clock { font-size: calc(var(--u) * 2.3); }
 .ltv-facts { display: flex; flex: 1; min-width: 0; background: var(--ltv-panel); border-radius: calc(var(--u) * .55); box-shadow: var(--ltv-lift); overflow: hidden; }
 .ltv-plan { margin-left: auto; border-right: 0 !important; border-left: 1px solid var(--ltv-line); }
-.ltv-fact { flex: 0 1 auto; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 calc(var(--u) * 1.4); border-right: 1px solid var(--ltv-line); }
-.ltv-fact b { font-variant-numeric: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 2.3); font-weight: 750; }
+.ltv-fact { flex: 0 1 auto; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 calc(var(--u) * 1); border-right: 1px solid var(--ltv-line); }
+.ltv-next { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: calc(var(--u) * .35); min-width: calc(var(--u) * 15); padding: 0 calc(var(--u) * 1); background: var(--ltv-next); }
+.ltv-next div { display: flex; align-items: baseline; gap: calc(var(--u) * .9); min-width: 0; white-space: nowrap; }
+.ltv-next span { font-size: calc(var(--u) * 1.3); }
+.ltv-next b { font-size: calc(var(--u) * 1.7); font-weight: 750; line-height: 1.1; }
+.ltv-next-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ltv-fact b { font-variant-numeric: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 1.95); font-weight: 750; }
 .ltv-fact span { color: var(--ltv-soft); font-size: calc(var(--u) * 1.15); }
 /* Beside the clock there is room for the notice or the date, not both. */
 .ltv-brand .ltv-offline + span { display: none; }
@@ -297,6 +302,9 @@
   .ltv-head { height: auto; flex-wrap: wrap; }
   .ltv-facts { flex-wrap: wrap; flex-basis: 100%; }
   .ltv-fact { padding: 8px 12px; }
+  .ltv-fact b { font-size: 24px; }
+  .ltv-next { flex-basis: 100%; gap: 4px; padding: 8px 12px; }
+  .ltv-next b { font-size: 20px; }
   .ltv-row { grid-template-columns: 1fr 1fr !important; }
   .ltv-slide { display: block; }
   .ltv-six, .ltv-table, .ltv-chart { grid-column: 1 / -1; }

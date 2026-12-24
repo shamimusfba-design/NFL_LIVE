@@ -42,6 +42,7 @@ import {
 import {
   LineJob,
   LineTargetConfig,
+  NextJob,
   ProductionEntryRecord,
   QualityEntryRecord,
   IncidentRecord,
@@ -836,6 +837,11 @@ function jobFromDoc(j: any): LineJob {
   };
 }
 
+function nextJobFromDoc(j: any): NextJob | null {
+  const { jobNo, styleNo, item, orderQty } = jobFromDoc(j);
+  return jobNo ? { jobNo, styleNo, item, orderQty } : null;
+}
+
 function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
   const data = d.data();
   if (!data.lineId || !data.date) return null;
@@ -863,6 +869,7 @@ function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
     inputQty: Number(data.inputQty || 0),
     earlierOutputQty: Number(data.earlierOutputQty || 0),
     jobs: Array.isArray(data.jobs) ? data.jobs.map(jobFromDoc) : undefined,
+    nextJob: data.nextJob === undefined ? undefined : nextJobFromDoc(data.nextJob),
     isDemo: false
   };
 }
@@ -1851,6 +1858,7 @@ export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean
             }
           : {}),
         ...(setup.jobs ? { jobs: setup.jobs } : {}),
+        ...(setup.nextJob !== undefined ? { nextJob: setup.nextJob } : {}),
         snapshotTimestamp: Date.now()
       },
       { merge: true }

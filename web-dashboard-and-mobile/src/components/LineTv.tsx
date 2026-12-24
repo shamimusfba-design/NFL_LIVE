@@ -441,11 +441,17 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
     <header className="ltv-head">
       <div className="ltv-sign"><Icon name="machine" />Line {lineId}</div>
       <div className="ltv-facts">
-        <div className="ltv-fact"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
+        <div className="ltv-fact ltv-firm"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
         <div className="ltv-fact"><span>Style no</span><b>{stats?.styleNo || '—'}</b></div>
         {stats?.item && <div className="ltv-fact"><span>Item</span><b>{stats.item}</b></div>}
         {stats?.jobSmv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.jobSmv}</b></div>}
         {stats?.manpower && <div className="ltv-fact ltv-firm"><span>Manpower</span><b>{stats.manpower}</b></div>}
+        {stats && (
+          <div className="ltv-next">
+            <div><span>Next job</span><b>{stats.nextJob?.jobNo || 'Not set'}</b></div>
+            {stats.nextJob && <div><b className="ltv-next-item">{stats.nextJob.item || 'Item not set'}</b><b>{stats.nextJob.orderQty ? `${num(stats.nextJob.orderQty)} pcs` : 'Qty not set'}</b></div>}
+          </div>
+        )}
         {stats && <div className="ltv-fact ltv-firm ltv-plan"><span>Planned today</span><b>{stats.hasTargetToday ? `${stats.plannedHours} hours` : 'Not set'}</b></div>}
       </div>
       {/* A seam that is sewn across the screen while the slide is up */}

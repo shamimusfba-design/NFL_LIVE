@@ -1,5 +1,5 @@
-import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
-import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, sameJob } from './lineJobs';
+import { IncidentRecord, LineTargetConfig, NextJob, ProductionEntryRecord, QualityEntryRecord } from '../types';
+import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, nextJobOf, sameJob } from './lineJobs';
 import { alertKeyOf, lineAlerts } from './lineAlerts';
 import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, normalHours, qualityKindOf, QualityKind } from '../data/masterData';
 
@@ -77,6 +77,8 @@ export interface LineTvStats {
   manpower: number | null;
   /** Today's jobs in running order. Empty when no target is set. */
   jobs: Array<{ jobNo: string; styleNo: string; smv: number; hours: number; target: number; running: boolean }>;
+  /** The job after the running one: the next of today's jobs, otherwise the one IE wrote down */
+  nextJob: NextJob | null;
   checkedPcs: number | null;
   defectivePcs: number | null;
   qcPassPct: number | null;
@@ -342,7 +344,7 @@ export function computeLineTvStats(
     hasTargetToday: Boolean(today),
     jobNo,
     styleNo: running?.styleNo || '',
-    item: (today ? running?.item : setups[0]?.styleNumber) || '',
+    item: running?.item || setups[0]?.styleNumber || '',
     orderQty: running?.orderQty || null,
     inputQty: running?.inputQty || null,
     outputQty: jobNo ? running!.earlierOutputQty + jobPieces() : null,
@@ -355,6 +357,7 @@ export function computeLineTvStats(
     jobSmv: (today && running?.smv) || null,
     manpower: (today && running && crewOf(running)) || null,
     jobs: todayJobs.map(j => ({ jobNo: j.jobNo, styleNo: j.styleNo, smv: j.smv, hours: j.hours, target: j.hourly * j.hours, running: j === running })),
+    nextJob: todayJobs[todayJobs.indexOf(running!) + 1] || nextJobOf(lineId, todayIso, setups, running ? [...todayJobs, running] : todayJobs),
     checkedPcs: checks.length > 0 ? checked : null,
     defectivePcs: checks.length > 0 ? sum(checks, q => q.defectiveGarments) : null,
     qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),

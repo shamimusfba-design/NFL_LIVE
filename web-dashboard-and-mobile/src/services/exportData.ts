@@ -86,10 +86,11 @@ export function exportSheets(all: ExportRecords, choice: ExportChoice): Sheet[] 
     },
     {
       name: 'Targets',
-      columns: [DATE, ...plain('Floor', 'Line', 'Job no', 'Buyer'), wide('Style', 18), wide('Item', 20), ...plain('SMV', 'Operators', 'Helpers', 'Finishing', 'Total manpower', 'Hours', 'Target %', 'Hourly target', 'Target of the job', 'Order qty', 'Input qty', 'Output before the app')],
+      columns: [DATE, ...plain('Floor', 'Line', 'Job no', 'Buyer'), wide('Style', 18), wide('Item', 20), ...plain('SMV', 'Operators', 'Helpers', 'Finishing', 'Total manpower', 'Hours', 'Target %', 'Hourly target', 'Target of the job', 'Order qty', 'Input qty', 'Output before the app', 'Next job no', 'Next style', 'Next item', 'Next order qty')],
       rows: setups.flatMap(s => jobsOf(s).map(j => [
         ...place(s), j.jobNo, j.buyer, j.styleNo, j.item, j.smv || null, j.operators, j.helpers, j.finishing, j.operators + j.helpers + j.finishing, j.hours, j.targetPct || null,
-        j.hourly, j.hourly * j.hours, j.orderQty || null, j.inputQty || null, j.earlierOutputQty || null
+        j.hourly, j.hourly * j.hours, j.orderQty || null, j.inputQty || null, j.earlierOutputQty || null,
+        s.nextJob?.jobNo, s.nextJob?.styleNo, s.nextJob?.item, s.nextJob?.orderQty || null
       ]))
     },
     {

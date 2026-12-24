@@ -1,10 +1,11 @@
 /* The IE's target sheet: a dense grid with one colour for each group of columns */
-.tgs { --job: #3949ab; --people: #00796b; --plan: #1565c0; --target: #2e7d32; --minutes: #6a3fb5; --loss: #b45309; --today: #ad1457; --line: #d5dce8; color: #0f1b33; font-variant-numeric: tabular-nums; }
+.tgs { --job: #3949ab; --people: #00796b; --plan: #1565c0; --target: #2e7d32; --minutes: #6a3fb5; --loss: #b45309; --today: #ad1457; --next: #0e7490; --line: #d5dce8; color: #0f1b33; font-variant-numeric: tabular-nums; }
 .tgs-job { --c: var(--job); --tint: #f3f4fc; }
 .tgs-people { --c: var(--people); --tint: #eef8f6; }
 .tgs-plan { --c: var(--plan); --tint: #eef5fd; }
 .tgs-target { --c: var(--target); --tint: #edf7ee; }
 .tgs-minutes { --c: var(--minutes); --tint: #f5f1fc; }
+.tgs-next { --c: var(--next); --tint: #ecf8fb; }
 .tgs-loss { --c: var(--loss); }
 .tgs-today { --c: var(--today); --tint: #fdf0f5; }
 
