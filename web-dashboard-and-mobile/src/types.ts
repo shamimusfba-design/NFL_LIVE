@@ -32,6 +32,8 @@ export interface UserAccount {
   permissions?: string[] | null;
   /** Admin-set lines this person may enter for. null or empty = all lines of the floor. */
   allowedLines?: string[] | null;
+  /** Admin-set lines this person gets alerts of. null or empty = the lines they enter for, or else their whole floor. */
+  alertLines?: string[] | null;
   firebaseUid?: string;
   authVersion?: number;
   authorizedDeviceId?: string;

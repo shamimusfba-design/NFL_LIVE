@@ -3,6 +3,7 @@ import { CommentThread, formatCommentAgo } from './CommentThread';
 import { lineDisplayName, nptCategoriesFor, SEWING_MACHINES } from '../data/masterData';
 import { formatUserDesignation, resolveCommentDesignation } from '../data/designations';
 import { NflLogo } from './NflLogo';
+import { ALERT_PCT, dutyNames, LineAlert, nptDuties } from '../services/lineAlerts';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   IncidentRecord,
@@ -24,10 +25,11 @@ interface IncidentManagerProps {
   onResolveIncident: (incidentId: string, resolvedBy: string, resolutionNote: string) => void;
   comments?: AlertComment[];
   onAddComment?: (targetId: string, text: string, parentId: string | null) => void;
-  /** Lines whose OQL today is above 10%. They are notifications too. */
-  highOqlLines?: Array<{ lineId: string; floor: string; oqlPct: number; checked: number; date: string }>;
-  /** Hourly OQL audits that FAILED today, each with its own OQL. They are notifications too. */
-  auditFails?: Array<{ key: string; lineId: string; floor: string; date: string; hourLabel: string; oqlPct: number; checked: number; defective: number; auditor: string; timestamp: number }>;
+  /** Today's failed audits and hours with a high DHU */
+  problems?: LineAlert[];
+  /** What is routed to the signed-in person */
+  myAlertKeys?: string[];
+  onTake?: (alert: LineAlert) => void;
   /** A floor-bound person reports only for their own floor */
   lockedFloor?: string | null;
   /** Optional initial tab when opening the modal (e.g. 'REPORT' for direct Line-Wise NPT Entry) */
@@ -50,8 +52,9 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   onResolveIncident,
   comments = [],
   onAddComment,
-  highOqlLines = [],
-  auditFails = [],
+  problems = [],
+  myAlertKeys = [],
+  onTake,
   lockedFloor = null,
   initialTab = 'ACTIVE',
   onPurgeDemoAlerts,
@@ -116,6 +119,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
       const parts = targetId.split('|');
       return `${lineDisplayName(parts[1] || '')} · OQL Audit Fail`;
     }
+    if (targetId.startsWith('dhu|')) return `${lineDisplayName(targetId.split('|')[1] || '')} · High DHU`;
     const inc = incidents.find(i => i.id === targetId);
     if (inc) {
       return `${lineDisplayName(inc.lineId)} (${inc.floor}) · ${inc.category.replace(/_/g, ' ')}`;
@@ -126,14 +130,13 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   const recentComments = useMemo(() => {
     const validTargets = new Set<string>([
       ...incidents.map(i => i.id),
-      ...highOqlLines.map(h => `oql|${h.lineId}|${h.date}`),
-      ...auditFails.map(a => a.key)
+      ...problems.map(a => a.key)
     ]);
     return [...comments]
       .filter(c => validTargets.size === 0 || validTargets.has(c.targetId))
       .sort((a, b) => b.createdMillis - a.createdMillis)
       .slice(0, 5);
-  }, [comments, incidents, highOqlLines, auditFails]);
+  }, [comments, incidents, problems]);
 
   const renderTopCommentBanner = (targetId: string) => {
     const latest = latestCommentFor(targetId);
@@ -170,37 +173,8 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
     return `${mins}m ${secs}s`;
   };
 
-  const getTargetRoleForCategory = (cat: IncidentCategory): string => {
-    switch (cat) {
-      case 'MACHINE_BREAKDOWN':
-        return 'Mechanic / Maintenance';
-      case 'QUALITY_PROBLEM':
-        return 'Quality Manager / Officer';
-      case 'LINE_BALANCING':
-        return 'IE (Industrial Engineering)';
-      case 'INPUT_MATERIAL':
-        return 'Input / Material Team';
-      case 'LOW_PRODUCTION':
-        return 'Production Manager / Officer';
-      case 'OTHER':
-        return 'Floor Supervisor';
-      default:
-        return 'Section Supervisor';
-    }
-  };
-
-  const isRoleTargeted = (cat: IncidentCategory): boolean => {
-    if (currentUserRole === 'ADMIN' || currentUserRole === 'MANAGEMENT_VIEW' || currentUserRole === 'IE') return true;
-    if (cat === 'MACHINE_BREAKDOWN' && currentUserRole === 'MECHANIC') return true;
-    if (cat === 'QUALITY_PROBLEM' && (currentUserRole === 'QUALITY_MANAGER' || currentUserRole === 'QUALITY_REPORTER')) return true;
-    if (cat === 'INPUT_MATERIAL' && currentUserRole === 'INPUT_MATERIAL') return true;
-    if (cat === 'LOW_PRODUCTION' && (currentUserRole === 'PRODUCTION_MANAGER' || currentUserRole === 'PRODUCTION_REPORTER')) return true;
-    if (currentUserRole === 'SUPERVISOR') return true;
-    return false;
-  };
-
   const openIncidents = incidents.filter(i => i.status !== 'RESOLVED');
-  const roleInboxIncidents = openIncidents.filter(i => isRoleTargeted(i.category));
+  const roleInboxIncidents = openIncidents.filter(i => myAlertKeys.includes(i.id));
   const resolvedIncidents = incidents.filter(i => i.status === 'RESOLVED');
 
   const floorAvailableLines = useMemo(
@@ -377,21 +351,22 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
           {/* TAB 1: ACTIVE INCIDENTS */}
           {activeTab === 'ACTIVE' && (
             <div className="space-y-3">
-              {auditFails.length > 0 && (
+              {problems.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3">
-                  <div className="text-sm font-black text-red-800">OQL audit FAIL today: {auditFails.length} audit(s)</div>
-                  {auditFails.map(a => (
+                  <div className="text-sm font-black text-red-800">Failed audits and DHU above {ALERT_PCT}% today: {problems.length}</div>
+                  {problems.map(a => (
                     <div key={a.key} className="rounded-lg border border-red-200 bg-white p-2.5">
                       {renderTopCommentBanner(a.key)}
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded bg-[#0A2558] px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(a.lineId)}</span>
-                        <span className="text-xs text-slate-500">{a.floor} · {a.hourLabel}</span>
-                        <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">FAIL</span>
-                        <span className="ml-auto text-sm font-black text-red-700">OQL {a.oqlPct.toFixed(1)}%</span>
-                        <span className="text-[11px] text-slate-500">{a.defective} of {a.checked} pcs defective</span>
+                        <span className="text-sm font-black text-red-700">{a.title}</span>
+                        <span className="text-xs text-slate-600">{a.floor} · {a.detail}</span>
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Audited by {a.auditor || 'Auditor'} · {new Date(a.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                        <span>Entered by {a.reportedBy} · {new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</span>
+                        {a.takenBy
+                          ? <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{a.takenBy} is on it</span>
+                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-amber-500 px-3 text-xs font-black text-slate-900"><span lang="bn">আমি দেখছি</span> (I am on it)</button>}
                       </div>
                       <CommentThread
                         targetId={a.key}
@@ -403,31 +378,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                   ))}
                 </div>
               )}
-              {highOqlLines.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3">
-                  <div className="text-sm font-black text-red-800">High OQL today (above 10%): {highOqlLines.length} line(s)</div>
-                  {highOqlLines.map(h => {
-                    const oqlTargetId = `oql|${h.lineId}|${h.date}`;
-                    return (
-                      <div key={h.lineId} className="rounded-lg border border-red-200 bg-white p-2.5">
-                        {renderTopCommentBanner(oqlTargetId)}
-                        <div className="flex items-center gap-2">
-                          <span className="rounded bg-[#0A2558] px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(h.lineId)}</span>
-                          <span className="text-xs text-slate-500">{h.floor}</span>
-                          <span className="ml-auto text-sm font-black text-red-700">OQL {h.oqlPct.toFixed(1)}%</span>
-                          <span className="text-[11px] text-slate-500">{h.checked} pcs checked</span>
-                        </div>
-                        <CommentThread
-                          targetId={oqlTargetId}
-                          comments={comments}
-                          users={users}
-                          onAdd={(t, x, p) => onAddComment?.(t, x, p)}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
               {openIncidents.length === 0 ? (
                 <div className="text-center py-12 text-slate-500">
                   <span className="text-4xl">✅</span>
@@ -437,7 +387,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               ) : (
                 openIncidents.map(inc => {
                   const isAck = inc.status === 'ACKNOWLEDGED';
-                  const targetedRole = getTargetRoleForCategory(inc.category);
+                  const targetedRole = dutyNames(nptDuties(inc.category));
 
                   return (
                     <div
@@ -747,7 +697,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               ) : (
                 roleInboxIncidents.map(inc => {
                   const isAck = inc.status === 'ACKNOWLEDGED';
-                  const targetedRole = getTargetRoleForCategory(inc.category);
+                  const targetedRole = dutyNames(nptDuties(inc.category));
 
                   return (
                     <div

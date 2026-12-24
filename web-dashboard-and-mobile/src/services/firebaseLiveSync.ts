@@ -55,6 +55,7 @@ import {
 import { follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevice } from './cloudShelf';
 import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
 import { jobsOf, sameJob } from './lineJobs';
+import { needsAlert } from './lineAlerts';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
 
@@ -895,6 +896,22 @@ function incidentFromDoc(d: QueryDocumentSnapshot, keepOld = false): IncidentRec
   };
 }
 
+function commentFromDoc(d: QueryDocumentSnapshot): AlertComment | null {
+  const data = d.data();
+  if (!data.targetId || !data.text) return null;
+  return {
+    id: d.id,
+    targetId: String(data.targetId),
+    parentId: data.parentId ? String(data.parentId) : null,
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || ''),
+    authorRole: String(data.authorRole || ''),
+    authorDesignation: data.authorDesignation ? String(data.authorDesignation) : undefined,
+    text: String(data.text),
+    createdMillis: Number(data.createdMillis || 0)
+  };
+}
+
 function floorManpowerFromDoc(d: QueryDocumentSnapshot): FloorManpowerRecord | null {
   const data = d.data();
   if (!data.floor || !data.date) return null;
@@ -1207,6 +1224,36 @@ export function startEntryLineListeners(
   }, whyNoCloud, onState);
 }
 
+/**
+ * Only the problems of today, for a phone that does not show the dashboard: open stoppages, hours marked needsAlert, and who
+ * took what. That is a handful of reads where the dashboard needs every hour of every line.
+ */
+export function startAlertListeners(
+  on: { incidents: (list: IncidentRecord[]) => void; problems: (list: QualityEntryRecord[]) => void; comments: (list: AlertComment[]) => void },
+  onState: (state: CloudState) => void
+): () => void {
+  const db = getDb();
+  if (!db) {
+    onState('offline');
+    return () => {};
+  }
+  const today = bangladeshIsoDaysAgo(0);
+  return watchCloud(report => {
+    const listen = <T,>(q: Query, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[]) => void) =>
+      onSnapshot(q, { includeMetadataChanges: true }, snap => {
+        if (snap.metadata.fromCache) return report.cached();
+        report.live();
+        give(snap.docs.map(toRecord).filter((r): r is Awaited<T> & T => r !== null));
+      }, report.stopped);
+    const stops = [
+      followIncidents(db, on.incidents, report),
+      listen(query(collection(db, 'quality_entries'), where('date', '==', today), where('needsAlert', '==', true)), qualityFromDoc, on.problems),
+      listen(query(collection(db, 'alert_comments'), where('createdMillis', '>=', Date.parse(`${today}T00:00:00+06:00`))), commentFromDoc, on.comments)
+    ];
+    return () => stops.forEach(stop => stop());
+  }, whyNoCloud, onState);
+}
+
 function listenToBasics(db: Firestore, callbacks: LiveCloudCallbacks, quiet: CloudReport): Array<() => void> {
   const refused = quiet.stopped;
   const today = bangladeshIsoDaysAgo(0);
@@ -1303,21 +1350,7 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       follow(db, {
         name: 'alert_comments',
         changedField: 'createdMillis',
-        toRecord: d => {
-          const data = d.data();
-          if (!data.targetId || !data.text) return null;
-          return {
-            id: d.id,
-            targetId: String(data.targetId),
-            parentId: data.parentId ? String(data.parentId) : null,
-            authorId: String(data.authorId || ''),
-            authorName: String(data.authorName || ''),
-            authorRole: String(data.authorRole || ''),
-            authorDesignation: data.authorDesignation ? String(data.authorDesignation) : undefined,
-            text: String(data.text),
-            createdMillis: Number(data.createdMillis || 0)
-          };
-        },
+        toRecord: commentFromDoc,
         full: () => query(collection(db, 'alert_comments'), orderBy('createdMillis', 'desc'), limit(200)),
         fullEveryHours: 24 * 7,
         onRecords: list => callbacks.onAlertCommentsUpdated?.(list)
@@ -1422,6 +1455,7 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
               authorizedDeviceName: String(data.authorizedDeviceName || ''),
               permissions: Array.isArray(data.permissions) ? data.permissions.map(String) : null,
               allowedLines: Array.isArray(data.allowedLines) ? data.allowedLines.map(String) : null,
+              alertLines: Array.isArray(data.alertLines) ? data.alertLines.map(String) : null,
               firebaseUid: String(data.firebaseUid || ''),
               authVersion: Number(data.authVersion || 1),
               rejectionReason: String(data.rejectionReason || ''),
@@ -1524,6 +1558,7 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
         isConfirmedZero: entry.isConfirmedZero,
         entryType: entry.entryType || 'DHU',
         ...(entry.auditResult ? { auditResult: entry.auditResult } : {}),
+        needsAlert: needsAlert(entry),
         isDeleted: false
       },
       { merge: true }
@@ -1887,7 +1922,7 @@ export async function purgeAllOperationalCloudRecords(): Promise<number> {
 /** Admin: which entry modules and lines a person may use (null = role defaults / all lines). */
 export async function updateCloudUserAccess(
   userId: string,
-  access: { permissions: string[] | null; allowedLines: string[] | null },
+  access: { permissions: string[] | null; allowedLines: string[] | null; alertLines: string[] | null },
   by: string
 ): Promise<boolean> {
   const db = getDb();
@@ -1895,7 +1930,7 @@ export async function updateCloudUserAccess(
   try {
     await setDoc(
       doc(db, 'users', userId),
-      { permissions: access.permissions, allowedLines: access.allowedLines, accessUpdatedBy: by, updatedAtMillis: Date.now() },
+      { permissions: access.permissions, allowedLines: access.allowedLines, alertLines: access.alertLines, accessUpdatedBy: by, updatedAtMillis: Date.now() },
       { merge: true }
     );
     return true;

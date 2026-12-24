@@ -22,9 +22,7 @@ import {
   generateSyntheticDemoDataset,
   floorMatches,
   lineDisplayName,
-  isAuditEntry,
   qualityKindOf,
-  auditResultOf,
   hourLabelOfSlot,
   normalizeHourSlot24h,
   mergeWithSeededWeekly,
@@ -33,6 +31,7 @@ import {
 import { CalculationEngine } from './services/calculationEngine';
 import {
   startLiveFirestoreListeners,
+  startAlertListeners,
   pushFloorManpowerToCloud,
   pushAlertCommentToCloud,
   pushDemoModeToCloud,
@@ -77,6 +76,9 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
+import { LineAlertPopups, MyAlerts } from './components/LineAlerts';
+import { alertsFor, dutiesOf, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
+import { unlockAlarmOnTouch } from './services/alarmSound';
 import { applySavedLines, withAddedLines } from './services/lineList';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
@@ -124,6 +126,12 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
     station: q.get('at') === 'inline' ? 'INLINE' : q.get('at') === 'audit' ? 'AUDIT' : 'END'
   };
 }
+
+/**
+ * People who are called to a line start on their alerts on a phone. That page reads only the problems,
+ * so many of them can keep it open all day without using up the free cloud limit.
+ */
+const startsAtAlerts = (u: UserAccount) => ['SUPERVISOR', 'MECHANIC', 'INPUT_MATERIAL'].includes(u.role) && dutiesOf(u).length > 0;
 
 export default function App() {
   const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
@@ -304,7 +312,8 @@ export default function App() {
     setTimeout(() => setClientDemoToast(null), 4000);
   };
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  // From the start, so that the touch on the sign-in button already turns the alarm sound on.
+  useEffect(() => unlockAlarmOnTouch(), []);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -479,13 +488,16 @@ export default function App() {
   const [dashboardOpened, setDashboardOpened] = useState(false);
   // Someone whose whole work is typing hours starts on the entry page on a phone. Close brings the dashboard.
   const [landed, setLanded] = useState(false);
+  const [showMyAlerts, setShowMyAlerts] = useState(false);
   useEffect(() => {
     if (!currentUser) return;
     const typesHours = currentUser.role === 'PRODUCTION_REPORTER' || currentUser.role === 'QUALITY_REPORTER';
-    if (typesHours && !isClientDemo && !lineTv.lineId && window.matchMedia('(max-width: 767px)').matches) setShowQuickEntry(true);
+    const onPhone = !isClientDemo && !lineTv.lineId && window.matchMedia('(max-width: 767px)').matches;
+    if (typesHours && onPhone) setShowQuickEntry(true);
+    setShowMyAlerts(startsAtAlerts(currentUser) && onPhone);
     setLanded(true);
   }, [currentUser?.id]);
-  useEffect(() => { if (landed && !lineTvLine && !showQuickEntry) setDashboardOpened(true); }, [landed, lineTvLine, showQuickEntry]);
+  useEffect(() => { if (landed && !lineTvLine && !showQuickEntry && !showMyAlerts) setDashboardOpened(true); }, [landed, lineTvLine, showQuickEntry, showMyAlerts]);
 
   // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
   const [entriesReady, setEntriesReady] = useState(false);
@@ -513,6 +525,26 @@ export default function App() {
       ready: () => setReadyLooks(prev => (prev.includes(lookKey) ? prev : [...prev, lookKey]))
     }, setCloudState);
   }, [entryOnly, lookKey, lastResetMs]);
+
+  const takeComments = (remote: AlertComment[]) => setAlertComments(prev => {
+    const map = new Map(prev.map(c => [c.id, c]));
+    remote.forEach(c => map.set(c.id, c));
+    return Array.from(map.values());
+  });
+
+  // Without the dashboard, a phone follows only the problems of the day.
+  const [problemsToday, setProblemsToday] = useState<QualityEntryRecord[] | null>(null);
+  const [alertCloud, setAlertCloud] = useState<CloudState>('connecting');
+  const alertsOnly = Boolean(currentUser) && landed && !dashboardOpened && !isClientDemo && !lineTvLine
+    && (showMyAlerts || (showQuickEntry && dutiesOf(currentUser!).length > 0));
+  useEffect(() => {
+    if (!alertsOnly) return;
+    return startAlertListeners({
+      incidents: list => takeIncidents(list),
+      problems: list => setProblemsToday(list.filter(q => q.timestamp > lastResetMs)),
+      comments: takeComments
+    }, setAlertCloud);
+  }, [alertsOnly, currentUser?.id, lastResetMs, todayIso]);
 
   const takeIncidents = (remoteIncs: IncidentRecord[]) => {
     const cutoff = Date.now() - 48 * 3600 * 1000;
@@ -612,11 +644,7 @@ export default function App() {
         remote.forEach(f => map.set(key(f), f));
         return Array.from(map.values());
       }),
-      onAlertCommentsUpdated: remote => setAlertComments(prev => {
-        const map = new Map(prev.map(c => [c.id, c]));
-        remote.forEach(c => map.set(c.id, c));
-        return Array.from(map.values());
-      }),
+      onAlertCommentsUpdated: takeComments,
       onDemoModeUpdated: enabled => { demoSwitchRef.current(enabled); },
       onLineMasterUpdated: (cloudLines: LineMasterItem[]) => {
         if (!cloudLines || !Array.isArray(cloudLines)) return;
@@ -680,138 +708,23 @@ export default function App() {
     return () => { gone = true; };
   }, [pastWanted, allowMany, pastTry, currentUser?.id, isClientDemo, dashboardOpened]);
 
-  const triggerBeep = () => {
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.35);
-    } catch {}
-  };
-
-  const hasUnmutedAlarmForRole = useMemo(() => {
-    if (!currentUser) return false;
-    return incidents.some(inc => {
-      if (inc.status === 'RESOLVED' || inc.isMutedOnCurrentDevice) return false;
-      if (currentUser.role === 'ADMIN') return true;
-      if (inc.category === 'MACHINE_BREAKDOWN' && currentUser.role === 'MECHANIC') return true;
-      if (inc.category === 'QUALITY_PROBLEM' && currentUser.role === 'QUALITY_MANAGER') return true;
-      if (inc.category === 'LINE_BALANCING' && currentUser.role === 'IE') return true;
-      if (inc.category === 'INPUT_MATERIAL' && currentUser.role === 'INPUT_MATERIAL') return true;
-      if (inc.category === 'LOW_PRODUCTION' && currentUser.role === 'PRODUCTION_MANAGER') return true;
-      return false;
-    });
-  }, [incidents, currentUser]);
-
   // A person tied to one floor sees only that floor's notifications; Admin and all-floor heads see every floor.
   const seesAllFloors = !currentUser || currentUser.role === 'ADMIN' || !currentUser.floor || currentUser.floor === 'Factory' || currentUser.floor === 'All Sewing';
   const myFloorOk = (floor: string) => seesAllFloors || floor === currentUser?.floor;
   const lockedFloor = !seesAllFloors && currentUser?.floor ? (currentUser.floor as any) : null;
 
-  // Notifications are: (1) NPT incidents that were raised, (2) lines whose OQL today is above 10%.
-  // Hourly quality entries are never notifications by themselves.
-  const highOqlToday = useMemo(() => {
-    const byLine = new Map<string, { checked: number; defective: number; floor: string }>();
-    qualities
-      .filter(q => q.date === todayIso && (isDemoMode || !q.isDemo))
-      .forEach(q => {
-        const v = byLine.get(q.lineId) || { checked: 0, defective: 0, floor: q.floor };
-        v.checked += q.checkedGarments || 0;
-        v.defective += q.defectiveGarments || 0;
-        byLine.set(q.lineId, v);
-      });
-    const hasTarget = (id: string) =>
-      isDemoMode || targets.some(t => !t.isDemo && t.lineId === id && t.date === todayIso && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0));
-    return Array.from(byLine.entries())
-      .filter(([id, v]) => v.checked > 0 && hasTarget(id) && myFloorOk(v.floor) && (v.defective / v.checked) * 100 > 10)
-      .map(([id, v]) => ({ lineId: id, floor: v.floor, oqlPct: (v.defective / v.checked) * 100, checked: v.checked, date: todayIso }))
-      .sort((a, b) => b.oqlPct - a.oqlPct);
-  }, [qualities, targets, todayIso, isDemoMode, seesAllFloors, currentUser?.floor]);
-
-  // Every hourly OQL audit that FAILED today is a notification of its own, with the OQL of that audit.
-  const auditFailsToday = useMemo(() => {
-    return qualities
-      .filter(q => q.date === todayIso && (isDemoMode || !q.isDemo) && isAuditEntry(q) && myFloorOk(q.floor))
-      .filter(q => auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) === 'FAIL')
-      .map(q => ({
-        key: `auditfail|${q.lineId}|${q.date}|${q.hourSlot}`,
-        lineId: q.lineId,
-        floor: q.floor,
-        date: q.date,
-        hourLabel: hourLabelOfSlot(q.lineId, q.hourSlot),
-        oqlPct: q.checkedGarments > 0 ? (q.defectiveGarments / q.checkedGarments) * 100 : 0,
-        checked: q.checkedGarments,
-        defective: q.defectiveGarments,
-        auditor: q.reportedBy,
-        timestamp: q.timestamp
-      }))
-      .sort((a, b) => b.timestamp - a.timestamp);
-  }, [qualities, todayIso, isDemoMode, seesAllFloors, currentUser?.floor]);
-
-  // The alert sounds ONLY for an incident that is new, once, for about 3 seconds, with vibration on a phone.
-  // Incidents that were already there when the page opened never make a sound.
-  const seenIncidentsRef = useRef<Set<string>>(
-    (() => {
-      try { return new Set<string>(JSON.parse(localStorage.getItem('nfl_seen_incidents') || '[]')); } catch { return new Set<string>(); }
-    })()
+  // Open stoppages, failed audits and hours with a high DHU. Who is told, and when, is decided in services/lineAlerts.
+  const alerts = useMemo(
+    () => lineAlerts({
+      incidents,
+      qualities: (dashboardOpened ? allQualities : problemsToday || []).filter(q => isClientDemo || !q.isDemo),
+      comments: alertComments,
+      todayIso
+    }),
+    [incidents, allQualities, problemsToday, dashboardOpened, alertComments, todayIso, isClientDemo]
   );
-  const alertArmedRef = useRef(false);
-
-  const playNewIncidentAlert = () => {
-    for (let k = 0; k < 6; k++) window.setTimeout(triggerBeep, k * 500); // 6 beeps over about 3 seconds
-    try { (navigator as any).vibrate?.([350, 150, 350, 150, 350]); } catch {}
-  };
-
-  useEffect(() => {
-    alertArmedRef.current = false;
-    if (!currentUser) return;
-    // Give the cloud a few seconds to load the existing incidents silently before alerts are switched on.
-    const timer = window.setTimeout(() => { alertArmedRef.current = true; }, 8000);
-    return () => window.clearTimeout(timer);
-  }, [currentUser?.id]);
-
-  useEffect(() => {
-    if (!currentUser) return;
-    const seen = seenIncidentsRef.current;
-    const fresh = incidents.filter(inc => {
-      if (seen.has(inc.id)) return false;
-      if (!myFloorOk(inc.floor)) return false;
-      if (inc.status === 'RESOLVED' || inc.isMutedOnCurrentDevice) return false;
-      if (currentUser.role === 'ADMIN') return true;
-      if (inc.category === 'MACHINE_BREAKDOWN' && currentUser.role === 'MECHANIC') return true;
-      if (inc.category === 'QUALITY_PROBLEM' && currentUser.role === 'QUALITY_MANAGER') return true;
-      if (inc.category === 'LINE_BALANCING' && currentUser.role === 'IE') return true;
-      if (inc.category === 'INPUT_MATERIAL' && currentUser.role === 'INPUT_MATERIAL') return true;
-      if (inc.category === 'LOW_PRODUCTION' && currentUser.role === 'PRODUCTION_MANAGER') return true;
-      return false;
-    });
-    const oqlRoles = ['ADMIN', 'IE', 'AUDITOR', 'QUALITY_MANAGER', 'QUALITY_REPORTER', 'PRODUCTION_MANAGER'];
-    const freshOql = oqlRoles.includes(currentUser.role)
-      ? highOqlToday.map(h => `oql|${h.lineId}|${h.date}`).filter(k => !seen.has(k))
-      : [];
-    freshOql.forEach(k => seen.add(k));
-    const freshAuditFail = oqlRoles.includes(currentUser.role)
-      ? auditFailsToday.map(a => a.key).filter(k => !seen.has(k))
-      : [];
-    freshAuditFail.forEach(k => seen.add(k));
-    if (fresh.length === 0 && freshOql.length === 0 && freshAuditFail.length === 0) return;
-    fresh.forEach(inc => seen.add(inc.id));
-    try { localStorage.setItem('nfl_seen_incidents', JSON.stringify(Array.from(seen).slice(-500))); } catch {}
-    if (alertArmedRef.current) playNewIncidentAlert();
-  }, [incidents, currentUser, highOqlToday, auditFailsToday]);
+  const floorAlerts = alerts.filter(a => myFloorOk(a.floor));
+  const mutedAlerts = useMemo(() => incidents.filter(i => i.isMutedOnCurrentDevice).map(i => i.id), [incidents]);
 
   // Cutting, Print and Embroidery count different pieces from sewing, so they are never added into sewing totals.
   // "Factory" therefore shows all sewing in its charts plus a separate department strip.
@@ -991,6 +904,13 @@ export default function App() {
         return updated;
       })
     );
+  };
+
+  /** "I am on it": stops the alarm for everybody. An audit or DHU alert has no record of its own, so a comment says it. */
+  const handleTakeAlert = (alert: LineAlert) => {
+    if (!currentUser) return;
+    if (alert.kind === 'NPT') handleAcknowledgeIncident(alert.key, currentUser.name);
+    else handleAddComment(alert.key, TAKEN_TEXT, null);
   };
 
   const handleResolveIncident = (id: string, resBy: string, note: string) => {
@@ -1231,13 +1151,13 @@ export default function App() {
     }
   };
 
-  const handleSaveAccess = async (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null) => {
+  const handleSaveAccess = async (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null, alertLines: string[] | null) => {
     if (isClientDemo) {
       showReadOnlyNotice('Update User Access');
       return false;
     }
-    const ok = await updateCloudUserAccess(u.id, { permissions, allowedLines }, currentUser?.name || '');
-    if (ok) setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, permissions, allowedLines } : x)));
+    const ok = await updateCloudUserAccess(u.id, { permissions, allowedLines, alertLines }, currentUser?.name || '');
+    if (ok) setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, permissions, allowedLines, alertLines } : x)));
     return ok;
   };
   const handleBlockUser = async (u: UserAccount, blocked: boolean) => {
@@ -1369,20 +1289,19 @@ export default function App() {
     }
   };
   const myIncidents = incidents.filter(i => myFloorOk(i.floor));
-  const notificationCount = myIncidents.filter(i => i.status !== 'RESOLVED').length + highOqlToday.length + auditFailsToday.length;
+  const notificationCount = floorAlerts.length;
 
   const latestBannerComment = useMemo(() => {
     if (alertComments.length === 0) return null;
     const validTargets = new Set<string>([
       ...myIncidents.map(i => i.id),
-      ...highOqlToday.map(h => `oql|${h.lineId}|${h.date}`),
-      ...auditFailsToday.map(a => a.key)
+      ...floorAlerts.map(a => a.key)
     ]);
     const sorted = [...alertComments]
       .filter(c => validTargets.size === 0 || validTargets.has(c.targetId))
       .sort((a, b) => b.createdMillis - a.createdMillis);
     return sorted.length > 0 ? sorted[0] : null;
-  }, [alertComments, myIncidents, highOqlToday, auditFailsToday]);
+  }, [alertComments, incidents, alerts, seesAllFloors, currentUser?.floor]);
 
   const describeCommentTarget = (targetId: string): string => {
     if (targetId.startsWith('oql|')) {
@@ -1393,6 +1312,7 @@ export default function App() {
       const parts = targetId.split('|');
       return `${lineDisplayName(parts[1] || '')} · OQL Audit Fail`;
     }
+    if (targetId.startsWith('dhu|')) return `${lineDisplayName(targetId.split('|')[1] || '')} · High DHU`;
     const inc = incidents.find(i => i.id === targetId);
     if (inc) {
       return `${lineDisplayName(inc.lineId)} (${inc.floor})`;
@@ -1538,12 +1458,21 @@ export default function App() {
             </button>
           ))}
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Work</div>
+          {!isClientDemo && dutiesOf(currentUser).length > 0 && (
+            <button
+              onClick={() => { closeMenu(); setShowMyAlerts(true); }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" /></svg>
+              <span className="flex-1">My alerts</span>
+            </button>
+          )}
           <button
             onClick={() => { closeMenu(); setShowIncidentModal(true) }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.01" /></svg>
-            <span className="flex-1">Notifications (NPT &amp; OQL)</span>{notificationCount > 0 && (
+            <span className="flex-1">Notifications (NPT, audit, DHU)</span>{notificationCount > 0 && (
               <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{notificationCount}</span>
             )}
           </button>
@@ -1673,7 +1602,7 @@ export default function App() {
           {notificationCount > 0 && (
             <button
               onClick={() => setShowIncidentModal(true)}
-              title="NPT incidents, failed hourly OQL audits and lines with OQL above 10% today"
+              title="Open stoppages, failed audits and hours with a DHU above 10% today"
               className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-black text-white"
             >
               {notificationCount}<span className="hidden sm:inline"> alerts</span>
@@ -1958,8 +1887,9 @@ export default function App() {
           comments={alertComments}
           lockedFloor={lockedFloor}
           onAddComment={handleAddComment}
-          highOqlLines={highOqlToday}
-          auditFails={auditFailsToday}
+          problems={floorAlerts.filter(a => a.kind !== 'NPT')}
+          myAlertKeys={alertsFor(alerts, currentUser, Date.now()).map(a => a.key)}
+          onTake={handleTakeAlert}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
           onClose={() => setShowIncidentModal(false)}
         />
@@ -1997,8 +1927,27 @@ export default function App() {
           onResolveNpt={handleResolveIncident}
           onOpenTarget={() => { setShowQuickEntry(false); setEntryModule('TARGET'); setShowEntryModal(true); }}
           readOnlyDemo={isClientDemo}
-          onClose={() => setShowQuickEntry(false)}
+          onClose={() => { setShowQuickEntry(false); if (!dashboardOpened && startsAtAlerts(currentUser)) setShowMyAlerts(true); }}
         />
+      )}
+
+      {showMyAlerts && !showQuickEntry && (
+        <MyAlerts
+          user={currentUser}
+          alerts={alerts}
+          loading={!dashboardOpened && problemsToday === null}
+          problem={(state => (state === 'limit'
+            ? `Today's free cloud limit is used up. New alerts do not come until ${limitResetText()}.`
+            : state === 'offline' ? 'No answer from the cloud. New alerts do not come until the connection is back.' : null))(dashboardOpened ? cloudState : alertCloud)}
+          onTake={handleTakeAlert}
+          onRunningAgain={a => handleResolveIncident(a.key, currentUser.name, 'Line running again')}
+          onQuickEntry={() => setShowQuickEntry(true)}
+          onDashboard={() => setShowMyAlerts(false)}
+        />
+      )}
+      {!isClientDemo && (
+        <LineAlertPopups user={currentUser} alerts={alerts} muted={mutedAlerts} listOpen={showMyAlerts && !showQuickEntry} onTake={handleTakeAlert}
+          onOpenList={showQuickEntry ? undefined : () => setShowMyAlerts(true)} />
       )}
 
       {/* MODAL 3: DATA ENTRY FORMS */}

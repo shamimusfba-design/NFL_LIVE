@@ -25,7 +25,7 @@ interface AdminViewProps {
   onRejectRegistration?: (userId: string) => Promise<void>;
   onApproveDeviceOrTv?: (userId: string, deviceId: string, deviceName: string) => Promise<void>;
   initialTab?: 'DEMO' | 'LINES' | 'USERS';
-  onSaveAccess?: (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null) => Promise<boolean>;
+  onSaveAccess?: (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null, alertLines: string[] | null) => Promise<boolean>;
   onBlockUser?: (u: UserAccount, blocked: boolean) => Promise<boolean>;
   onDeleteUser?: (u: UserAccount) => Promise<boolean>;
   onSaveProfile?: (u: UserAccount, designation: string, floorKey: string) => Promise<boolean>;

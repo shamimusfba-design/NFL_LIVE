@@ -321,18 +321,24 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   };
   const week = (v: number | null, tone: Tone) => <span className={`ltv-pill ltv-${tone || 'slate'}`}>Weekly {pc2(v)}</span>;
   const dayNames = s.days.map(d => d.label);
+  // One red band for whatever is wrong now: a stoppage first, then a failed audit or a high DHU.
+  const stopped = s.openStoppages[0];
+  const others = s.qualityProblems.slice(stopped ? 0 : 1).map(p => p.title);
+  const redBand = stopped
+    ? { title: nptName(stopped.category), detail: stopped.description, end: [`${num(stopped.minutes)} min${s.openStoppages.length > 1 ? `, ${s.openStoppages.length} open` : ''}`, ...others].join(' · ') }
+    : s.qualityProblems.length > 0 && { ...s.qualityProblems[0], end: others.join(' · ') };
 
   return (
     <>
       {header}
       {!s.hasTargetToday && <div className="ltv-note">No target set for line {s.lineId} today. IE sets it in Target Setting.</div>}
-      {s.openStoppages.slice(0, 1).map(o => (
-        <div key={o.id} className="ltv-stop">
-          <b>{nptName(o.category)}</b>
-          <span>{o.description}</span>
-          <b>{num(o.minutes)} min{s.openStoppages.length > 1 ? `, ${s.openStoppages.length} open` : ''}</b>
+      {redBand && (
+        <div className="ltv-stop">
+          <b>{redBand.title}</b>
+          <span>{redBand.detail}</span>
+          <b>{redBand.end}</b>
         </div>
-      ))}
+      )}
 
       <div className="ltv-slide" key={mode}>
         {mode === 'PRODUCTION' && (
