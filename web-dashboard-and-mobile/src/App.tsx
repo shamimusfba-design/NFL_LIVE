@@ -18,6 +18,8 @@ import {
 } from './types';
 import {
   ALL_FACTORY_LINES,
+  DEPARTMENT_FLOORS,
+  SEWING_FLOORS,
   STANDARD_USERS,
   getBangladeshTodayIso,
   generateSyntheticDemoDataset,
@@ -78,6 +80,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
+import { TargetPage } from './components/TargetPage';
 import { LineAlertPopups, MyAlerts } from './components/LineAlerts';
 import { alertsFor, dutiesOf, isCentral, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
 import { unlockAlarmOnTouch } from './services/alarmSound';
@@ -134,6 +137,9 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
  * so many of them can keep it open all day without using up the free cloud limit.
  */
 const startsAtAlerts = (u: UserAccount) => ['SUPERVISOR', 'MECHANIC'].includes(u.role) && dutiesOf(u).length > 0;
+
+/** Target Setting is a page of its own with its own address, so it can be reloaded, bookmarked and left with the back button. */
+const readTargetsAddress = () => new URLSearchParams(window.location.search).get('page') === 'targets';
 
 export default function App() {
   const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
@@ -193,10 +199,21 @@ export default function App() {
     const back = () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       setLineTv(readLineTvAddress());
+      setTargetsOpen(readTargetsAddress());
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
+  const [targetsOpen, setTargetsOpen] = useState(readTargetsAddress);
+  const showTargets = (open: boolean) => {
+    if (open === targetsOpen) return;
+    const url = new URL(window.location.href);
+    if (open) url.searchParams.set('page', 'targets');
+    else url.searchParams.delete('page');
+    window.history.pushState(null, '', url);
+    setTargetsOpen(open);
+    window.scrollTo(0, 0);
+  };
   const openLinePage = (lineId: string) => {
     goFullScreen();
     window.history.pushState(null, '', window.location.href);
@@ -512,6 +529,7 @@ export default function App() {
 
   // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
   const [entriesReady, setEntriesReady] = useState(false);
+  const [setupsReady, setSetupsReady] = useState(false);
   // While only the entry page is open, it follows the lines that are being typed in.
   const [entryLook, setEntryLook] = useState<{ lineIds: string[]; needs: EntryNeeds; key: string } | null>(null);
   const [readyLooks, setReadyLooks] = useState<string[]>([]);
@@ -611,6 +629,7 @@ export default function App() {
       onProductionRemoved: ids => setProductions(prev => prev.filter(p => !ids.includes(p.id))),
       onQualityRemoved: ids => setQualities(prev => prev.filter(q => !ids.includes(q.id))),
       onEntriesSynced: what => {
+        if (what === 'setups') return setSetupsReady(true);
         waiting.delete(what);
         if (waiting.size === 0) setEntriesReady(true);
       },
@@ -1358,6 +1377,7 @@ export default function App() {
     );
   }
 
+  const onTargets = targetsOpen && canUseEntryModule('TARGET', currentUser.role, currentUser.permissions);
   const linePicker = showLinePicker && (
     <LineTvPicker
       lines={myLines}
@@ -1416,28 +1436,28 @@ export default function App() {
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Dashboard</div>
           <button
-            onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" /></svg>
             <span className="flex-1">Overview (All)</span>
           </button>
           <button
-            onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'PRODUCTION', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'PRODUCTION', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V9l6 4V9l6 4V5h3v16z" /></svg>
             <span className="flex-1">Production</span>
           </button>
           <button
-            onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'QUALITY', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'QUALITY', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12l5 5L20 6" /></svg>
             <span className="flex-1">Quality</span>
           </button>
           <button
-            onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'TABLE', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'TABLE', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg>
@@ -1451,7 +1471,7 @@ export default function App() {
             <span className="flex-1">Line TV</span>
           </button>
           <button
-            onClick={() => { closeMenu(); setActiveDeviceView('MOBILE'); }}
+            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('MOBILE'); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" /></svg>
@@ -1468,8 +1488,9 @@ export default function App() {
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
-              onClick={() => { closeMenu(); setEntryModule(m.id); setShowEntryModal(true); }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+              onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); setEntryModule(m.id); setShowEntryModal(true); }}
+              aria-current={m.id === 'TARGET' && onTargets ? 'page' : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold hover:bg-[var(--shell-hover)] ${m.id === 'TARGET' && onTargets ? 'bg-[var(--shell-hover)] text-[var(--wb-blue)] shadow-[inset_3px_0_0_var(--wb-blue)]' : 'text-[var(--shell-side-txt)] hover:text-white'}`}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={m.icon} /></svg>
               <span className="flex-1">{isClientDemo ? m.label.replace(/NFL/g, 'DEMO') : m.label}</span>
@@ -1570,7 +1591,7 @@ export default function App() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={`flex min-w-0 flex-1 flex-col ${onTargets ? 'md:h-[100dvh]' : ''}`}>
         {/* ---------- Slim top bar ---------- */}
         <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur">
           <button
@@ -1675,14 +1696,14 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-1 ml-1">
                 <button
                   type="button"
-                  onClick={() => { setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
+                  onClick={() => { showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   📺 TV Wallboard
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveDeviceView('MOBILE')}
+                  onClick={() => { showTargets(false); setActiveDeviceView('MOBILE'); }}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   📱 Mobile View
@@ -1774,8 +1795,25 @@ export default function App() {
         )}
 
       {/* Main View Area */}
-      <main className="flex-1">
-        {activeDeviceView === 'MOBILE' ? (
+      <main className={onTargets ? 'min-h-0 flex-1 md:overflow-auto' : 'flex-1'}>
+        {onTargets ? (
+          <TargetPage
+            key={todayIso}
+            onlyFloor={lockedFloor}
+            startFloor={([...SEWING_FLOORS, ...DEPARTMENT_FLOORS] as PhysicalFloor[]).find(f => f === selectedFloor)}
+            lines={lines}
+            targets={targets}
+            productions={productions}
+            floorTotals={floorTotals}
+            date={todayIso}
+            userId={currentUser.id}
+            userName={currentUser.name}
+            loading={!isClientDemo && !setupsReady && cloudState !== 'limit' && cloudState !== 'offline'}
+            readOnly={isClientDemo}
+            onSaveSetup={handleSaveSetup}
+            onSaveFloorManpower={handleSaveFloorManpower}
+          />
+        ) : activeDeviceView === 'MOBILE' ? (
           <div className="max-w-lg mx-auto min-h-screen bg-[var(--wb-bg)] shadow-xl relative border-x border-[var(--wb-line)]">
             <MobileDashboard
               live={cloudConnected}
@@ -1947,7 +1985,7 @@ export default function App() {
           onSaveSetup={handleSaveSetup}
           onSaveNpt={handleReportIncident}
           onResolveNpt={handleResolveIncident}
-          onOpenTarget={() => { setShowQuickEntry(false); setEntryModule('TARGET'); setShowEntryModal(true); }}
+          onOpenTarget={() => { setShowQuickEntry(false); showTargets(true); }}
           readOnlyDemo={isClientDemo}
           onClose={() => { setShowQuickEntry(false); if (!dashboardOpened && startsAtAlerts(currentUser)) setShowMyAlerts(true); }}
         />
@@ -1994,8 +2032,7 @@ export default function App() {
           qualities={allQualities}
           allowedLines={currentUser.allowedLines ?? null}
           lockedFloor={lockedFloor}
-          floorTotals={floorTotals}
-          onSaveFloorManpower={handleSaveFloorManpower}
+          onOpenTargets={() => { setShowEntryModal(false); setEntryModule(undefined); showTargets(true); }}
           readOnlyDemo={isClientDemo}
           onClose={() => { setShowEntryModal(false); setEntryModule(undefined); }}
         />

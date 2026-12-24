@@ -1,99 +1,274 @@
-/* The IE's target sheet: a dense grid with one colour for each group of columns */
-.tgs { --job: #3949ab; --people: #00796b; --plan: #1565c0; --target: #2e7d32; --minutes: #6a3fb5; --loss: #b45309; --today: #ad1457; --next: #0e7490; --line: #d5dce8; color: #0f1b33; font-variant-numeric: tabular-nums; }
-.tgs-job { --c: var(--job); --tint: #f3f4fc; }
-.tgs-people { --c: var(--people); --tint: #eef8f6; }
-.tgs-plan { --c: var(--plan); --tint: #eef5fd; }
-.tgs-target { --c: var(--target); --tint: #edf7ee; }
-.tgs-minutes { --c: var(--minutes); --tint: #f5f1fc; }
-.tgs-next { --c: var(--next); --tint: #ecf8fb; }
-.tgs-loss { --c: var(--loss); }
-.tgs-today { --c: var(--today); --tint: #fdf0f5; }
+/* Target Setting: the IE's morning page. Every size is in em, so one font size makes it fit a laptop, a big desktop or a TV. */
+.tgs {
+  --job: #3f51b5; --people: #00796b; --plan: #1565c0; --target: #1b7a3d; --minutes: #6a3fb5; --loss: #b45309; --today: #ad1457; --next: #0e7490;
+  --ink: #0f2740; --soft: #4a5e78; --panel: #fff; --rule: #d3dfee; --edge: #9fb3cd; --blue: #1a62d6; --navy: #0a2558; --hover: #eaf2fd; --field: #fff;
+  --mix: #fff; --deep: #000; --ok: #1b7a3d; --wait: #b45309; --bad: #c01f2e;
+  display: flex; flex-direction: column; gap: .75em; padding: .9em 1.1em 1.1em; color: var(--ink); font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums;
+}
+[data-theme='dark'] .tgs {
+  --job: #93a0f0; --people: #4fc3b2; --plan: #74aef5; --target: #62cd8a; --minutes: #b79af0; --loss: #f0a35a; --today: #f08bb4; --next: #5cc6da;
+  --ink: #eaf0f7; --soft: #a5b6ca; --panel: #101e30; --rule: #22374f; --edge: #49637f; --hover: #17293f; --field: #0c1827;
+  --mix: #101e30; --deep: #fff; --ok: #62cd8a; --wait: #f0a35a; --bad: #ff8088;
+}
+.tgs-job { --c: var(--job); } .tgs-people { --c: var(--people); } .tgs-plan { --c: var(--plan); } .tgs-target { --c: var(--target); }
+.tgs-minutes { --c: var(--minutes); } .tgs-next { --c: var(--next); } .tgs-loss { --c: var(--loss); } .tgs-today { --c: var(--today); }
+.tgs-saved { --s: var(--ok); } .tgs-open { --s: var(--wait); } .tgs-wrong { --s: var(--bad); } .tgs-idle { --s: var(--soft); }
+.tgs-icon { width: 1.25em; height: 1.25em; flex: none; }
+.tgs button { min-height: 0; }
+.tgs button:focus-visible, .tgs summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tgs button:disabled { opacity: .5; cursor: default; }
+/* The app paints every input white; here the page's own colours count. */
+.tgs input { background-color: var(--field) !important; color: var(--ink) !important; font-weight: 600; }
+.tgs input::placeholder { color: var(--soft); font-weight: 500; opacity: 1; }
+.tgs input[aria-invalid] { box-shadow: inset 0 0 0 2px var(--bad); }
 
-.tgs-bar { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: 12px; background: linear-gradient(90deg, #0a2558, #14418f); color: #fff; box-shadow: 0 6px 16px rgb(10 37 88 / .22); }
-.tgs-bar h3 { padding: 0 8px; font-size: 15px; font-weight: 900; line-height: 1.2; }
-.tgs-bar h3 small { display: block; font-size: 11px; font-weight: 700; color: #cfdcf5; }
-.tgs-floors { display: flex; flex-wrap: wrap; gap: 4px; }
-.tgs-floors button { display: flex; min-height: 40px; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 800; color: #fff; }
-.tgs-floors button:hover { background: rgb(255 255 255 / .14); }
-.tgs-floors button[aria-pressed='true'] { background: #fff; color: #0a2558; }
-.tgs-floors i { min-width: 20px; padding: 1px 6px; border-radius: 99px; background: #c2410c; color: #fff; font-size: 11px; font-style: normal; text-align: center; }
-.tgs-floors i.done { background: #1b7a34; }
-.tgs-bar .tgs-act { min-height: 40px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 900; }
-.tgs-fill { background: #ffb300; color: #2b1b00; }
-.tgs-fill:hover { background: #ffc233; }
-.tgs-save { background: #1f8f41; color: #fff; }
-.tgs-save:hover { background: #1a7a37; }
-.tgs button:focus-visible, .tgs input:focus-visible, .tgs summary:focus-visible { outline: 3px solid #ffb300; outline-offset: -1px; }
+/* ---- title and the actions of the whole floor ---- */
+.tgs-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+.tgs-head h1 { font-size: 1.7em; font-weight: 800; line-height: 1.15; letter-spacing: -.01em; }
+.tgs-head p { color: var(--soft); font-weight: 600; }
+.tgs-acts { display: flex; align-items: center; gap: .6em; }
+.tgs-acts button { display: inline-flex; height: 2.9em; align-items: center; justify-content: center; gap: .5em; padding: 0 1.1em; border-radius: .6em; font-weight: 750; white-space: nowrap; }
+.tgs-plain { color: var(--soft); }
+.tgs-plain:hover { background: var(--hover); color: var(--ink); }
+.tgs-fill { border: 1px solid var(--edge); background: var(--panel); }
+.tgs-fill:hover:enabled { background: var(--hover); border-color: var(--blue); }
+.tgs-save { background: #1a62d6; color: #fff; box-shadow: 0 2px 6px rgb(26 98 214 / .35); }
+.tgs-save:hover:enabled { background: #1550b5; }
+.tgs-save b { min-width: 1.7em; padding: .1em .45em; border-radius: 9em; background: #fff; color: #1550b5; text-align: center; }
 
-.tgs-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.tgs-tiles div { padding: 8px 12px; border-radius: 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 10%), var(--c)); color: #fff; box-shadow: 0 3px 8px rgb(15 27 51 / .18); }
-.tgs-tiles dt { font-size: 12px; font-weight: 700; }
-.tgs-tiles dd { font-size: 22px; font-weight: 900; line-height: 1.15; }
-.tgs-tiles dd small { margin-left: 6px; font-size: 12px; font-weight: 700; }
-@media (min-width: 768px) { .tgs-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1100px) { .tgs-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* ---- floors ---- */
+.tgs-floors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6em; }
+.tgs-floors > button { display: flex; flex-direction: column; gap: .4em; padding: .6em .85em; border: 1px solid var(--rule); border-radius: .7em; background: var(--panel); text-align: left; }
+.tgs-floors > button:hover { border-color: var(--blue); }
+.tgs-floors > button[aria-pressed='true'] { border-color: var(--navy); background: var(--navy); color: #fff; box-shadow: 0 4px 12px rgb(10 37 88 / .28); }
+.tgs-floors span { display: flex; align-items: baseline; justify-content: space-between; gap: .5em; white-space: nowrap; }
+.tgs-floors span > b { font-size: 1.15em; font-weight: 800; }
+.tgs-floors em { font-style: normal; font-weight: 700; color: var(--soft); }
+.tgs-floors em.done { color: var(--ok); }
+.tgs-floors em.open { color: var(--wait); }
+.tgs-floors small { overflow: hidden; font-size: 1em; font-weight: 600; color: var(--soft); text-overflow: ellipsis; }
+.tgs-floors i { display: block; height: .35em; border-radius: 9em; background: var(--rule); }
+.tgs-floors i b { display: block; height: 100%; border-radius: 9em; background: var(--ok); }
+.tgs-floors [aria-pressed='true'] :is(em, em.done, em.open, small) { color: #dbe7fb; }
+.tgs-floors [aria-pressed='true'] em.open { color: #ffc56b; }
+.tgs-floors [aria-pressed='true'] i { background: rgb(255 255 255 / .22); }
+.tgs-floors [aria-pressed='true'] i b { background: #5fe08f; }
+[data-theme='dark'] .tgs-floors > button[aria-pressed='true'] { border-color: #5b95ee; background: #1a4690; }
 
-.tgs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; }
-.tgs-chips > button { min-height: 32px; padding: 0 12px; border: 1.5px solid var(--c); border-radius: 99px; background: #fff; color: var(--c); }
-.tgs-chips > button[aria-pressed='true'] { background: var(--c); color: #fff; }
-.tgs-chips > span { padding: 4px 10px; border-radius: 99px; background: #fdeadf; color: #8a2f06; }
-.tgs-chips > span.done { background: #dff3e4; color: #14532d; }
+/* ---- the work of one floor ---- */
+.tgs-body { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: .8em; background: var(--panel); box-shadow: 0 1px 3px rgb(15 39 64 / .08), 0 8px 22px rgb(15 39 64 / .07); }
+.tgs-parts { display: flex; flex: none; gap: .3em; padding: 0 .8em; border-bottom: 1px solid var(--rule); }
+.tgs-parts button { display: inline-flex; height: 3em; align-items: center; gap: .45em; padding: 0 .8em; border-bottom: .22em solid transparent; font-weight: 700; color: var(--soft); white-space: nowrap; }
+.tgs-parts button:hover { color: var(--ink); }
+.tgs-parts button[aria-current] { border-bottom-color: var(--blue); color: var(--ink); }
+.tgs-parts small { font-size: 1em; font-weight: 600; color: var(--wait); }
+.tgs-parts .done .tgs-icon, .tgs-parts .done small { color: var(--ok); }
+.tgs-parts .tgs-icon { color: var(--wait); }
+.tgs-part { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; }
+.tgs-wait { padding: .8em 1.1em; background: var(--hover); font-weight: 700; }
+.tgs-sheet { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 
-.tgs-grid { overflow: auto; border: 1px solid #b9c4d8; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .1); }
-.tgs-grid table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.tgs-grid th { position: sticky; z-index: 20; background: var(--c); color: #fff; border-right: 1px solid rgb(255 255 255 / .28); white-space: nowrap; }
-.tgs-grid tr:first-child > th { top: 0; height: 24px; font-size: 12px; font-weight: 900; }
-.tgs-grid tr:nth-child(2) > th { top: 24px; height: 34px; padding: 2px 5px; background: color-mix(in srgb, var(--c), #fff 84%); color: color-mix(in srgb, var(--c), #000 35%); border-right-color: var(--line); border-bottom: 2px solid var(--c); font-size: 11px; font-weight: 800; line-height: 1.15; white-space: normal; }
-.tgs-grid .tgs-line { position: sticky; left: 0; z-index: 10; width: 172px; min-width: 172px; padding: 0 6px 0 10px; border-right: 2px solid #8fa0bf; background: #fff; box-shadow: inset 5px 0 0 var(--s); vertical-align: top; }
-.tgs-grid th.tgs-line { z-index: 30; background: #0a2558; color: #fff; text-align: left; vertical-align: middle; box-shadow: none; }
-.tgs-line > div { display: flex; height: 33px; align-items: center; gap: 5px; }
-.tgs-line b { min-width: 26px; font-size: 15px; font-weight: 900; }
-.tgs-tag { flex: 1; font-size: 11px; font-weight: 800; color: var(--s); white-space: nowrap; }
-.tgs-line button { flex: none; white-space: nowrap; height: 24px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 900; }
-.tgs-add { background: #dce8fb; color: #0d47a1; }
-.tgs-off { background: #fbe0e0; color: #9b1c1c; }
-.tgs-saved { --s: #1b7a34; }
-.tgs-open { --s: #b45309; }
-.tgs-idle { --s: #5b6b86; }
-.tgs-grid td { height: 34px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--tint); }
+.tgs-tiles { display: grid; flex: none; grid-template-columns: 1fr 1fr 1.6fr 1fr .7fr 1.1fr; gap: .6em; padding: .8em .8em 0; }
+.tgs-tiles div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .6em; padding: .45em .85em .5em; border-radius: .6em; background: color-mix(in srgb, var(--c) 11%, var(--mix)); }
+.tgs-tiles dt { width: 100%; font-weight: 700; color: color-mix(in srgb, var(--c), var(--deep) 22%); }
+.tgs-tiles dd { display: flex; width: 100%; font-size: 1.65em; font-weight: 800; line-height: 1.15; align-items: baseline; justify-content: space-between; gap: .3em; white-space: nowrap; }
+.tgs-tiles small { overflow: hidden; font-size: .59em; font-weight: 600; color: var(--soft); text-overflow: ellipsis; }
+
+.tgs-tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: .6em; padding: .7em .8em; }
+.tgs-search { position: relative; width: 16em; }
+.tgs-search .tgs-icon { position: absolute; left: .7em; top: .7em; color: var(--soft); pointer-events: none; }
+.tgs-search input { width: 100%; height: 2.65em; padding: 0 .6em 0 2.3em; border: 1px solid var(--edge); border-radius: .55em; }
+.tgs-switch { display: inline-flex; padding: .2em; border-radius: .6em; background: color-mix(in srgb, var(--ink) 8%, var(--mix)); }
+.tgs-switch button { height: 2.25em; padding: 0 .8em; border-radius: .45em; font-weight: 700; color: var(--soft); white-space: nowrap; }
+.tgs-switch button:hover { color: var(--ink); }
+.tgs-switch button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgb(15 39 64 / .25); }
+[data-theme='dark'] .tgs-switch button[aria-pressed='true'] { background: #2a4260; }
+.tgs-views { margin-left: auto; }
+.tgs-new-line, .tgs-new button { display: inline-flex; height: 2.65em; align-items: center; gap: .3em; padding: 0 .8em; border-radius: .55em; font-weight: 700; color: var(--blue); white-space: nowrap; }
+.tgs-new-line:hover, .tgs-new button:hover { background: var(--hover); }
+.tgs-new { display: flex; align-items: center; gap: .3em; }
+.tgs-new input { width: 5.5em; height: 2.65em; padding: 0 .7em; border: 1px solid var(--edge); border-radius: .55em; }
+[data-theme='dark'] .tgs { --blue: #7fb2ff; }
+
+/* ---- the grid ---- */
+.tgs-grid { min-height: 0; flex: 1; overflow: auto; border-top: 1px solid var(--rule); scrollbar-width: thin; }
+.tgs-grid table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.tgs-grid th { position: sticky; z-index: 20; border-right: 1px solid var(--rule); }
+.tgs-grid tr:first-child > th { top: 0; height: 2em; background: color-mix(in srgb, var(--c) 20%, var(--mix)); color: color-mix(in srgb, var(--c), var(--deep) 32%); font-weight: 800; }
+.tgs-grid tr:nth-child(2) > th { top: 2em; height: 2.9em; padding: 0 .25em; border-bottom: 2px solid var(--c); background: color-mix(in srgb, var(--c) 8%, var(--mix)); font-size: 1em; font-weight: 700; line-height: 1.15; }
+.tgs-grid tr:nth-child(2) > th.tgs-text, .tgs-units th.tgs-text { padding-left: .6em; text-align: left; }
+.tgs-grid td { height: 2.75em; padding: 0; vertical-align: middle; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--panel); }
 .tgs-grid tr.tgs-more > td:not([rowspan]) { border-bottom-style: dashed; }
-.tgs-grid tr.tgs-last > td, .tgs-grid td.tgs-span { border-bottom: 1px solid #8fa0bf; }
-.tgs-grid tr.tgs-idle > td { background: #f4f6fa; }
-.tgs-grid td > div.tgs-cell { display: flex; height: 100%; }
-.tgs-grid input { width: 100%; min-width: 0; height: 33px; padding: 0 6px; border: 0; background: #fff; font-size: 13px; font-weight: 700; color: #0f1b33; }
-.tgs-grid input.n { text-align: center; padding: 0 3px; }
-.tgs-grid tr.tgs-idle input { background: transparent; }
-.tgs-grid input:hover { background: #fffbe8; }
-.tgs-grid .tgs-drop { width: 22px; flex: none; background: #fbe0e0; color: #9b1c1c; font-size: 11px; font-weight: 900; }
-.tgs-num { padding: 0 6px; text-align: right; font-weight: 700; white-space: nowrap; }
-.tgs-num.strong { font-size: 15px; font-weight: 900; color: color-mix(in srgb, var(--c), #000 15%); }
-.tgs-pill { display: inline-block; min-width: 50px; padding: 2px 6px; border-radius: 6px; color: #fff; text-align: center; font-weight: 900; }
-.tgs-best { background: #1558c0; } .tgs-good { background: #1b7a34; } .tgs-fair { background: #4c7c0b; } .tgs-warn { background: #c2500a; } .tgs-bad { background: #b91c1c; }
-.tgs-meter { display: block; width: 100%; height: 5px; margin-top: 1px; border-radius: 9px; background: #e5cbd7; }
-.tgs-meter i { display: block; height: 100%; border-radius: 9px; background: var(--today); }
+.tgs-grid .tgs-line { position: sticky; left: 0; z-index: 10; width: 10.8em; min-width: 10.8em; border-right: 1px solid var(--edge); vertical-align: top; }
+.tgs-grid tr:first-child > th.tgs-line { z-index: 30; padding-left: 1em; border-bottom: 2px solid var(--edge); background: color-mix(in srgb, var(--ink) 10%, var(--mix)); color: var(--ink); text-align: left; vertical-align: middle; }
+.tgs-line > div { display: flex; height: 2.7em; align-items: center; gap: .2em; padding: 0 .3em 0 1em; }
+.tgs-grid td.tgs-line { box-shadow: inset .3em 0 0 var(--s); }
+.tgs-line b { min-width: 2.3em; font-size: 1.15em; font-weight: 800; }
+.tgs-tag { flex: 1; font-size: .93em; font-weight: 700; color: var(--s); white-space: nowrap; }
+.tgs-line button { display: grid; width: 1.9em; height: 1.9em; place-items: center; border-radius: .4em; color: var(--soft); }
+.tgs-line button:hover { background: var(--hover); color: var(--blue); }
+.tgs-cell { display: flex; height: 100%; }
+.tgs-grid input { width: 100%; min-width: 0; height: 2.7em; padding: 0 .6em; border: 0; border-radius: 0; text-overflow: ellipsis; background-color: transparent !important; font-size: 1em !important; }
+.tgs-grid input.n { padding: 0 .3em; text-align: center; }
+.tgs-grid input:hover { background-color: var(--hover) !important; }
+.tgs-grid input:focus { outline: 2px solid var(--blue); outline-offset: -2px; background-color: var(--field) !important; }
+.tgs-grid tr:focus-within > td:not(.tgs-target) { background: var(--hover); }
+.tgs-grid td.tgs-target, .tgs-grid td.tgs-num.tgs-people { background: color-mix(in srgb, var(--c) 7%, var(--mix)); }
+.tgs-grid .tgs-off > td:not(.tgs-line) { background: color-mix(in srgb, var(--ink) 3%, var(--mix)); }
+.tgs-grid .tgs-off input { color: var(--soft) !important; font-weight: 500; }
+.tgs-drop { display: grid; width: 1.8em; flex: none; place-items: center; color: var(--bad); }
+.tgs-read { padding: 0 .6em !important; font-weight: 600; white-space: nowrap; }
+.tgs-num { padding: 0 .7em !important; text-align: right; font-weight: 600; white-space: nowrap; }
+.tgs-num.strong { font-size: 1.08em; font-weight: 800; }
+.tgs-grid .tgs-off .tgs-num { color: var(--soft); font-weight: 500; }
+.tgs-share { position: relative; }
+.tgs-share i { position: absolute; inset: .35em auto .35em 0; border-radius: 0 .3em .3em 0; background: color-mix(in srgb, var(--target) 26%, transparent); }
+.tgs-share span { position: relative; }
+.tgs-pill { display: inline-block; min-width: 4em; padding: .1em .45em; border-radius: .4em; color: #fff; text-align: center; font-weight: 800; }
+.tgs-best { background: #1558c0; } .tgs-good { background: #1b7a34; } .tgs-fair { background: #4c7c0b; } .tgs-warn { background: #b84a08; } .tgs-bad { background: #b91c1c; }
+.tgs-meter { display: block; height: .3em; margin-top: .1em; border-radius: 9em; background: var(--rule); }
+.tgs-meter i { display: block; height: 100%; border-radius: 9em; background: var(--today); }
+.tgs-none { padding: 2.4em 1em; color: var(--soft); font-weight: 600; text-align: center; }
 
-.tgs-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; }
-.tgs-new input { width: 84px; height: 40px; padding: 0 10px; border: 1px solid #9fb0cc; border-radius: 8px; background: #fff; font-weight: 800; }
-.tgs-new button { min-height: 40px; padding: 0 14px; border-radius: 8px; background: #dce8fb; color: #0d47a1; font-weight: 900; }
+/* ---- iron, packing and the departments ---- */
+.tgs-units { overflow: auto; padding: 1em 1.1em; }
+.tgs-units table { width: 100%; max-width: 74em; border-collapse: collapse; }
+.tgs-units th, .tgs-units td { padding: .55em .8em; border-bottom: 1px solid var(--rule); text-align: right; font-weight: 600; white-space: nowrap; }
+.tgs-units thead th { color: var(--soft); font-weight: 700; border-bottom: 2px solid var(--plan); }
+.tgs-units tbody th { width: 17em; text-align: left; box-shadow: inset .3em 0 0 var(--s); }
+.tgs-units tbody th b { display: inline-block; min-width: 6em; font-size: 1.15em; font-weight: 800; }
+.tgs-units td strong { font-size: 1.25em; font-weight: 800; }
+.tgs-units input, .tgs-field input { width: 100%; height: 2.9em; padding: 0 .7em; border: 1px solid var(--edge); border-radius: .5em; font-size: 1.08em; font-weight: 700; }
+.tgs-units input { max-width: 8em; text-align: right; }
+.tgs-units input:focus, .tgs-field input:focus, .tgs-search input:focus, .tgs-new input:focus { outline: 2px solid var(--blue); outline-offset: 0; border-color: transparent; }
+.tgs-units p { margin-top: 1em; color: var(--soft); font-weight: 600; }
 
-.tgs-panel { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
-.tgs-panel > h3 { padding: 7px 12px; background: var(--c); color: #fff; font-size: 14px; font-weight: 900; }
-.tgs-panel > div { padding: 12px; background: var(--tint); }
-.tgs-field { display: block; min-width: 0; }
-.tgs-field span { display: block; overflow: hidden; margin-bottom: 2px; font-size: 11px; font-weight: 700; color: #40506d; text-overflow: ellipsis; white-space: nowrap; }
-.tgs-field input { width: 100%; height: 40px; padding: 0 8px; border: 1px solid #9fb0cc; border-radius: 8px; background: #fff; font-size: 15px; font-weight: 800; color: #0f1b33; }
-.tgs-card { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 12px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
-.tgs-card > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--s); color: #fff; }
-.tgs-card > header b { font-size: 20px; font-weight: 900; }
-.tgs-card fieldset { padding: 8px 12px; background: var(--tint); }
-.tgs-card legend { float: left; width: 100%; margin-bottom: 4px; font-size: 12px; font-weight: 900; color: var(--c); }
-.tgs-card fieldset > div { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.tgs-card fieldset.tgs-next > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* ---- machines and people ---- */
+.tgs-people-form { display: grid; gap: 1.6em; padding: 1.3em 1.1em; overflow: auto; }
+.tgs-people-form > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1em; }
+.tgs-field { display: flex; min-width: 0; flex-direction: column; justify-content: flex-end; }
+.tgs-field span { margin-bottom: .3em; font-weight: 700; }
+.tgs-field small { margin-top: .3em; font-size: 1em; font-weight: 600; color: var(--soft); }
+.tgs-people-form dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1em; }
+.tgs-people-form dl > div { padding: .9em 1.1em; border-radius: .7em; background: color-mix(in srgb, var(--people) 9%, var(--mix)); }
+.tgs-people-form dt { font-weight: 700; }
+.tgs-people-form dd { font-size: 2em; font-weight: 800; line-height: 1.2; }
+.tgs-people-form i { display: block; height: .55em; margin: .3em 0 .5em; border-radius: 9em; background: color-mix(in srgb, var(--people) 22%, var(--mix)); }
+.tgs-people-form i b { display: block; height: 100%; border-radius: 9em; background: var(--people); }
+.tgs-people-form dl small { font-size: 1em; font-weight: 600; color: var(--soft); }
 
-/* On a phone the floors stay in one row that slides, so the bar does not cover the form */
+/* ---- what happened ---- */
+.tgs-foot { position: sticky; bottom: 0; z-index: 40; }
+.tgs-message { display: flex; align-items: center; gap: .8em; padding: .3em .4em .3em 1.1em; border-radius: .7em; color: #fff; box-shadow: 0 10px 30px rgb(10 25 45 / .35); font-weight: 700; }
+.tgs-message.ok { background: #14643a; } .tgs-message.bad { background: #b01e2c; }
+.tgs-message p { flex: 1; padding: .4em 0; }
+.tgs-message button { display: grid; min-width: 2.6em; height: 2.6em; padding: 0 .6em; place-items: center; border-radius: .5em; font-weight: 800; }
+.tgs-message button:hover { background: rgb(255 255 255 / .18); }
+
+@media (min-width: 768px) {
+  /* The page fills the window and only the grid scrolls, as in a spreadsheet. */
+  .tgs { height: 100%; min-height: 38em; }
+  .tgs-head, .tgs-floors { flex: none; }
+  .tgs-body { flex: 1; min-height: 0; }
+  .tgs-foot { position: absolute; right: 0; bottom: 1.6em; left: 0; display: flex; justify-content: center; pointer-events: none; }
+  .tgs { position: relative; }
+  .tgs-message { min-width: 28em; max-width: 60em; pointer-events: auto; }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .tgs-floors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tgs-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tgs { min-height: 52em; }
+  .tgs-views { margin-left: 0; }
+}
+@media (min-width: 768px) and (max-height: 820px) {
+  /* A laptop: the rows of the grid come before everything else. */
+  .tgs { gap: .55em; padding: .6em .8em .7em; }
+  .tgs-head h1 { display: inline; font-size: 1.5em; }
+  .tgs-head p { display: inline; margin-left: .8em; }
+  .tgs-acts button { height: 2.6em; }
+  .tgs-floors > button { gap: .3em; padding: .4em .75em .45em; }
+  .tgs-floors span:last-child { display: none; }
+  .tgs-parts button { height: 2.6em; }
+  .tgs-tiles { padding-top: .6em; }
+  .tgs-tiles div { padding: .25em .75em .3em; }
+  .tgs-tiles dd { font-size: 1.4em; }
+  .tgs-tiles small { font-size: .7em; }
+  .tgs-tools { padding: .5em .8em; }
+  .tgs-grid td { height: 2.5em; }
+  .tgs-grid input, .tgs-line > div { height: 2.45em; }
+  .tgs-grid tr:nth-child(2) > th { height: 2.6em; }
+}
+@media (min-width: 1650px) { .tgs { font-size: 14px; } }
+@media (min-width: 1880px) { .tgs { font-size: 15px; } }
+@media (min-width: 2400px) { .tgs { font-size: 20px; } }
+@media (min-width: 3400px) { .tgs { font-size: 29px; } }
+
+/* ---- phone: one line after another, opened with a tap ---- */
+.tgs-cards { display: grid; gap: .55em; padding: 0 .7em .8em; }
+.tgs-card { overflow: hidden; border: 1px solid var(--rule); border-left: .35em solid var(--s); border-radius: .7em; background: var(--panel); }
+.tgs-card summary { display: flex; min-height: 3.4em; align-items: center; gap: .6em; padding: 0 .8em; cursor: pointer; list-style: none; }
+.tgs-card summary::-webkit-details-marker { display: none; }
+.tgs-card summary > b { min-width: 2.2em; font-size: 1.35em; font-weight: 800; }
+.tgs-card summary .tgs-icon { margin-left: auto; color: var(--soft); }
+.tgs-card details[open] > summary .tgs-icon, .tgs-card[open] > summary > .tgs-icon { transform: rotate(180deg); }
+.tgs-card > summary .tgs-tag { flex: none; }
+.tgs-card > summary .tgs-icon { margin-left: 0; }
+.tgs-sum { flex: 1; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--soft); }
+.tgs-sum strong { margin-right: .3em; font-size: 1.2em; font-weight: 800; color: var(--ink); }
+.tgs-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .8em .6em; padding: .4em .8em 1em; }
+.tgs-fields .tgs-field { grid-column: span 2; }
+.tgs-card section > .tgs-fields .tgs-field:nth-child(-n + 2) { grid-column: span 3; }
+.tgs-card h4 { display: flex; align-items: center; justify-content: space-between; padding: 0 .8em; border-top: 1px solid var(--rule); font-size: 1.1em; font-weight: 800; }
+.tgs-card h4 button { height: 2.8em; font-weight: 700; color: var(--bad); }
+.tgs-extra { border-top: 1px solid var(--rule); }
+.tgs-extra summary { font-weight: 700; }
+.tgs-extra dl { padding: 0 .8em .9em; }
+.tgs-extra dl div { display: flex; justify-content: space-between; padding: .25em 0; font-weight: 600; }
+.tgs-extra dd { font-weight: 800; }
+.tgs-card-acts { display: flex; border-top: 1px solid var(--rule); }
+.tgs-card-acts button { height: 3.3em; flex: 1; font-weight: 700; color: var(--blue); }
+.tgs-card-acts button + button { border-left: 1px solid var(--rule); color: var(--bad); }
+
 @media (max-width: 767px) {
-  .tgs-bar { gap: 4px; }
-  .tgs-bar h3 small { display: inline; margin-left: 6px; }
-  .tgs-floors { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .tgs-floors button { flex: none; }
+  .tgs { gap: .7em; padding: .8em .7em 0; font-size: 14px; }
+  .tgs-floors { display: flex; margin: 0 -.7em; padding: 0 .7em .2em; overflow-x: auto; scrollbar-width: none; }
+  .tgs-floors > button { flex: 0 0 11.5em; }
+  .tgs-floors span:last-child small:last-child { display: none; }
+  .tgs-parts { padding: 0 .3em; overflow-x: auto; scrollbar-width: none; }
+  .tgs-parts button { height: 3.4em; padding: 0 .6em; }
+  .tgs-parts small { display: none; }
+  .tgs-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5em; padding: .7em .7em 0; }
+  .tgs-tiles div { padding: .4em .6em; }
+  .tgs-tiles dt { font-size: .93em; white-space: nowrap; }
+  .tgs-tiles dd { font-size: 1.35em; }
+  .tgs-tiles small { display: none; }
+  .tgs-tools { padding: .7em; }
+  .tgs-search { width: 100%; }
+  .tgs-search input { height: 3em; padding-left: 2.4em; }
+  .tgs-search .tgs-icon { top: .85em; }
+  .tgs-switch { flex: 1; }
+  .tgs-switch button { height: 2.9em; flex: 1; padding: 0 .5em; }
+  .tgs-new-line, .tgs-new button { height: 3em; }
+  .tgs-units { padding: .7em; }
+  .tgs-units thead { display: none; }
+  .tgs-units tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; margin-bottom: .7em; padding: .7em .8em; border: 1px solid var(--rule); border-left: .35em solid var(--s); border-radius: .7em; }
+  .tgs-units table, .tgs-units tbody { display: block; }
+  .tgs-units tbody th { display: flex; width: auto; grid-column: 1 / -1; align-items: center; padding: 0; border: 0; box-shadow: none; }
+  .tgs-units td { padding: 0; border: 0; text-align: left; }
+  .tgs-units td::before { display: block; margin-bottom: .25em; content: attr(data-title); color: var(--soft); font-weight: 700; }
+  .tgs-units input { max-width: none; text-align: left; }
+  .tgs-people-form { padding: .9em .7em; }
+  .tgs-people-form > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tgs-people-form dl { grid-template-columns: 1fr; }
+  .tgs-foot { margin: 0 -.7em; padding: .6em .7em; border-top: 1px solid var(--rule); background: var(--panel); box-shadow: 0 -6px 18px rgb(15 39 64 / .1); }
+  .tgs-foot .tgs-message { margin-bottom: .6em; box-shadow: none; }
+  .tgs-acts button { height: 3.3em; padding: 0 .8em; }
+  .tgs-acts .tgs-save { flex: 1; }
+  .tgs-acts .tgs-fill .tgs-icon { display: none; }
+  /* Three buttons in one row: this one keeps its name for screen readers only. */
+  .tgs-acts .tgs-plain { border: 1px solid var(--rule); }
+  .tgs-acts .tgs-plain span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tgs-floors i b, .tgs-share i, .tgs-people-form i b { transition: width .25s ease-out; }
 }

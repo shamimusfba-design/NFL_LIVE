@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineJob, LineMasterItem, LineTargetConfig, NextJob, ProductionEntryRecord } from '../types';
 import { GARMENT_ITEMS, leastHours, normalHours } from '../data/masterData';
 import { effToneFor } from './lineTvTones';
@@ -11,50 +11,64 @@ export type LineDrafts = Record<string, JobDraft[]>;
 export type NextDraft = Record<keyof NextJob, string>;
 const NO_NEXT: NextDraft = { jobNo: '', styleNo: '', item: '', orderQty: '' };
 
-type Group = 'job' | 'next' | 'minutes';
 /** Columns that belong together share a colour and a heading. */
 type Band = 'job' | 'people' | 'plan' | 'next' | 'target' | 'minutes' | 'today';
 const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', next: 'Next job', target: 'Target', minutes: 'Minutes', today: 'Today so far' };
 interface Column {
   key: keyof LineJob;
   title: string;
-  /** Smallest width in the grid, in pixels */
+  /** Smallest width in the grid, in letters */
   width: number;
   numeric: boolean;
   band: Band;
-  group?: Group;
 }
 
 const COLUMNS: Column[] = [
-  { key: 'buyer', title: 'Buyer', width: 86, numeric: false, band: 'job' },
-  { key: 'jobNo', title: 'Job No', width: 98, numeric: false, band: 'job' },
-  { key: 'styleNo', title: 'Style No', width: 92, numeric: false, band: 'job', group: 'job' },
-  { key: 'item', title: 'Item', width: 104, numeric: false, band: 'job', group: 'job' },
-  { key: 'orderQty', title: 'Order qty', width: 58, numeric: true, band: 'job', group: 'job' },
-  { key: 'inputQty', title: 'Total input', width: 58, numeric: true, band: 'job', group: 'job' },
-  { key: 'earlierOutputQty', title: 'Earlier output', width: 58, numeric: true, band: 'job', group: 'job' },
-  { key: 'reqOperators', title: 'Req. op.', width: 42, numeric: true, band: 'people', group: 'job' },
-  { key: 'reqHelpers', title: 'Req. helper', width: 48, numeric: true, band: 'people', group: 'job' },
-  { key: 'operators', title: 'Operator', width: 56, numeric: true, band: 'people' },
-  { key: 'helpers', title: 'Helper', width: 48, numeric: true, band: 'people' },
-  { key: 'finishing', title: 'Finishing', width: 56, numeric: true, band: 'people' },
-  { key: 'smv', title: 'SMV', width: 48, numeric: true, band: 'plan' },
-  { key: 'hours', title: 'Hours', width: 42, numeric: true, band: 'plan' },
-  { key: 'targetPct', title: 'Target %', width: 50, numeric: true, band: 'plan' }
+  { key: 'buyer', title: 'Buyer', width: 8.2, numeric: false, band: 'job' },
+  { key: 'jobNo', title: 'Job No', width: 6.2, numeric: false, band: 'job' },
+  { key: 'styleNo', title: 'Style No', width: 6.2, numeric: false, band: 'job' },
+  { key: 'item', title: 'Item', width: 7.6, numeric: false, band: 'job' },
+  { key: 'orderQty', title: 'Order qty', width: 5.4, numeric: true, band: 'job' },
+  { key: 'inputQty', title: 'Total input', width: 5.4, numeric: true, band: 'job' },
+  { key: 'earlierOutputQty', title: 'Earlier output', width: 5.4, numeric: true, band: 'job' },
+  { key: 'reqOperators', title: 'Required operators', width: 5.4, numeric: true, band: 'people' },
+  { key: 'reqHelpers', title: 'Required helpers', width: 5.4, numeric: true, band: 'people' },
+  { key: 'operators', title: 'Operators', width: 5, numeric: true, band: 'people' },
+  { key: 'helpers', title: 'Helpers', width: 4.4, numeric: true, band: 'people' },
+  { key: 'finishing', title: 'Finishing', width: 4.8, numeric: true, band: 'people' },
+  { key: 'smv', title: 'SMV', width: 4.2, numeric: true, band: 'plan' },
+  { key: 'hours', title: 'Hours', width: 3.8, numeric: true, band: 'plan' },
+  { key: 'targetPct', title: 'Target %', width: 4.4, numeric: true, band: 'plan' }
 ];
 /** One next job for the whole line, however many jobs it has today */
 const NEXT_COLUMNS: Array<{ key: keyof NextJob; title: string; width: number; numeric: boolean }> = [
-  { key: 'jobNo', title: 'Job No', width: 78, numeric: false },
-  { key: 'styleNo', title: 'Style No', width: 78, numeric: false },
-  { key: 'item', title: 'Item', width: 112, numeric: false },
-  { key: 'orderQty', title: 'Order qty', width: 58, numeric: true }
+  { key: 'jobNo', title: 'Job No', width: 7, numeric: false },
+  { key: 'styleNo', title: 'Style No', width: 7, numeric: false },
+  { key: 'item', title: 'Item', width: 8, numeric: false },
+  { key: 'orderQty', title: 'Order qty', width: 5.4, numeric: true }
 ];
-const GROUPS: Array<{ id: Group; label: string }> = [
-  { id: 'job', label: 'Job details' },
-  { id: 'next', label: 'Next job' },
-  { id: 'minutes', label: 'Minutes' }
+
+/** The grid shows one part of the work at a time, so that it fits the screen. "All columns" is the whole Excel sheet. */
+interface View {
+  id: string;
+  label: string;
+  /** Job columns to type in */
+  typed: Array<keyof LineJob>;
+  /** Job columns that are only there to recognise the line's work */
+  shown?: Array<keyof LineJob>;
+  next?: boolean;
+  /** Worked out for each job: the total people, the hourly and the day target */
+  worked?: boolean;
+  figures?: Band[];
+}
+const VIEWS: View[] = [
+  { id: 'plan', label: 'Plan', typed: ['buyer', 'jobNo', 'styleNo', 'item', 'operators', 'helpers', 'finishing', 'smv', 'hours', 'targetPct'], worked: true },
+  { id: 'order', label: 'Order and input', typed: ['buyer', 'jobNo', 'styleNo', 'item', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'] },
+  { id: 'next', label: 'Next job', typed: [], shown: ['jobNo', 'item'], next: true },
+  { id: 'result', label: 'Result so far', typed: [], shown: ['jobNo', 'item'], figures: ['target', 'minutes', 'today'] },
+  { id: 'all', label: 'All columns', typed: COLUMNS.map(c => c.key), next: true, worked: true, figures: ['target', 'minutes', 'today'] }
 ];
-const HIDDEN_KEY = 'nfl_target_hidden';
+const VIEW_KEY = 'nfl_target_view';
 const DETAILS: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'];
 /** What another line's record of the same job can fill in. Input and earlier output belong to one line only. */
 const SHARED: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'reqOperators', 'reqHelpers'];
@@ -62,7 +76,7 @@ const CREW: Array<keyof LineJob> = ['operators', 'helpers', 'finishing'];
 
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v));
 const text = (v: string | number) => (typeof v === 'number' ? (v ? String(v) : '') : v);
-const show = (v: number, digits = 0) => (v ? v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—');
+export const show = (v: number, digits = 0) => (v ? v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—');
 
 export const toDraft = (j: LineJob): JobDraft => ({
   jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, smv: text(j.smv), hours: text(j.hours), targetPct: text(j.targetPct),
@@ -80,27 +94,32 @@ const planOf = (drafts: JobDraft[]): PlannedJob[] => drafts.map(d => planJob(toJ
 /** A line counts as running today once somebody has typed its people. */
 export const isStarted = (drafts: JobDraft[]) => drafts.some(d => CREW.some(k => d[k].trim() !== ''));
 
-export function problemWithLine(id: string, drafts: JobDraft[]): string | null {
+/** What is wrong and in which box, so that the page can take the person there */
+export interface SheetProblem { text: string; lineId: string; job: number; col: string }
+
+export function problemWithLine(id: string, drafts: JobDraft[]): SheetProblem | null {
   for (let i = 0; i < drafts.length; i++) {
     const d = drafts[i];
     const at = drafts.length > 1 ? `Line ${id}, job ${i + 1}` : `Line ${id}`;
     const j = toJob(d);
+    const wrong = (col: keyof LineJob, text: string): SheetProblem => ({ text: `${at}: ${text}`, lineId: id, job: i, col });
     const bad = COLUMNS.find(c => c.numeric && !(num(d[c.key]) >= 0));
-    if (bad) return `${at}: ${bad.title} must be 0 or more.`;
+    if (bad) return wrong(bad.key, `${bad.title} must be 0 or more.`);
     const part = CREW.find(k => !Number.isInteger(j[k]));
-    if (part) return `${at}: people must be whole numbers.`;
-    if (crewOf(j) === 0) return `${at}: enter the operators, helpers and finishing people.`;
-    if (!(j.smv > 0)) return `${at}: enter the SMV.`;
-    if (!(j.targetPct > 0)) return `${at}: enter the target %.`;
-    if (!(Number.isInteger(j.hours) && j.hours >= 1)) return `${at}: hours must be a whole number, 1 or more.`;
-    if (drafts.length > 1 && !j.jobNo) return `${at}: enter the Job No, so the output can be kept apart.`;
-    if (!j.jobNo && (j.orderQty || j.inputQty || j.earlierOutputQty || j.styleNo)) return `${at}: enter the Job No.`;
-    if (planJob(j).hourly === 0) return `${at}: the target comes to 0. Check the SMV and target %.`;
-    if (drafts.slice(0, i).some(o => o.jobNo.trim() === j.jobNo && (!o.styleNo.trim() || !j.styleNo || o.styleNo.trim() === j.styleNo))) return `Line ${id}: job ${j.jobNo} is there twice. Give each its own Style No, or keep one.`;
+    if (part) return wrong(part, 'people must be whole numbers.');
+    if (crewOf(j) === 0) return wrong('operators', 'enter the operators, helpers and finishing people.');
+    if (!(j.smv > 0)) return wrong('smv', 'enter the SMV.');
+    if (!(j.targetPct > 0)) return wrong('targetPct', 'enter the target %.');
+    if (!(Number.isInteger(j.hours) && j.hours >= 1)) return wrong('hours', 'hours must be a whole number, 1 or more.');
+    if (drafts.length > 1 && !j.jobNo) return wrong('jobNo', 'enter the Job No, so the output can be kept apart.');
+    if (!j.jobNo && (j.orderQty || j.inputQty || j.earlierOutputQty || j.styleNo)) return wrong('jobNo', 'enter the Job No.');
+    if (planJob(j).hourly === 0) return wrong('smv', 'the target comes to 0. Check the SMV and target %.');
+    if (drafts.slice(0, i).some(o => o.jobNo.trim() === j.jobNo && (!o.styleNo.trim() || !j.styleNo || o.styleNo.trim() === j.styleNo))) return wrong('styleNo', `job ${j.jobNo} is there twice. Give each its own Style No, or keep one.`);
   }
   const hours = drafts.reduce((a, d) => a + num(d.hours), 0);
-  if (hours > 15) return `Line ${id}: all jobs together have ${hours} hours. The most is 15.`;
-  return hours < leastHours(id) ? `Line ${id}: all jobs together have ${hours} hours. The least is ${leastHours(id)}.` : null;
+  const last = { lineId: id, job: drafts.length - 1, col: 'hours' };
+  if (hours > 15) return { ...last, text: `Line ${id}: all jobs together have ${hours} hours. The most is 15.` };
+  return hours < leastHours(id) ? { ...last, text: `Line ${id}: all jobs together have ${hours} hours. The least is ${leastHours(id)}.` } : null;
 }
 
 export const setupOfLine = (line: LineMasterItem, date: string, drafts: JobDraft[]): LineTargetConfig =>
@@ -111,10 +130,11 @@ export const toNextJob = (n: NextDraft): NextJob | null =>
 
 const isJobOf = (drafts: JobDraft[], n: NextDraft) => drafts.some(d => sameJob({ jobNo: d.jobNo.trim(), styleNo: d.styleNo.trim() }, { jobNo: n.jobNo.trim(), styleNo: n.styleNo.trim() }));
 
-export function problemWithNext(id: string, drafts: JobDraft[], n: NextDraft): string | null {
-  if (!n.jobNo.trim()) return NEXT_COLUMNS.some(c => n[c.key].trim()) ? `Line ${id}: enter the Job No of the next job.` : null;
-  if (!Number.isInteger(num(n.orderQty))) return `Line ${id}: the order qty of the next job must be a whole number.`;
-  return isJobOf(drafts, n) ? `Line ${id}: job ${n.jobNo.trim()} is running now, so it cannot be the next job too.` : null;
+export function problemWithNext(id: string, drafts: JobDraft[], n: NextDraft): SheetProblem | null {
+  const wrong = (col: keyof NextJob, text: string): SheetProblem => ({ text: `Line ${id}: ${text}`, lineId: id, job: 0, col: `next-${col}` });
+  if (!n.jobNo.trim()) return NEXT_COLUMNS.some(c => n[c.key].trim()) ? wrong('jobNo', 'enter the Job No of the next job.') : null;
+  if (!Number.isInteger(num(n.orderQty))) return wrong('orderQty', 'the order qty of the next job must be a whole number.');
+  return isJobOf(drafts, n) ? wrong('jobNo', `job ${n.jobNo.trim()} is running now, so it cannot be the next job too.`) : null;
 }
 
 /** The next job written down before stays until the line starts it. */
@@ -144,20 +164,40 @@ interface Props {
   /** `next` is left out when only the jobs changed. */
   onDrafts: (id: string, drafts: JobDraft[], next?: NextDraft) => void;
   onStop: (line: LineMasterItem) => void;
+  /** The box that stopped the last save */
+  problem: SheetProblem | null;
   wide: boolean;
+  /** Placed at the end of the toolbar */
+  children?: React.ReactNode;
 }
 
 /** The IE's day sheet: one or more jobs for every line, with the target and minutes worked out beside them. */
-export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions, date, drafts, nexts, onDrafts, onStop, wide }) => {
-  const [hidden, setHidden] = useState<Group[]>(() => {
-    try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') || []; } catch { return []; }
-  });
-  const toggle = (g: Group) => {
-    const next = hidden.includes(g) ? hidden.filter(x => x !== g) : [...hidden, g];
-    setHidden(next);
-    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* storage is off: the choice is just not remembered */ }
+export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions, date, drafts, nexts, onDrafts, onStop, problem, wide, children }) => {
+  const root = useRef<HTMLDivElement>(null);
+  const [viewId, setViewId] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'plan'; } catch { return 'plan'; } });
+  const view = VIEWS.find(v => v.id === viewId) || VIEWS[0];
+  const chooseView = (id: string) => {
+    setViewId(id);
+    try { localStorage.setItem(VIEW_KEY, id); } catch { /* storage is off: the choice is just not remembered */ }
   };
-  const on = (g?: Group) => !g || !hidden.includes(g);
+  const [only, setOnly] = useState<'all' | 'todo' | 'set'>('all');
+  const [search, setSearch] = useState('');
+
+  // After a refused save the box to correct is brought into sight, whatever was being shown.
+  useEffect(() => {
+    if (!problem) return;
+    setOnly('all');
+    setSearch('');
+    const here = view.typed.includes(problem.col as keyof LineJob) || (view.next && problem.col.startsWith('next-'));
+    if (!here) chooseView((VIEWS.find(v => v.typed.includes(problem.col as keyof LineJob) || (v.next && problem.col.startsWith('next-'))) || VIEWS[0]).id);
+    const timer = window.setTimeout(() => {
+      const box = root.current?.querySelector<HTMLInputElement>(`[data-line="${problem.lineId}"][data-job="${problem.job}"][data-col="${problem.col}"]`);
+      for (let up = box?.closest('details'); up; up = up.parentElement?.closest('details')) up.open = true;
+      box?.scrollIntoView({ block: 'center', inline: 'center' });
+      box?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [problem]);
 
   /** Every job typed before, newest first, to fill in a known Job No */
   const known = useMemo(
@@ -241,6 +281,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     to?.select();
   };
 
+  const isWrong = (r: LineRow, i: number, col: string) => problem?.lineId === r.line.id && problem.job === i && problem.col === col;
   const input = (r: LineRow, i: number, c: Column, className: string) => (
     <input
       type="text"
@@ -248,6 +289,10 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       autoComplete="off"
       list={c.key === 'jobNo' ? 'ts-jobs' : c.key === 'buyer' ? 'ts-buyers' : c.key === 'item' ? 'ts-items' : undefined}
       data-col={c.key}
+      data-line={r.line.id}
+      data-job={i}
+      aria-invalid={isWrong(r, i, c.key) || undefined}
+      onFocus={e => e.target.select()}
       aria-label={`${c.title}, line ${r.line.id}${r.list.length > 1 ? `, job ${i + 1}` : ''}`}
       value={r.list[i][c.key]}
       onChange={e => change(r, i, c.key, e.target.value)}
@@ -262,6 +307,10 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       autoComplete="off"
       list={c.key === 'jobNo' ? 'ts-jobs' : c.key === 'item' ? 'ts-items' : undefined}
       data-col={`next-${c.key}`}
+      data-line={r.line.id}
+      data-job={0}
+      aria-invalid={isWrong(r, 0, `next-${c.key}`) || undefined}
+      onFocus={e => e.target.select()}
       aria-label={`Next job ${c.title}, line ${r.line.id}`}
       value={r.next[c.key]}
       onChange={e => changeNext(r, c.key, e.target.value)}
@@ -269,10 +318,10 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       className={className}
     />
   );
-  const stateOf = (r: LineRow) => (r.changed ? { name: 'open', text: 'Not saved' } : r.saved ? { name: 'saved', text: 'Saved' } : { name: 'idle', text: 'Off' });
+  const stateOf = (r: LineRow) => (problem?.lineId === r.line.id ? { name: 'wrong', text: 'Check' } : r.changed ? { name: 'open', text: 'Not saved' } : r.saved ? { name: 'saved', text: 'Saved' } : { name: 'idle', text: 'Not set' });
 
   /** Figures of the whole line, however many jobs it has */
-  const lineFigures = (r: LineRow): Array<{ title: string; value: string; band: Band; group?: Group; strong?: boolean; tone?: string; part?: number }> => {
+  const lineFigures = (r: LineRow): Array<{ title: string; value: string; band: Band; strong?: boolean; tone?: string; part?: number }> => {
     const d = r.day;
     const ready = r.started && d.target > 0;
     const v = (value: string) => (ready ? value : '—');
@@ -284,8 +333,8 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       { title: 'Avg. hourly', band: 'target', value: v(show(d.hourly)), strong: true },
       { title: 'Avg. SMV', band: 'target', value: v(show(d.smv, 2)) },
       { title: 'Avg. eff.', band: 'target', value: v(`${d.effPct}%`) },
-      { title: 'To spend', band: 'minutes', value: v(show(d.spent)), group: 'minutes' },
-      { title: 'To produce', band: 'minutes', value: v(show(d.produced)), group: 'minutes' },
+      { title: 'To spend', band: 'minutes', value: v(show(d.spent)) },
+      { title: 'To produce', band: 'minutes', value: v(show(d.produced)) },
       { title: 'Achieved', band: 'today', value: a ? a.output.toLocaleString('en-US') : '—', part: a && d.target > 0 ? Math.min(100, (a.output / d.target) * 100) : undefined },
       { title: 'Efficiency', band: 'today', value: eff !== null ? `${eff.toFixed(1)}%` : '—', tone: effToneFor(d.smv, d.effPct)(eff) || undefined },
       { title: 'Needed per hour', band: 'today', value: a && left > 0 ? show(Math.max(0, Math.ceil((d.target - a.output) / left))) : '—' }
@@ -298,34 +347,68 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
   const spent = total(r => r.day.spent);
   const produced = total(r => r.day.produced);
   const operators = total(r => r.day.operators), helpers = total(r => r.day.helpers), finishing = total(r => r.day.finishing);
+  const jobCount = total(r => r.jobs.length);
   const tiles: Array<{ title: string; value: string; note?: string; band: Band | 'loss' }> = [
-    { title: 'Running lines', value: `${running.length} of ${lines.length}`, note: `${total(r => r.jobs.length)} jobs`, band: 'job' },
-    { title: 'Total manpower', value: show(operators + helpers + finishing), note: `${operators} op. + ${helpers} helper + ${finishing} fin.`, band: 'people' },
-    { title: 'Total target', value: show(target), note: 'pcs today', band: 'target' },
-    { title: 'Average efficiency', value: spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—', band: 'plan' },
-    { title: 'Average SMV', value: target > 0 ? (produced / target).toFixed(2) : '—', band: 'minutes' },
-    { title: 'Loss minutes', value: show(Math.max(0, spent - produced)), band: 'loss' }
+    { title: 'Day target', value: show(target), note: `${show(total(r => r.day.hourly))} an hour`, band: 'target' },
+    { title: 'Running lines', value: `${running.length} of ${lines.length}`, note: `${jobCount} job${jobCount === 1 ? '' : 's'}`, band: 'job' },
+    { title: 'People', value: show(operators + helpers + finishing), note: `${operators} op., ${helpers} helper, ${finishing} fin.`, band: 'people' },
+    { title: 'Avg. efficiency', value: spent > 0 ? `${((produced / spent) * 100).toFixed(1)}%` : '—', note: 'planned', band: 'plan' },
+    { title: 'Avg. SMV', value: target > 0 ? (produced / target).toFixed(2) : '—', band: 'minutes' },
+    { title: 'Loss minutes', value: show(Math.max(0, spent - produced)), note: `of ${show(spent)}`, band: 'loss' }
   ];
-  const columns = COLUMNS.filter(c => on(c.group));
-  const figures = rows[0] ? lineFigures(rows[0]).filter(f => on(f.group)) : [];
-  // The worked-out columns count too: people has a total, target has the hourly and job targets.
-  const bandWidth = (b: Band) => columns.filter(c => c.band === b).length + figures.filter(f => f.band === b).length + (b === 'people' ? 1 : b === 'target' ? 2 : b === 'next' && on('next') ? NEXT_COLUMNS.length : 0);
+  const highest = Math.max(1, ...rows.flatMap(r => r.jobs.map(j => j.hourly * j.hours)));
+
+  const todo = rows.filter(r => !r.saved).length;
+  // Looked up when the search is typed, not at every key in the grid: a row must not vanish while someone types in it.
+  const found = useMemo(() => {
+    const words = search.trim().toLowerCase();
+    if (!words) return null;
+    return new Set(rows.filter(r => [r.line.id, ...r.list.flatMap(d => [d.buyer, d.jobNo, d.styleNo, d.item])].some(v => v.toLowerCase().includes(words))).map(r => r.line.id));
+  }, [search, lines]);
+  const inSight = rows.filter(r => (!found || found.has(r.line.id)) && (only === 'all' || (only === 'set') === Boolean(r.saved)));
+
+  const typed = COLUMNS.filter(c => view.typed.includes(c.key));
+  const shown = COLUMNS.filter(c => view.shown?.includes(c.key));
+  // The whole sheet slides sideways anyway, so there every name gets the room it needs.
+  const roomy = view.id === 'all' ? 1.25 : 1;
+  const figuresOf = (r: LineRow) => lineFigures(r).filter(f => view.figures?.includes(f.band));
+  const figures = rows[0] ? figuresOf(rows[0]) : [];
+  const bandWidth = (b: Band) => [...typed, ...shown].filter(c => c.band === b).length + figures.filter(f => f.band === b).length
+    + (b === 'people' && view.worked ? 1 : b === 'target' && view.worked ? 2 : b === 'next' && view.next ? NEXT_COLUMNS.length : 0);
   const names = <>
     <datalist id="ts-jobs">{jobNumbers.map(n => <option key={n} value={n} />)}</datalist>
     <datalist id="ts-buyers">{buyers.map(n => <option key={n} value={n} />)}</datalist>
     <datalist id="ts-items">{(GARMENT_ITEMS as readonly string[]).map(n => <option key={n} value={n} />)}</datalist>
   </>;
 
+  const tools = (
+    <div className="tgs-tools">
+      <label className="tgs-search">
+        <Icon d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4" />
+        <input type="search" aria-label="Find a line, job, buyer or item" placeholder="Find line, job, buyer" value={search} onChange={e => setSearch(e.target.value)} />
+      </label>
+      <div className="tgs-switch" role="group" aria-label="Lines to show">
+        {([['all', 'All', rows.length], ['todo', 'Not set', todo], ['set', 'Set', rows.length - todo]] as const).map(([id, label, n]) => (
+          <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}>{label} <b>{n}</b></button>
+        ))}
+      </div>
+      {wide && (
+        <div className="tgs-switch tgs-views" role="group" aria-label="Columns to show">
+          {VIEWS.map(v => <button key={v.id} type="button" aria-pressed={view.id === v.id} onClick={() => chooseView(v.id)}>{v.label}</button>)}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+  const nothing = inSight.length === 0 && <p className="tgs-none">{found ? `No line on this floor matches "${search.trim()}".` : only === 'todo' ? 'Every line of this floor has its target.' : 'No line of this floor has a target yet.'}</p>;
+
   return (
-    <div className="space-y-2.5">
+    <div className="tgs-sheet" ref={root}>
       {names}
       <dl className="tgs-tiles">
-        {tiles.map(t => <div key={t.title} className={`tgs-${t.band}`}><dt>{t.title}</dt><dd>{t.value}{t.note && <small>{t.note}</small>}</dd></div>)}
+        {tiles.map(t => <div key={t.title} className={`tgs-${t.band}`}><dt>{t.title}</dt><dd>{t.value}{t.note && running.length > 0 && <small>{t.note}</small>}</dd></div>)}
       </dl>
-      <div className="tgs-chips" role="group" aria-label="Columns to show">
-        Show
-        {GROUPS.map(g => <button key={g.id} type="button" className={`tgs-${g.id}`} aria-pressed={on(g.id)} onClick={() => toggle(g.id)}>{g.label}</button>)}
-      </div>
+      {tools}
 
       {wide ? (
         <div className="tgs-grid" onKeyDown={move}>
@@ -336,50 +419,52 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
                 {(Object.keys(BANDS) as Band[]).filter(b => bandWidth(b) > 0).map(b => <th key={b} colSpan={bandWidth(b)} className={`tgs-${b}`}>{BANDS[b]}</th>)}
               </tr>
               <tr>
-                {columns.map(c => (
+                {shown.map(c => <th key={c.key} className={`tgs-${c.band} tgs-text`} style={{ minWidth: `${c.width * roomy}em` }}>{c.title}</th>)}
+                {typed.map(c => (
                   <React.Fragment key={c.key}>
-                    <th className={`tgs-${c.band}`} style={{ minWidth: c.width }}>{c.title}</th>
-                    {c.key === 'finishing' && <th className="tgs-people">Total</th>}
+                    <th className={`tgs-${c.band} ${c.numeric ? '' : 'tgs-text'}`} style={{ minWidth: `${c.width * roomy}em` }}>{c.title}</th>
+                    {c.key === 'finishing' && view.worked && <th className="tgs-people" style={{ minWidth: '3.8em' }}>Total</th>}
                   </React.Fragment>
                 ))}
-                {on('next') && NEXT_COLUMNS.map(c => <th key={c.key} className="tgs-next" style={{ minWidth: c.width }}>{c.title}</th>)}
-                <th className="tgs-target">Hourly</th>
-                <th className="tgs-target">Job target</th>
-                {figures.map(f => <th key={f.title} className={`tgs-${f.band}`}>{f.title}</th>)}
+                {view.next && NEXT_COLUMNS.map(c => <th key={c.key} className={`tgs-next ${c.numeric ? '' : 'tgs-text'}`} style={{ minWidth: `${c.width * roomy}em` }}>{c.title}</th>)}
+                {view.worked && <th className="tgs-target" style={{ minWidth: '5.2em' }}>Per hour</th>}
+                {view.worked && <th className="tgs-target" style={{ minWidth: '6em', width: '9%' }}>{view.figures ? 'Job target' : 'Day target'}</th>}
+                {figures.map(f => <th key={f.title} className={`tgs-${f.band}`} style={{ minWidth: '5.4em' }}>{f.title}</th>)}
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => r.list.map((_, i) => {
+              {inSight.map(r => r.list.map((d, i) => {
                 const j = r.jobs[i];
                 const last = i === r.list.length - 1;
                 const state = stateOf(r);
                 return (
-                  <tr key={`${r.line.id}-${i}`} className={`${last ? 'tgs-last' : 'tgs-more'} ${r.started ? '' : 'tgs-idle'}`}>
+                  <tr key={`${r.line.id}-${i}`} className={`${last ? 'tgs-last' : 'tgs-more'} ${r.started ? '' : 'tgs-off'}`}>
                     {i === 0 && (
                       <td rowSpan={r.list.length} className={`tgs-line tgs-span tgs-${state.name}`}>
                         <div>
                           <b>{r.line.id}</b>
                           <span className="tgs-tag">{state.text}</span>
-                          {r.saved && <button type="button" className="tgs-off" onClick={() => onStop(r.line)} aria-label={`Line ${r.line.id} is not running today`} title="Not running today">Off</button>}
-                          <button type="button" className="tgs-add" onClick={() => addJob(r)} aria-label={`Add a job to line ${r.line.id}`} title="Add a job">+ Job</button>
+                          {r.saved && <button type="button" onClick={() => onStop(r.line)} aria-label={`Line ${r.line.id} is not running today`} title="Not running today"><Icon d="M12 4v8M7 7a7 7 0 1 0 10 0" /></button>}
+                          <button type="button" onClick={() => addJob(r)} aria-label={`Add a job to line ${r.line.id}`} title="Add a job"><Icon d="M12 5v14M5 12h14" /></button>
                         </div>
                       </td>
                     )}
-                    {columns.map(c => (
+                    {shown.map(c => <td key={c.key} className={`tgs-${c.band} tgs-read`}>{d[c.key] || '—'}</td>)}
+                    {typed.map(c => (
                       <React.Fragment key={c.key}>
                         <td className={`tgs-${c.band}`}>
                           <div className="tgs-cell">
                             {input(r, i, c, c.numeric ? 'n' : '')}
-                            {c.key === 'jobNo' && r.list.length > 1 && <button type="button" className="tgs-drop" onClick={() => removeJob(r, i)} aria-label={`Remove job ${i + 1} of line ${r.line.id}`}>✕</button>}
+                            {c.key === 'jobNo' && r.list.length > 1 && <button type="button" className="tgs-drop" onClick={() => removeJob(r, i)} title="Remove this job" aria-label={`Remove job ${i + 1} of line ${r.line.id}`}><Icon d="M6 6l12 12M18 6L6 18" /></button>}
                           </div>
                         </td>
-                        {c.key === 'finishing' && <td className="tgs-people tgs-num strong">{show(crewOf(j))}</td>}
+                        {c.key === 'finishing' && view.worked && <td className="tgs-people tgs-num strong">{show(crewOf(j))}</td>}
                       </React.Fragment>
                     ))}
-                    {i === 0 && on('next') && NEXT_COLUMNS.map(c => <td key={c.key} rowSpan={r.list.length} className="tgs-span tgs-next">{nextInput(r, c, c.numeric ? 'n' : '')}</td>)}
-                    <td className="tgs-target tgs-num">{show(j.hourly)}</td>
-                    <td className="tgs-target tgs-num">{show(j.hourly * j.hours)}</td>
-                    {i === 0 && lineFigures(r).filter(f => on(f.group)).map(f => (
+                    {i === 0 && view.next && NEXT_COLUMNS.map(c => <td key={c.key} rowSpan={r.list.length} className="tgs-span tgs-next">{nextInput(r, c, c.numeric ? 'n' : '')}</td>)}
+                    {view.worked && <td className="tgs-target tgs-num strong">{show(j.hourly)}</td>}
+                    {view.worked && <td className="tgs-target tgs-num strong tgs-share"><i style={{ width: `${(j.hourly * j.hours * 100) / highest}%` }} /><span>{show(j.hourly * j.hours)}</span></td>}
+                    {i === 0 && figuresOf(r).map(f => (
                       <td key={f.title} rowSpan={r.list.length} className={`tgs-span tgs-${f.band} tgs-num ${f.strong ? 'strong' : ''}`}>
                         {f.tone ? <span className={`tgs-pill tgs-${f.tone}`}>{f.value}</span> : f.value}
                         {f.part !== undefined && <span className="tgs-meter"><i style={{ width: `${f.part}%` }} /></span>}
@@ -390,54 +475,49 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
               }))}
             </tbody>
           </table>
+          {nothing}
         </div>
       ) : (
-        <div className="space-y-3">
-          {rows.map(r => {
+        <div className="tgs-cards">
+          {nothing}
+          {inSight.map(r => {
             const state = stateOf(r);
+            const fields = (i: number, keys: Array<keyof LineJob>) => (
+              <div className="tgs-fields">{keys.map(k => COLUMNS.find(c => c.key === k)!).map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{input(r, i, c, '')}</label>)}</div>
+            );
             return (
-              <section key={r.line.id} aria-label={`Line ${r.line.id}`} className={`tgs-card tgs-${state.name}`}>
-                <header>
-                  <b>{r.line.id}</b><span className="text-xs font-bold">{state.text}</span>
-                  {r.started && r.day.target > 0 && <span className="ml-auto text-right text-sm font-black">{show(r.day.target)} pcs, {show(r.day.hourly)} an hour</span>}
-                </header>
+              <details key={r.line.id} className={`tgs-card tgs-${state.name}`}>
+                <summary>
+                  <b>{r.line.id}</b>
+                  <span className="tgs-tag">{state.text}</span>
+                  <span className="tgs-sum">{r.started && r.day.target > 0 ? <><strong>{show(r.day.target)}</strong> {show(r.day.hourly)} an hour</> : r.list[0].item || ''}</span>
+                  <Icon d="M6 9l6 6 6-6" />
+                </summary>
                 {r.list.map((_, i) => (
-                  <React.Fragment key={i}>
-                    {r.list.length > 1 && (
-                      <div className="flex items-center justify-between bg-white px-3 text-sm font-black">Job {i + 1}: {show(r.jobs[i].hourly)} an hour
-                        <button type="button" onClick={() => removeJob(r, i)} className="min-h-[44px] px-2 text-red-800 underline">Remove</button>
-                      </div>
-                    )}
-                    {(['job', 'people', 'plan'] as const).map(b => (
-                      <fieldset key={b} className={`tgs-${b}`}>
-                        <legend>{BANDS[b]}</legend>
-                        <div>{columns.filter(c => c.band === b).map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{input(r, i, c, '')}</label>)}</div>
-                      </fieldset>
-                    ))}
-                  </React.Fragment>
+                  <section key={i}>
+                    {r.list.length > 1 && <h4>Job {i + 1}, {show(r.jobs[i].hourly)} an hour<button type="button" onClick={() => removeJob(r, i)}>Remove</button></h4>}
+                    {fields(i, ['jobNo', 'item', 'operators', 'helpers', 'finishing', 'smv', 'hours', 'targetPct'])}
+                    <details className="tgs-extra">
+                      <summary>Buyer, style, order and input<Icon d="M6 9l6 6 6-6" /></summary>
+                      {fields(i, ['buyer', 'styleNo', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'])}
+                    </details>
+                  </section>
                 ))}
-                {on('next') && (
-                  <fieldset className="tgs-next">
-                    <legend>{BANDS.next}</legend>
-                    <div>{NEXT_COLUMNS.map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{nextInput(r, c, '')}</label>)}</div>
-                  </fieldset>
-                )}
-                <div className="flex gap-2 p-3">
-                  <button type="button" onClick={() => addJob(r)} className="min-h-[44px] flex-1 rounded-lg bg-[#dce8fb] text-sm font-black text-[#0d47a1]">Add job</button>
-                  {r.saved && <button type="button" onClick={() => onStop(r.line)} className="min-h-[44px] flex-1 rounded-lg bg-[#fbe0e0] text-sm font-black text-[#9b1c1c]">Not running today</button>}
-                </div>
+                <details className="tgs-extra">
+                  <summary>Next job{r.next.jobNo.trim() ? `: ${r.next.jobNo}` : ''}<Icon d="M6 9l6 6 6-6" /></summary>
+                  <div className="tgs-fields">{NEXT_COLUMNS.map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{nextInput(r, c, '')}</label>)}</div>
+                </details>
                 {r.started && r.day.target > 0 && (
-                  <details className="px-3 pb-3 text-sm">
-                    <summary className="min-h-[40px] cursor-pointer py-2 font-black">All figures of line {r.line.id}</summary>
-                    {(['target', 'minutes', 'today'] as const).filter(b => bandWidth(b) > 0).map(b => (
-                      <dl key={b} className={`tgs-${b} mb-2`}>
-                        <div className="font-black" style={{ color: 'var(--c)' }}>{BANDS[b]}</div>
-                        {lineFigures(r).filter(f => f.band === b).map(f => <div key={f.title} className="flex justify-between gap-2"><dt>{f.title}</dt><dd className="font-black">{f.value}</dd></div>)}
-                      </dl>
-                    ))}
+                  <details className="tgs-extra">
+                    <summary>All figures<Icon d="M6 9l6 6 6-6" /></summary>
+                    <dl>{lineFigures(r).map(f => <div key={f.title}><dt>{f.title}</dt><dd>{f.value}</dd></div>)}</dl>
                   </details>
                 )}
-              </section>
+                <div className="tgs-card-acts">
+                  <button type="button" onClick={() => addJob(r)}>Add a job</button>
+                  {r.saved && <button type="button" onClick={() => onStop(r.line)}>Not running today</button>}
+                </div>
+              </details>
             );
           })}
         </div>
@@ -445,3 +525,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     </div>
   );
 };
+
+export const Icon: React.FC<{ d: string }> = ({ d }) => (
+  <svg className="tgs-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);

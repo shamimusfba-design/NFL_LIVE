@@ -591,7 +591,7 @@ export interface LiveCloudCallbacks {
   /** Only what an entry page needs beside its own line: set-ups, line list, demo switch */
   basicsOnly?: boolean;
   /** The server, not the device's own copy, has answered for these entries */
-  onEntriesSynced?: (what: 'production' | 'quality') => void;
+  onEntriesSynced?: (what: 'production' | 'quality' | 'setups') => void;
   onCloudState?: (state: CloudState) => void;
   /** New and changed entries; the ones shown before stay as they are */
   onProductionUpdated?: (records: ProductionEntryRecord[]) => void;
@@ -1281,7 +1281,8 @@ function listenToBasics(db: Firestore, callbacks: LiveCloudCallbacks, quiet: Clo
       },
       full: empty => query(collection(db, 'daily_setups'), where('date', '>=', empty ? bangladeshIsoDaysAgo(14) : today)),
       fullEveryHours: 'count',
-      onRecords: list => { callbacks.onSetupsUpdated?.(list); callbacks.onSetupUpdate?.(list); }
+      onRecords: list => { callbacks.onSetupsUpdated?.(list); callbacks.onSetupUpdate?.(list); },
+      onSynced: () => callbacks.onEntriesSynced?.('setups')
     }, quiet)
   );
 
