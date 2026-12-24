@@ -62,6 +62,10 @@ interface QuickEntryProps {
   unsent?: number;
   /** The hours already saved here are not known yet */
   loading?: boolean;
+  /** Why the cloud does not say what is saved, when that is known */
+  trouble?: string | null;
+  /** Asks the cloud whether somebody has saved these hours already */
+  onCheckSaved?: (hours: { productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] }) => Promise<'free' | 'taken' | 'unknown'>;
   /** Tells which lines and which records this page needs */
   onLook?: (look: { lineIds: string[]; needs: EntryNeeds; key: string }) => void;
   onClose: () => void;
@@ -172,7 +176,40 @@ const InputTotal: React.FC<{ lineJob: PlannedJob; onSave: (qty: number) => void 
   );
 };
 
+/** How a person likes the defect list. Kept on the device for each person, because phones are shared. */
+interface DefectView { columns: 1 | 2; typed: boolean }
+const defectViewKey = (userId: string) => `nfl_quick_defects_${userId}`;
+function readDefectView(userId: string): DefectView {
+  try {
+    const kept = JSON.parse(localStorage.getItem(defectViewKey(userId)) || '{}') || {};
+    return { columns: kept.columns === 1 ? 1 : 2, typed: kept.typed === true };
+  } catch {
+    return { columns: 2, typed: false };
+  }
+}
+
+/** Two choices in plain sight at the top of the page, for the jobs with a defect list. */
+const DefectChoices: React.FC<{ view: DefectView; onChange: (change: Partial<DefectView>) => void }> = ({ view, onChange }) => {
+  const pair = (title: string, choices: [string, boolean, Partial<DefectView>][]) => (
+    <div role="group" aria-label={title}>
+      <p className="mb-1 text-xs font-bold text-slate-700">{title}</p>
+      <div className="grid grid-cols-2 overflow-hidden rounded-xl border-2 border-slate-300 bg-white">
+        {choices.map(([name, on, change]) => (
+          <button key={name} type="button" aria-pressed={on} onClick={() => onChange(change)} className={`min-h-[44px] px-1 text-xs font-black leading-tight sm:text-sm ${on ? 'bg-blue-700 text-white' : 'text-slate-800'}`}>{name}</button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-2">
+      {pair('Defect columns', [['Single', view.columns === 1, { columns: 1 }], ['Double', view.columns === 2, { columns: 2 }]])}
+      {pair('Defect quantity', [['Click', !view.typed, { typed: false }], ['Manual entry', view.typed, { typed: true }]])}
+    </div>
+  );
+};
+
 interface QualityFormProps {
+  view: DefectView;
   kind: QualityKind;
   saved?: QualityEntryRecord;
   /** This hour's output, offered as the checked quantity of the end line */
@@ -186,7 +223,7 @@ interface QualityFormProps {
 const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
 const personKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
 
-const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNames, operators, onSave }) => {
+const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, defectNames, operators, onSave }) => {
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
@@ -202,14 +239,27 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
   const [problem, setProblem] = useState<string | null>(null);
 
   const totalDefects = Object.values(counts).reduce((a, c) => a + c, 0);
-  const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || counts[d] > 0);
-  const add = (name: string, by: number) => {
+  const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || d in counts);
+  /** A defect that is taken away leaves its typed operators, and they ask for the right defect. */
+  const freeOperators = (name: string) => setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
+  const setCount = (name: string, count: number) => {
     setProblem(null);
-    const count = Math.max(0, (counts[name] || 0) + by);
     setCounts(prev => ({ ...prev, [name]: count }));
-    // A tapped defect brings a row for its operator. When it is taken away, a typed operator stays and asks for the right defect.
-    if (count === 0) setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
-    else if (!people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+    // Every defect brings a row for its operator.
+    if (count > 0 && !people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+  };
+  const add = (name: string, by: number) => {
+    const count = Math.max(0, (counts[name] || 0) + by);
+    setCount(name, count);
+    if (count === 0) freeOperators(name);
+  };
+  /** Enter goes to the next defect, so the number keyboard can stay open. */
+  const nextDefect = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const boxes = Array.from(e.currentTarget.form!.querySelectorAll<HTMLInputElement>('input[data-defect]'));
+    const after = boxes[boxes.indexOf(e.currentTarget) + 1];
+    if (after) after.focus(); else e.currentTarget.blur();
   };
   const tapped = Object.keys(counts).filter(d => counts[d] > 0);
   /** People of this line's latest entries, to choose with one tap */
@@ -238,8 +288,8 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
       pieces <= 0 ? 'Enter how many pieces were checked.'
         : bad === null ? 'Enter how many pieces were defective. Use 0 if none.'
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
-        : totalDefects < bad ? 'Tap at least one defect for each defective piece.'
-        : bad === 0 && totalDefects > 0 ? 'Defects are tapped but defective pieces is 0. Correct one of them.'
+        : totalDefects < bad ? 'Enter at least one defect for each defective piece.'
+        : bad === 0 && totalDefects > 0 ? 'Defects are entered but defective pieces is 0. Correct one of them.'
         : problemWithOperators(people, counts);
     setProblem(wrong);
     if (wrong) return;
@@ -299,13 +349,21 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
       {bad !== 0 && (
         <div className={card}>
-          <p className={label}>Defects: tap once for each one found{totalDefects > 0 ? ` (${totalDefects})` : ''}</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <p className={label}>{view.typed ? 'Defects: type how many of each' : 'Defects: tap once for each one found'}{totalDefects > 0 ? ` (${totalDefects})` : ''}</p>
+          <div className={`grid gap-2 ${view.columns === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
             {shownDefects.map(d => {
               const c = counts[d] || 0;
+              if (view.typed) return (
+                <label key={d} className={`flex min-h-[56px] items-center justify-between gap-2 rounded-xl border-2 py-0.5 pl-2 pr-1 ${view.columns === 2 ? 'max-[380px]:flex-col max-[380px]:items-stretch max-[380px]:gap-1 max-[380px]:py-1' : ''} ${c > 0 ? 'border-red-600 bg-red-50' : 'border-slate-300 bg-white'}`}>
+                  <span className="min-w-0 break-words text-sm font-bold leading-tight text-slate-900">{d}</span>
+                  <input data-defect inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="0" maxLength={4} value={c > 0 ? String(c) : ''}
+                    onChange={e => setCount(d, Number(e.target.value.replace(/\D/g, '')))} onBlur={() => { if (d in counts && c === 0) freeOperators(d); }} onKeyDown={nextDefect}
+                    className={`h-11 w-14 shrink-0 rounded-lg border-2 border-slate-300 bg-white px-1 text-center text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none ${view.columns === 2 ? 'max-[380px]:w-full' : ''}`} />
+                </label>
+              );
               return (
                 <div key={d} className={`flex overflow-hidden rounded-xl border-2 ${c > 0 ? 'border-red-600 bg-red-50' : 'border-slate-300 bg-white'}`}>
-                  <button type="button" onClick={() => add(d, 1)} aria-label={`Add ${d}`} className="flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-1 px-2 text-left text-sm font-bold text-slate-900">
+                  <button type="button" onClick={() => add(d, 1)} aria-label={`Add ${d}`} className={`flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-1 px-2 text-left text-sm font-bold text-slate-900 ${c > 0 && view.columns === 2 ? 'max-[400px]:flex-col max-[400px]:items-start max-[400px]:justify-center max-[400px]:py-1' : ''}`}>
                     <span className="min-w-0 break-words leading-tight">{d}</span>
                     {c > 0 && <span className="rounded-lg bg-red-700 px-2 py-0.5 text-base font-black text-white">{c}</span>}
                   </button>
@@ -431,7 +489,7 @@ const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: In
 
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, onLook, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const openLines = useMemo(() => lines.filter(l =>
@@ -467,6 +525,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     try { return { date: '', floors: {}, ...JSON.parse(localStorage.getItem(HOURS_KEY) || '{}') }; } catch { return { date: '', floors: {} }; }
   });
   const [done, setDone] = useState<string | null>(null);
+  /** Typed before it was known what is saved: the hour stays, whatever the cloud answers. */
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [clash, setClash] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [saveAnyway, setSaveAnyway] = useState<(() => void) | null>(null);
   const [refusedBefore, setRefusedBefore] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -504,6 +567,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const entryIn = <T extends { lineId: string; date: string; hourSlot: string; isDemo?: boolean }>(list: T[], id: string, no: number, ok: (r: T) => boolean = () => true) =>
     list.find(r => r.lineId === id && r.date === today && seen(r) && hourNoOfSlot(id, r.hourSlot) === no && ok(r));
   const outputIn = (no: number, id = lineId) => entryIn(productions, id, no);
+  const hasDefects = job === 'INLINE' || job === 'END' || job === 'AUDIT';
   const kind: QualityKind = job === 'INLINE' ? 'INLINE' : job === 'AUDIT' ? 'AUDIT' : 'END';
   const checkIn = (no: number) => entryIn(qualities, lineId, no, q => qualityKindOf(q) === kind);
   const hasTarget = (id: string) => (setupOf(id)?.hourlyTargetPcs || 0) > 0;
@@ -521,7 +585,8 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const savedLines = (no: number) => floorLines.filter(l => outputIn(no, l.id)).length;
   const isSaved = (no: number) => (wholeFloor ? working.every(l => outputIn(no, l.id)) : Boolean(ofOutput ? outputIn(no) : checkIn(no)));
   const missing = options.filter(o => (wholeFloor ? lacks(o.no) > 0 : o.no <= Math.min(finished, planned) && !isSaved(o.no))).map(o => o.no);
-  const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
+  // As long as the saved hours are not known, the hour that ended last is the likely one.
+  const hour = pickedHour ?? (loading ? missing[missing.length - 1] : missing[0]) ?? running ?? Math.max(1, Math.min(finished, planned));
   // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
   const jobsFor = (id: string) => { const s = setupOf(id); return s && s.hourlyTargetPcs > 0 ? jobsOf(s) : []; };
   /** One of `all`, the same object, so that the page can mark it as chosen */
@@ -534,17 +599,34 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const shownHours = options.filter(o => o.no <= Math.max(planned, hour) || (wholeFloor ? savedLines(o.no) > 0 : isSaved(o.no)));
   const hourName = options[hour - 1]?.label || '';
 
-  const choose = (change: () => void) => { change(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
+  const forget = () => { setStartedAt(null); setClash(null); setSaveAnyway(null); };
+  const choose = (change: () => void) => { change(); forget(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
   const saved = (text: string) => {
     setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. ${wholeFloor ? floor : ofUnit ? place : `Line ${lineId}`}, ${text}`);
     setRefusedBefore(refused.length);
     setPickedHour(null);
+    forget();
     document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
   };
   const baseOf = (id: string, sewn?: PlannedJob) => ({ lineId: id, floor: floor as PhysicalFloor, date: today, hourSlot: hourOptionsForLine(id)[hour - 1].key, styleNumber: ofUnit ? '' : sewn?.item || setupOf(id)?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
   const base = () => baseOf(lineId, lineJob);
-  const saveOutput = (id: string, qty: number, sewn?: PlannedJob) =>
-    onSaveProduction({ ...baseOf(id, sewn), ...(jobsFor(id).length > 1 && sewn ? { jobNo: sewn.jobNo, styleNo: sewn.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 });
+  const outputOf = (id: string, qty: number, sewn?: PlannedJob): NewProduction => ({ ...baseOf(id, sewn), ...(jobsFor(id).length > 1 && sewn ? { jobNo: sewn.jobNo, styleNo: sewn.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 });
+  /** Saves at once when the saved hours are known. Otherwise it asks the cloud first about just these hours. */
+  const saveSafely = async (hours: { productions?: NewProduction[]; qualities?: NewQuality[] }, save: () => void) => {
+    if (checking) return;
+    if (!loading || !onCheckSaved) return save();
+    const asRecord = { id: '', submissionId: '', timestamp: 0, revision: 0 };
+    setClash(null);
+    setSaveAnyway(null);
+    setChecking(true);
+    const answer = await onCheckSaved({ productions: (hours.productions || []).map(p => ({ ...p, ...asRecord })), qualities: (hours.qualities || []).map(q => ({ ...q, ...asRecord })) });
+    setChecking(false);
+    if (answer === 'taken') setClash(wholeFloor ? `Nothing is saved yet: ${hourName} of some lines was saved before. Look at the lines marked "saved", then save again.` : `${hourName} was already saved, so what you typed was not saved over it.`);
+    // The server itself refuses a second entry from a Reporter. The others could replace one without knowing.
+    else if (answer === 'unknown' && !mayNotCorrect) setSaveAnyway(() => save);
+    else save();
+    if (answer !== 'free') document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
+  };
 
   const lineChecks = useMemo(() => qualities.filter(q => q.lineId === lineId), [qualities, lineId]);
   const defectNames = useMemo(() => {
@@ -560,6 +642,12 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
   const record = ofOutput ? outputIn(hour) : job && job !== 'NPT' ? checkIn(hour) : undefined;
   // The server lets only Admin, IE and Auditor change an hour that is already saved.
+  const [view, setView] = useState(() => readDefectView(user.id));
+  const changeView = (change: Partial<DefectView>) => {
+    const next = { ...view, ...change };
+    setView(next);
+    try { localStorage.setItem(defectViewKey(user.id), JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
+  };
   const mayNotCorrect = !readOnlyDemo && (user.role === 'PRODUCTION_REPORTER' || user.role === 'QUALITY_REPORTER');
   const closedHour = Boolean(record) && mayNotCorrect;
   const rows: FloorRow[] = !wholeFloor ? [] : floorLines.filter(l => hourOptionsForLine(l.id).length >= hour).map(l => {
@@ -570,6 +658,19 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   });
   const notSavedYet = Object.entries(typed).filter(([at, v]) => { const [id, no] = at.split('|'); return v !== '' && !(mayNotCorrect && outputIn(Number(no), id)); }).length;
   const close = () => { if (notSavedYet > 0 && !leaving) setLeaving(true); else onClose(); };
+  const at = `${job}|${lineId || floor}|${hour}`;
+  const onFormTouched = () => {
+    setSaveAnyway(null);
+    if (!loading || wholeFloor || job === 'NPT' || startedAt === at || record) return;
+    setStartedAt(at);
+    setPickedHour(hour);
+  };
+  useEffect(() => {
+    if (!record || startedAt !== at) return;
+    setStartedAt(null);
+    setSaveAnyway(null);
+    setClash(`${hourName} was already saved, so what you typed is not used. The saved numbers are shown now.`);
+  }, [Boolean(record), startedAt, at]);
   const formKey = `${job}|${lineId}|${hour}|${record ? record.id : 'new'}`;
 
   return (
@@ -595,6 +696,8 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 ))}
               </div>
             )}
+
+            {hasDefects && <DefectChoices view={view} onChange={changeView} />}
 
             {floors.length === 0 ? (
               <p className={`${card} mt-3 text-base font-bold`}>{ofUnit ? `${JOBS.find(j => j.id === job)!.label} is not open to your account.` : 'No sewing line is open to your account.'} Ask the Admin to add it in Users &amp; approvals.</p>
@@ -654,14 +757,25 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
             ) : done && refused.length <= refusedBefore && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
 
             {(line || wholeFloor) && <>
-            {loading && <p className={`${card} mt-3 text-base font-bold`}>Loading what is already saved for {place}</p>}
-            <div hidden={loading}>
+            {loading && <p role="status" className={`mt-3 rounded-xl p-3 text-sm font-bold ${trouble ? 'bg-amber-200' : 'bg-blue-100'}`}>{checking ? `Checking if ${hourName} is already saved` : trouble ? `${trouble} Hours that are already saved may not show here. You can still type and save.` : `Checking what is already saved for ${place}. You can start typing.`}</p>}
+            {clash && <p role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{clash}</p>}
+            {saveAnyway && loading && (
+              <div role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-slate-900">
+                <p className="text-base font-black">Not saved yet. The cloud does not say if {hourName} is already saved.</p>
+                <p className="mt-1 text-sm font-semibold">If somebody saved it before, your numbers will replace theirs.</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={saveAnyway} className="min-h-[48px] rounded-xl bg-slate-900 px-3 text-sm font-black text-white">Save anyway</button>
+                  <button type="button" onClick={() => setSaveAnyway(null)} className="min-h-[48px] rounded-xl bg-white px-3 text-sm font-black">Wait</button>
+                </div>
+              </div>
+            )}
+            <div aria-busy={checking} className={checking ? 'pointer-events-none opacity-60' : undefined} onInput={e => { if ((e.target as Element).closest('form')) onFormTouched(); }} onClick={e => { if ((e.target as Element).closest('form button[type=button]')) onFormTouched(); }}>
 
             {job !== 'NPT' && (
               <div className="mt-3">
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <label htmlFor="qe-hours" className="text-base font-black">Working hours today</label>
-                  <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
+                  <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); forget(); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
                     {options.filter(o => o.no >= leastHours(longest)).map(o => <option key={o.no} value={o.no}>{o.no} hours</option>)}
                   </select>
                 </div>
@@ -669,10 +783,10 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   {shownHours.map(o => {
                     const p = outputIn(o.no);
                     const q = checkIn(o.no);
-                    const state = wholeFloor ? (savedLines(o.no) > 0 || lacks(o.no) > 0 ? `${savedLines(o.no)} of ${savedLines(o.no) + lacks(o.no)}` : o.no === running ? 'Running' : '') : isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? 'Missing' : o.no === running ? 'Running' : '';
+                    const state = wholeFloor ? (savedLines(o.no) > 0 || lacks(o.no) > 0 ? `${savedLines(o.no)} of ${savedLines(o.no) + lacks(o.no)}` : o.no === running ? 'Running' : '') : isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? (loading ? '' : 'Missing') : o.no === running ? 'Running' : '';
                     return (
-                      <button key={o.no} type="button" aria-pressed={hour === o.no} onClick={() => { setPickedHour(o.no); setDone(null); }}
-                        className={`min-h-[50px] rounded-xl border-2 px-0.5 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
+                      <button key={o.no} type="button" aria-pressed={hour === o.no} onClick={() => { setPickedHour(o.no); setDone(null); forget(); }}
+                        className={`min-h-[50px] rounded-xl border-2 px-0.5 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : !loading && missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
                         {o.label}<span className="block text-xs font-bold">{state || '\u00a0'}</span>
                       </button>
                     );
@@ -690,11 +804,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <FloorSheet rows={rows} hourName={hourName}
                 onType={(id, v) => { setDone(null); setTyped(prev => { const { [`${id}|${hour}`]: _, ...rest } = prev; return v === '' && !outputIn(hour, id) ? rest : { ...rest, [`${id}|${hour}`]: v }; }); }}
                 onJob={(id, j) => setTypedJob(prev => ({ ...prev, [`${id}|${hour}`]: j }))}
-                onSave={list => {
-                  list.forEach(r => saveOutput(r.lineId, whole(r.typed)!, r.job));
+                onSave={list => void saveSafely({ productions: list.filter(r => !r.saved).map(r => outputOf(r.lineId, whole(r.typed)!, r.job)) }, () => {
+                  list.forEach(r => onSaveProduction(outputOf(r.lineId, whole(r.typed)!, r.job)));
                   setTyped(prev => Object.fromEntries(Object.entries(prev).filter(([at]) => !list.some(r => at === `${r.lineId}|${hour}`))));
                   saved(`${hourName}: ${list.length} ${list.length === 1 ? 'line' : 'lines'}, ${list.reduce((a, r) => a + whole(r.typed)!, 0)} pieces.`);
-                }} />
+                })} />
             )}
 
             {ofOutput && !wholeFloor && (
@@ -712,18 +826,21 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   </div>
                 )}
                 {!closedHour && <OutputForm key={formKey} title={job === 'IRON' ? 'Pieces ironed in this hour' : job === 'PACK' ? 'Pieces packed in this hour' : 'Pieces made in this hour'} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
-                  onSave={qty => { saveOutput(lineId, qty, lineJob); saved(`${hourName}: ${qty} pieces.`); }} />}
+                  onSave={qty => { const entry = outputOf(lineId, qty, lineJob); void saveSafely({ productions: record ? [] : [entry] }, () => { onSaveProduction(entry); saved(`${hourName}: ${qty} pieces.`); }); }} />}
                 {job === 'OUTPUT' && setup && lineJob?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
                   <InputTotal key={`${lineId}|${lineJob.jobNo}|${lineJob.styleNo}|${lineJob.inputQty}`} lineJob={lineJob} onSave={qty => { onSaveSetup(withInput(setup, lineJob, qty)); saved(`total input ${qty} pieces.`); }} />
                 )}
               </>
             )}
 
-            {!closedHour && (job === 'INLINE' || job === 'END' || job === 'AUDIT') && (
-              <QualityForm key={formKey} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
+            {!closedHour && hasDefects && (
+              <QualityForm key={formKey} view={view} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
                 onSave={v => {
-                  onSaveQuality({ ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind });
-                  saved(`${hourName}: ${kind === 'AUDIT' ? `audit ${v.auditResult === 'FAIL' ? 'failed' : 'passed'}` : `${v.checkedGarments} checked, ${v.totalDefects} defects`}.`);
+                  const entry: NewQuality = { ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind };
+                  void saveSafely({ qualities: record ? [] : [entry] }, () => {
+                    onSaveQuality(entry);
+                    saved(`${hourName}: ${kind === 'AUDIT' ? `audit ${v.auditResult === 'FAIL' ? 'failed' : 'passed'}` : `${v.checkedGarments} checked, ${v.totalDefects} defects`}.`);
+                  });
                 }} />
             )}
 

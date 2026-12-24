@@ -49,6 +49,7 @@ import {
   pushSetupToCloud,
   pushWeeklyQualityToCloud,
   pushMonthlyTargetToCloud,
+  findSavedHours,
   startEntryLineListeners,
   EntryNeeds,
   monthlyKey,
@@ -517,13 +518,21 @@ export default function App() {
   const entryOnly = Boolean(currentUser) && landed && showQuickEntry && !dashboardOpened && !isClientDemo;
   const lookKey = `${entryLook?.key} ${todayIso}`;
   const entryLoading = !isClientDemo && !entriesReady && !readyLooks.includes(lookKey);
+  // Behind the dashboard the whole factory's day may still be on its way; the lines being typed in come much sooner.
+  const followLook = entryOnly || (showQuickEntry && !isClientDemo && !entriesReady);
+  const [lookCloud, setLookCloud] = useState<CloudState>('connecting');
+  /** Which of these hours somebody has saved already. They are put on the screen. 'unknown' when the cloud does not answer. */
+  const checkSaved = async (hours: { productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] }): Promise<'free' | 'taken' | 'unknown'> => {
+    const found = await findSavedHours(hours);
+    if (found === 'unknown') return 'unknown';
+    const { productions, qualities } = found;
+    const add = <T extends { id: string }>(list: T[]) => (prev: T[]) => [...list, ...prev.filter(p => !list.some(r => r.id === p.id))];
+    if (productions.length > 0) setProductions(add(productions));
+    if (qualities.length > 0) setQualities(add(qualities));
+    return found.taken ? 'taken' : 'free';
+  };
   useEffect(() => {
-    if (!showQuickEntry || !entryLoading) return;
-    const timer = window.setTimeout(() => setReadyLooks(prev => [...prev, lookKey]), 10000);
-    return () => window.clearTimeout(timer);
-  }, [showQuickEntry, entryLoading, lookKey]);
-  useEffect(() => {
-    if (!entryOnly || !entryLook) return;
+    if (!followLook || !entryLook) return;
     const { lineIds, needs } = entryLook;
     const theirs = (r: { lineId: string; date: string; isDemo?: boolean }, lineId: string) => r.lineId === lineId && r.date >= todayIso && !r.isDemo;
     const put = <T extends { lineId: string; date: string; timestamp: number; isDemo?: boolean }>(list: T[], lineId: string) => (prev: T[]) =>
@@ -533,8 +542,8 @@ export default function App() {
       quality: (list, lineId) => setQualities(put(list, lineId)),
       incidents: list => takeIncidents(list),
       ready: () => setReadyLooks(prev => (prev.includes(lookKey) ? prev : [...prev, lookKey]))
-    }, setCloudState);
-  }, [entryOnly, lookKey, lastResetMs]);
+    }, state => { setLookCloud(state); if (entryOnly) setCloudState(state); });
+  }, [followLook, entryOnly, lookKey, lastResetMs]);
 
   const takeComments = (remote: AlertComment[]) => setAlertComments(prev => {
     const map = new Map(prev.map(c => [c.id, c]));
@@ -1923,6 +1932,8 @@ export default function App() {
           onRefusedSeen={() => setRefused([])}
           unsent={unsent}
           loading={entryLoading}
+          trouble={lookCloud === 'limit' ? `Today's free cloud limit is used up until ${limitResetText()}. Your internet is fine.` : lookCloud === 'offline' ? 'The cloud does not answer.' : null}
+          onCheckSaved={checkSaved}
           onLook={setEntryLook}
           user={currentUser}
           lines={lines}
