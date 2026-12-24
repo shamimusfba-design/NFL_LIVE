@@ -30,8 +30,8 @@ export const REMIND_AFTER_MIN = 10;
 /** Minutes a line stands still until Management hears of it */
 export const MANAGEMENT_AFTER_MIN = 30;
 
-/** What "I am on it" writes under an audit or DHU alert. Both words are kept, so that everybody can read it. */
-export const TAKEN_TEXT = 'আমি দেখছি (I am on it)';
+/** What "I am on it" writes under an audit or DHU alert */
+export const TAKEN_TEXT = 'I am on it';
 
 export interface LineAlert {
   /** The incident's id, or the text its comments are kept under */

@@ -32,7 +32,7 @@ function agoText(alert: LineAlert, now: number): string {
 
 const TakeButton: React.FC<{ onClick: () => void; className: string }> = ({ onClick, className }) => (
   <button type="button" onClick={onClick} className={`min-h-[44px] rounded-lg px-3 text-sm font-black leading-tight ${className}`}>
-    <span lang="bn">আমি দেখছি</span> (I am on it)
+    I am on it
   </button>
 );
 

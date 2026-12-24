@@ -907,7 +907,8 @@ function commentFromDoc(d: QueryDocumentSnapshot): AlertComment | null {
     authorName: String(data.authorName || ''),
     authorRole: String(data.authorRole || ''),
     authorDesignation: data.authorDesignation ? String(data.authorDesignation) : undefined,
-    text: String(data.text),
+    // On the morning of 24 December 2026 this text was saved with its Bangla words in front.
+    text: String(data.text).replace(/^.* \(I am on it\)$/, 'I am on it'),
     createdMillis: Number(data.createdMillis || 0)
   };
 }

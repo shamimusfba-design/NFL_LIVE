@@ -45,7 +45,7 @@ interface MobileDashboardProps {
 export const MobileDashboard: React.FC<MobileDashboardProps> = props => {
   return (
     <div className="pb-16 bg-[var(--wb-bg)]">
-      <TvDesktopDashboard {...props} />
+      <TvDesktopDashboard {...props} compact />
     </div>
   );
 };
