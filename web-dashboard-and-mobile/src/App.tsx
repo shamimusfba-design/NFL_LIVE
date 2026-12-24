@@ -511,8 +511,8 @@ export default function App() {
 
   // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
   const [entriesReady, setEntriesReady] = useState(false);
-  // While only the entry page is open, it follows the one line that is being typed in.
-  const [entryLook, setEntryLook] = useState<{ lineId: string; needs: EntryNeeds; key: string } | null>(null);
+  // While only the entry page is open, it follows the lines that are being typed in.
+  const [entryLook, setEntryLook] = useState<{ lineIds: string[]; needs: EntryNeeds; key: string } | null>(null);
   const [readyLooks, setReadyLooks] = useState<string[]>([]);
   const entryOnly = Boolean(currentUser) && landed && showQuickEntry && !dashboardOpened && !isClientDemo;
   const lookKey = `${entryLook?.key} ${todayIso}`;
@@ -524,13 +524,13 @@ export default function App() {
   }, [showQuickEntry, entryLoading, lookKey]);
   useEffect(() => {
     if (!entryOnly || !entryLook) return;
-    const { lineId, needs } = entryLook;
-    const theirs = (r: { lineId: string; date: string; isDemo?: boolean }) => r.lineId === lineId && r.date >= todayIso && !r.isDemo;
-    const put = <T extends { lineId: string; date: string; timestamp: number; isDemo?: boolean }>(list: T[]) => (prev: T[]) =>
-      [...list.filter(r => r.timestamp > lastResetMs), ...prev.filter(r => !theirs(r))].sort((a, b) => b.timestamp - a.timestamp);
-    return startEntryLineListeners(lineId, needs, {
-      production: list => setProductions(put(list)),
-      quality: list => setQualities(put(list)),
+    const { lineIds, needs } = entryLook;
+    const theirs = (r: { lineId: string; date: string; isDemo?: boolean }, lineId: string) => r.lineId === lineId && r.date >= todayIso && !r.isDemo;
+    const put = <T extends { lineId: string; date: string; timestamp: number; isDemo?: boolean }>(list: T[], lineId: string) => (prev: T[]) =>
+      [...list.filter(r => r.timestamp > lastResetMs), ...prev.filter(r => !theirs(r, lineId))].sort((a, b) => b.timestamp - a.timestamp);
+    return startEntryLineListeners(lineIds, needs, {
+      production: (list, lineId) => setProductions(put(list, lineId)),
+      quality: (list, lineId) => setQualities(put(list, lineId)),
       incidents: list => takeIncidents(list),
       ready: () => setReadyLooks(prev => (prev.includes(lookKey) ? prev : [...prev, lookKey]))
     }, setCloudState);

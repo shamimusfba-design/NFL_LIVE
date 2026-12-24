@@ -5,7 +5,7 @@ import {
 } from '../types';
 import {
   HourOption, QualityKind, STANDARD_DEFECT_TYPES, aqlAcceptNumber, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine,
-  isDepartmentFloor, isFinishingUnit, lineDisplayName, nptCategoriesFor, nptName, qualityKindOf
+  isDepartmentFloor, isFinishingUnit, lineDisplayName, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
@@ -29,6 +29,8 @@ const usualJob = (u: UserAccount): Job | undefined =>
   u.role === 'AUDITOR' ? 'AUDIT' : u.role === 'IE' ? 'NPT' : /finish/i.test(u.designation || '') ? 'END' : undefined;
 
 const MEMORY_KEY = 'nfl_quick_entry';
+const HOURS_KEY = 'nfl_quick_hours';
+const NORMAL_HOURS = 8;
 const AUDIT_SAMPLES = [32, 50, 80, 125];
 const COMMON_DEFECTS = 8;
 
@@ -58,10 +60,10 @@ interface QuickEntryProps {
   onRefusedSeen?: () => void;
   /** How many entries are still waiting on this phone for the connection */
   unsent?: number;
-  /** The hours already saved for this line are not known yet */
+  /** The hours already saved here are not known yet */
   loading?: boolean;
-  /** Tells which line and which records this page needs */
-  onLook?: (look: { lineId: string; needs: EntryNeeds; key: string }) => void;
+  /** Tells which lines and which records this page needs */
+  onLook?: (look: { lineIds: string[]; needs: EntryNeeds; key: string }) => void;
   onClose: () => void;
 }
 
@@ -71,6 +73,9 @@ const label = 'mb-1 block text-sm font-bold text-slate-700';
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 const chip = (on: boolean) => `min-h-[44px] rounded-xl border-2 px-3 text-sm font-black ${on ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-blue-500'}`;
 const saveButton = 'h-14 w-full rounded-xl bg-blue-700 text-lg font-black text-white hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-600';
+
+/** How many hours each floor works on `date`, as chosen on this device. `last` is the newest choice, for a day without a target. */
+interface HoursChoice { date: string; floors: Record<string, number>; last?: number }
 
 /** null when the box is empty or is not a whole number of pieces */
 const whole = (v: string): number | null => (/^\d+$/.test(v.trim()) ? Number(v) : null);
@@ -99,6 +104,54 @@ const OutputForm: React.FC<{ title: string; saved?: ProductionEntryRecord; targe
         </div>
       </div>
       <button type="submit" disabled={n === null} className={saveButton}>{saved ? 'Save correction' : 'Save'}</button>
+    </form>
+  );
+};
+
+interface FloorRow { lineId: string; saved?: ProductionEntryRecord; closed: boolean; missing: boolean; jobs: PlannedJob[]; job?: PlannedJob; typed: string }
+
+/** One hour of a whole floor on one page: a number for each line, saved together. */
+const FloorSheet: React.FC<{ rows: FloorRow[]; hourName: string; onType: (lineId: string, v: string) => void; onJob: (lineId: string, j: PlannedJob) => void; onSave: (rows: FloorRow[]) => void }> = ({ rows, hourName, onType, onJob, onSave }) => {
+  const [showIdle, setShowIdle] = useState(false);
+  const anyTarget = rows.some(r => r.job);
+  const idle = (r: FloorRow) => anyTarget && !r.job && !r.saved && !r.typed;
+  const shown = showIdle ? rows : rows.filter(r => !idle(r));
+  const hidden = rows.filter(idle).length;
+  const changed = rows.filter(r => !r.closed && whole(r.typed) !== null && whole(r.typed) !== r.saved?.outputQty);
+  // Enter goes to the next line, so the number keyboard can stay open.
+  const next = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const boxes = Array.from(e.currentTarget.form!.querySelectorAll('input'));
+    const after = boxes[boxes.indexOf(e.currentTarget) + 1];
+    if (after) after.focus(); else e.currentTarget.blur();
+  };
+  return (
+    <form onSubmit={e => { e.preventDefault(); if (changed.length > 0) onSave(changed); }}>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map(r => (
+          <div key={r.lineId} className={`flex items-center gap-3 rounded-xl border-2 bg-white px-3 py-1.5 ${r.saved ? 'border-emerald-700' : r.missing ? 'border-orange-600' : 'border-slate-300'}`}>
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`qe-${r.lineId}`} className="block text-lg font-black leading-tight">{r.lineId}</label>
+              {r.jobs.length > 1 && !r.closed ? (
+                <select aria-label={`Job of line ${r.lineId}`} value={r.jobs.indexOf(r.job!)} onChange={e => onJob(r.lineId, r.jobs[Number(e.target.value)])} className="h-9 w-full rounded-lg border border-slate-400 bg-white px-1 text-xs font-bold">
+                  {r.jobs.map((j, i) => <option key={i} value={i}>{[j.jobNo, j.styleNo || j.item].filter(Boolean).join(', ')}</option>)}
+                </select>
+              ) : null}
+              <p className="text-xs font-semibold text-slate-600">{r.job ? `Target ${r.job.hourly}` : 'No target today'}{r.saved && !r.closed && whole(r.typed) !== r.saved.outputQty ? `, saved ${r.saved.outputQty}` : ''}</p>
+            </div>
+            {r.closed
+              ? <p className="w-24 text-center text-2xl font-black text-emerald-900">{r.saved!.outputQty}</p>
+              : <input id={`qe-${r.lineId}`} inputMode="numeric" enterKeyHint="next" autoComplete="off" value={r.typed} onKeyDown={next} onChange={e => onType(r.lineId, e.target.value.replace(/\D/g, ''))}
+                  className="h-12 w-24 shrink-0 scroll-mb-28 rounded-xl border-2 border-slate-300 bg-white px-1 text-center text-2xl font-black text-slate-900 focus:border-blue-600 focus:outline-none" />}
+          </div>
+        ))}
+      </div>
+      {hidden > 0 && <button type="button" onClick={() => setShowIdle(v => !v)} className="mt-2 min-h-[44px] text-sm font-black text-blue-700 underline">{showIdle ? 'Hide lines without a target' : `Show ${hidden} ${hidden === 1 ? 'line' : 'lines'} without a target`}</button>}
+      {rows.some(r => r.closed) && <p className="mt-2 text-sm font-semibold text-slate-700">A saved number in green is closed. If it is wrong, tell IE or Admin the right number.</p>}
+      <div className="sticky bottom-0 -mx-3 mt-2 bg-slate-100 px-3 py-3">
+        <button type="submit" disabled={changed.length === 0} className={saveButton}>{changed.length === 0 ? `Type the pieces of the ${hourName}` : `Save ${changed.length} ${changed.length === 1 ? 'line' : 'lines'}, ${hourName}`}</button>
+      </div>
     </form>
   );
 };
@@ -327,21 +380,34 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     l.isActive !== false && !isDepartmentFloor(l.floor) &&
     (!lockedFloor || l.floor === lockedFloor) && (!user.allowedLines?.length || user.allowedLines.includes(l.id))
   ), [lines, lockedFloor, user.allowedLines]);
-  const myLines = openLines.filter(l => !isFinishingUnit(l.id));
-  const [remembered] = useState<{ job?: Job; line?: string; floor?: string }>(() => {
+  const [remembered] = useState<{ job?: Job; line?: string; floor?: string; whole?: boolean }>(() => {
     try { return JSON.parse(localStorage.getItem(MEMORY_KEY) || '{}') || {}; } catch { return {}; }
   });
   const [job, setJob] = useState<Job | undefined>(() => (jobs.find(j => j.id === remembered.job) || jobs.find(j => j.id === usualJob(user)) || jobs[0])?.id);
-  const [sewingLine, setSewingLine] = useState(() => (myLines.find(l => l.id === remembered.line) || myLines[0])?.id || '');
-  // Iron and packing are counted for the whole floor, so there the choice is a floor and not a line.
-  const [unitFloor, setUnitFloor] = useState(remembered.floor || '');
-  const ofOutput = job === 'OUTPUT' || job === 'IRON' || job === 'PACK';
+  const [sewingLine, setSewingLine] = useState(remembered.line || '');
+  const [chosenFloor, setChosenFloor] = useState(remembered.floor || openLines.find(l => l.id === remembered.line)?.floor || '');
+  const [wantsWhole, setWantsWhole] = useState(Boolean(remembered.whole));
+  const [picking, setPicking] = useState(false);
+  // Iron and packing are counted for the whole floor, so there the choice ends at the floor.
   const ofUnit = job === 'IRON' || job === 'PACK';
-  const units = ofUnit ? openLines.filter(l => l.id.startsWith(`${job}-`)) : [];
-  const lineId = ofUnit ? (units.find(l => l.floor === unitFloor) || units[0])?.id || '' : sewingLine;
-  const place = ofUnit ? lineDisplayName(lineId) : `line ${lineId}`;
+  const ofOutput = job === 'OUTPUT' || ofUnit;
+  const jobLines = openLines.filter(l => (ofUnit ? l.id.startsWith(`${job}-`) : !isFinishingUnit(l.id)));
+  const floors = SEWING_FLOORS.filter(f => jobLines.some(l => l.floor === f));
+  const floor = floors.find(f => f === chosenFloor) || (floors.length === 1 ? floors[0] : undefined);
+  const floorLines = jobLines.filter(l => l.floor === floor);
+  const wholeFloor = job === 'OUTPUT' && wantsWhole && floorLines.length > 1;
+  // What is already known is not asked: one floor or one line is chosen by itself.
+  const line = wholeFloor ? undefined : ofUnit || floorLines.length === 1 ? floorLines[0] : floorLines.find(l => l.id === sewingLine);
+  const lineId = line?.id || '';
+  const place = wholeFloor ? `all lines of ${floor}` : ofUnit ? lineDisplayName(lineId) : `line ${lineId}`;
   const [pickedHour, setPickedHour] = useState<number | null>(null);
   const [pickedJob, setPickedJob] = useState<{ at: string; jobNo: string; styleNo: string } | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [typedJob, setTypedJob] = useState<Record<string, PlannedJob>>({});
+  const [leaving, setLeaving] = useState(false);
+  const [hoursChoice, setHoursChoice] = useState<HoursChoice>(() => {
+    try { return { date: '', floors: {}, ...JSON.parse(localStorage.getItem(HOURS_KEY) || '{}') }; } catch { return { date: '', floors: {} }; }
+  });
   const [done, setDone] = useState<string | null>(null);
   const [refusedBefore, setRefusedBefore] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -351,51 +417,75 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   }, []);
   useEffect(() => {
     if (!job) return;
-    try { localStorage.setItem(MEMORY_KEY, JSON.stringify({ job, line: sewingLine, floor: unitFloor })); } catch { /* storage is off: the choice is just not remembered */ }
-  }, [job, sewingLine, unitFloor]);
+    try { localStorage.setItem(MEMORY_KEY, JSON.stringify({ job, line: sewingLine, floor: chosenFloor, whole: wantsWhole })); } catch { /* storage is off: the choice is just not remembered */ }
+  }, [job, sewingLine, chosenFloor, wantsWhole]);
 
+  const lookIds = (wholeFloor ? floorLines.map(l => l.id) : lineId ? [lineId] : []).join(' ');
   useEffect(() => {
-    if (!job || !lineId) return;
+    if (!job || !lookIds) return;
     const needs: EntryNeeds = { production: ofOutput || job === 'END', quality: !ofOutput && job !== 'NPT', npt: job === 'NPT' };
-    onLook?.({ lineId, needs, key: `${job} ${lineId}` });
-  }, [job, lineId]);
+    onLook?.({ lineIds: lookIds.split(' '), needs, key: `${job} ${lookIds}` });
+  }, [job, lookIds]);
 
   const today = getBangladeshTodayIso();
-  const line = openLines.find(l => l.id === lineId);
   const seen = (r: { isDemo?: boolean }) => readOnlyDemo || !r.isDemo;
-  const setup = targets.find(t => t.lineId === lineId && t.date === today && seen(t));
-  const planned = Math.ceil(setup?.totalShiftHours || 8);
-  const options: HourOption[] = lineId ? hourOptionsForLine(lineId) : [];
-  const inHour = <T extends { lineId: string; date: string; hourSlot: string; isDemo?: boolean }>(list: T[], no: number, ok: (r: T) => boolean = () => true) =>
-    list.find(r => r.lineId === lineId && r.date === today && seen(r) && hourNoOfSlot(lineId, r.hourSlot) === no && ok(r));
-  const outputIn = (no: number) => inHour(productions, no);
+  const setupOf = (id: string) => targets.find(t => t.lineId === id && t.date === today && seen(t));
+  const setup = setupOf(lineId);
+  // Today's own choice comes first, then the hours IE planned for the line, then the last choice.
+  const hoursOf = (id: string) => Math.min(hourOptionsForLine(id).length, Math.ceil(
+    (hoursChoice.date === today && floor ? hoursChoice.floors[floor] : 0) || setupOf(id)?.totalShiftHours || hoursChoice.last || NORMAL_HOURS));
+  const chooseHours = (n: number) => {
+    const next: HoursChoice = { date: today, floors: { ...(hoursChoice.date === today ? hoursChoice.floors : {}), [floor!]: n }, last: n };
+    setHoursChoice(next);
+    try { localStorage.setItem(HOURS_KEY, JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
+  };
+  // On the page of a whole floor the longest line decides how many hours there are.
+  const longest = wholeFloor ? floorLines.reduce((a, l) => (hourOptionsForLine(l.id).length > hourOptionsForLine(a.id).length ? l : a)).id : lineId;
+  const options: HourOption[] = longest ? hourOptionsForLine(longest) : [];
+  const entryIn = <T extends { lineId: string; date: string; hourSlot: string; isDemo?: boolean }>(list: T[], id: string, no: number, ok: (r: T) => boolean = () => true) =>
+    list.find(r => r.lineId === id && r.date === today && seen(r) && hourNoOfSlot(id, r.hourSlot) === no && ok(r));
+  const outputIn = (no: number, id = lineId) => entryIn(productions, id, no);
   const kind: QualityKind = job === 'INLINE' ? 'INLINE' : job === 'AUDIT' ? 'AUDIT' : 'END';
-  const checkIn = (no: number) => inHour(qualities, no, q => qualityKindOf(q) === kind);
-  const isSaved = (no: number) => Boolean(ofOutput ? outputIn(no) : checkIn(no));
+  const checkIn = (no: number) => entryIn(qualities, lineId, no, q => qualityKindOf(q) === kind);
+  const hasTarget = (id: string) => (setupOf(id)?.hourlyTargetPcs || 0) > 0;
+  /** The lines that should have a number: those with a target today, or all when nobody set targets */
+  const working = floorLines.some(l => hasTarget(l.id)) ? floorLines.filter(l => hasTarget(l.id)) : floorLines;
+  const planned = wholeFloor ? Math.max(...working.map(l => hoursOf(l.id))) : lineId ? hoursOf(lineId) : NORMAL_HOURS;
 
   // An hour is typed in after it ends, so the page opens on the first finished hour that is still empty.
   const clockHour = Math.floor((now + 6 * 3600000) / 3600000) % 24;
   const startOf = (o: HourOption) => Number(o.key.slice(0, 2));
   const finished = options.filter(o => startOf(o) < clockHour).length;
-  const running = options.find(o => startOf(o) === clockHour)?.no;
-  const missing = options.filter(o => o.no <= Math.min(finished, planned) && !isSaved(o.no)).map(o => o.no);
+  const running = options.find(o => startOf(o) === clockHour && o.no <= planned)?.no;
+  const isOver = (id: string, no: number) => { const o = hourOptionsForLine(id)[no - 1]; return Boolean(o) && startOf(o) < clockHour && no <= hoursOf(id); };
+  const lacks = (no: number) => working.filter(l => isOver(l.id, no) && !outputIn(no, l.id)).length;
+  const savedLines = (no: number) => floorLines.filter(l => outputIn(no, l.id)).length;
+  const isSaved = (no: number) => (wholeFloor ? working.every(l => outputIn(no, l.id)) : Boolean(ofOutput ? outputIn(no) : checkIn(no)));
+  const missing = options.filter(o => (wholeFloor ? lacks(o.no) > 0 : o.no <= Math.min(finished, planned) && !isSaved(o.no))).map(o => o.no);
   const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
   // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
-  const lineJobs = setup && setup.hourlyTargetPcs > 0 ? jobsOf(setup) : [];
-  const hourEntry = outputIn(hour);
-  const usualLineJob = lineJobs.length > 0 ? (hourEntry ? jobInHour(lineJobs, hour, hourEntry) : expectedJobAt(lineJobs, hour, outputIn(hour - 1))) : undefined;
-  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualLineJob;
-  const shownHours = options.filter(o => o.no <= Math.max(planned, running ?? 0, hour) || isSaved(o.no));
+  const jobsFor = (id: string) => { const s = setupOf(id); return s && s.hourlyTargetPcs > 0 ? jobsOf(s) : []; };
+  const usualJobOf = (id: string) => {
+    const all = jobsFor(id);
+    const entry = outputIn(hour, id);
+    return all.length === 0 ? undefined : entry ? jobInHour(all, hour, entry) : expectedJobAt(all, hour, outputIn(hour - 1, id));
+  };
+  const lineJobs = jobsFor(lineId);
+  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualJobOf(lineId);
+  const shownHours = options.filter(o => o.no <= Math.max(planned, hour) || (wholeFloor ? savedLines(o.no) > 0 : isSaved(o.no)));
   const hourName = options[hour - 1]?.label || '';
 
-  const choose = (change: () => void) => { change(); setPickedHour(null); setDone(null); };
+  const choose = (change: () => void) => { change(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
   const saved = (text: string) => {
-    setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. ${ofUnit ? place : `Line ${lineId}`}, ${text}`);
+    setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. ${wholeFloor ? floor : ofUnit ? place : `Line ${lineId}`}, ${text}`);
     setRefusedBefore(refused.length);
     setPickedHour(null);
     document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
   };
-  const base = () => ({ lineId, floor: line!.floor as PhysicalFloor, date: today, hourSlot: options[hour - 1].key, styleNumber: ofUnit ? '' : lineJob?.item || setup?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
+  const baseOf = (id: string, sewn?: PlannedJob) => ({ lineId: id, floor: floor as PhysicalFloor, date: today, hourSlot: hourOptionsForLine(id)[hour - 1].key, styleNumber: ofUnit ? '' : sewn?.item || setupOf(id)?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
+  const base = () => baseOf(lineId, lineJob);
+  const saveOutput = (id: string, qty: number, sewn?: PlannedJob) =>
+    onSaveProduction({ ...baseOf(id, sewn), ...(jobsFor(id).length > 1 && sewn ? { jobNo: sewn.jobNo, styleNo: sewn.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 });
 
   const lineChecks = useMemo(() => qualities.filter(q => q.lineId === lineId), [qualities, lineId]);
   const defectNames = useMemo(() => {
@@ -411,53 +501,82 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
   const record = ofOutput ? outputIn(hour) : job && job !== 'NPT' ? checkIn(hour) : undefined;
   // The server lets only Admin, IE and Auditor change an hour that is already saved.
-  const closedHour = Boolean(record) && !readOnlyDemo && (user.role === 'PRODUCTION_REPORTER' || user.role === 'QUALITY_REPORTER');
+  const mayNotCorrect = !readOnlyDemo && (user.role === 'PRODUCTION_REPORTER' || user.role === 'QUALITY_REPORTER');
+  const closedHour = Boolean(record) && mayNotCorrect;
+  const rows: FloorRow[] = !wholeFloor ? [] : floorLines.filter(l => hourOptionsForLine(l.id).length >= hour).map(l => {
+    const at = `${l.id}|${hour}`;
+    const entry = outputIn(hour, l.id);
+    const all = jobsFor(l.id);
+    return { lineId: l.id, saved: entry, closed: Boolean(entry) && mayNotCorrect, missing: isOver(l.id, hour), jobs: all, job: all.find(j => typedJob[at] && sameJob(j, typedJob[at])) || usualJobOf(l.id), typed: typed[at] ?? (entry ? String(entry.outputQty) : '') };
+  });
+  const notSavedYet = Object.entries(typed).filter(([at, v]) => { const [id, no] = at.split('|'); return v !== '' && !(mayNotCorrect && outputIn(Number(no), id)); }).length;
+  const close = () => { if (notSavedYet > 0 && !leaving) setLeaving(true); else onClose(); };
   const formKey = `${job}|${lineId}|${hour}|${record ? record.id : 'new'}`;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-100 text-slate-900" role="dialog" aria-modal="true" aria-label="Quick entry">
-      <div id="qe-top" className="mx-auto max-w-2xl px-3 pb-10">
+      <div id="qe-top" className="mx-auto max-w-2xl px-3 pb-10 lg:max-w-4xl">
         <div className="flex items-center justify-between py-3">
           <h2 className="text-xl font-black">Quick entry</h2>
-          <button type="button" onClick={onClose} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Close</button>
+          <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Close</button>
         </div>
+
+        {leaving && notSavedYet > 0 && <p role="alert" className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{notSavedYet === 1 ? '1 typed number is' : `${notSavedYet} typed numbers are`} not saved. Save first, or tap Close again to leave without them.</p>}
 
         {!job ? (
           <p className={`${card} text-base font-bold`}>Your account has no data entry access. Ask the Admin to give it in Users &amp; approvals.</p>
         ) : (
           <>
             {jobs.length > 1 && (
-              <div className={`grid gap-2 ${jobs.length > 3 ? `${jobs.length === 4 ? 'grid-cols-2' : 'grid-cols-3'} sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none` : 'auto-cols-fr grid-flow-col'}`} role="group" aria-label="What to enter">
+              <div className={`grid gap-2 ${jobs.length > 3 ? `${jobs.length === 4 ? 'grid-cols-2' : 'grid-cols-3 min-[350px]:grid-cols-4'} sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none` : 'auto-cols-fr grid-flow-col'}`} role="group" aria-label="What to enter">
                 {jobs.map(j => (
-                  <button key={j.id} type="button" aria-pressed={job === j.id} onClick={() => choose(() => setJob(j.id))} className={`min-h-[56px] rounded-xl border-2 px-1 text-sm font-black leading-tight ${job === j.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-900'}`}>
+                  <button key={j.id} type="button" aria-pressed={job === j.id} onClick={() => choose(() => setJob(j.id))} className={`min-h-[48px] rounded-xl border-2 px-0.5 font-black leading-tight sm:min-h-[56px] sm:text-sm ${jobs.length > 4 ? 'text-xs' : 'text-sm'} ${job === j.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-900'}`}>
                     {j.label}<span className="hidden text-xs font-semibold sm:block">{j.who}</span>
                   </button>
                 ))}
               </div>
             )}
 
-            {!line ? (
+            {floors.length === 0 ? (
               <p className={`${card} mt-3 text-base font-bold`}>{ofUnit ? `${JOBS.find(j => j.id === job)!.label} is not open to your account.` : 'No sewing line is open to your account.'} Ask the Admin to add it in Users &amp; approvals.</p>
             ) : (
             <>
-            <div className={`${card} mt-3 flex items-center gap-3`}>
-              {ofUnit && units.length === 1 ? (
-                <p className="text-lg font-black">{line.floor}, whole floor</p>
-              ) : ofUnit ? (
-                <div className="grid flex-1 auto-cols-fr grid-flow-col gap-2" role="group" aria-label="Floor">
-                  {units.map(l => <button key={l.id} type="button" aria-pressed={l.id === lineId} className={chip(l.id === lineId)} onClick={() => choose(() => setUnitFloor(l.floor))}>{l.floor}</button>)}
+            <div className={`${card} mt-3 space-y-3 !p-3`}>
+              {floors.length > 1 && (
+                <div className="grid auto-cols-fr grid-flow-col gap-2" role="group" aria-label="Floor">
+                  {floors.map(f => <button key={f} type="button" aria-pressed={f === floor} className={chip(f === floor)} onClick={() => choose(() => setChosenFloor(f))}>{f}</button>)}
                 </div>
+              )}
+              {!floor ? <p className="text-base font-black">Choose the floor</p> : ofUnit ? (
+                floors.length === 1 && <p className="text-lg font-black">{floor}, whole floor</p>
               ) : (
-              <>
-              <label htmlFor="qe-line" className="shrink-0 text-lg font-black">Line</label>
-              <select id="qe-line" value={lineId} onChange={e => { const v = e.target.value; choose(() => setSewingLine(v)); }} className="h-12 rounded-xl border-2 border-slate-300 bg-white px-3 text-xl font-black text-slate-900">
-                {(['Sew 1', 'Sew 2', 'Sew 3'] as const).map(f => {
-                  const own = myLines.filter(l => l.floor === f);
-                  return own.length > 0 && <optgroup key={f} label={f}>{own.map(l => <option key={l.id} value={l.id}>{l.id}</option>)}</optgroup>;
-                })}
-              </select>
-              <span className="min-w-0 text-sm font-bold text-slate-700">{lineJob ? [lineJob.jobNo && `Job ${lineJob.jobNo}`, lineJob.styleNo, lineJob.item].filter(Boolean).join(', ') : 'No target set today'}</span>
-              </>
+                <>
+                  {job === 'OUTPUT' && floorLines.length > 1 && (
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="How to enter">
+                      <button type="button" aria-pressed={!wholeFloor} className={chip(!wholeFloor)} onClick={() => choose(() => setWantsWhole(false))}>One line</button>
+                      <button type="button" aria-pressed={wholeFloor} className={chip(wholeFloor)} onClick={() => choose(() => setWantsWhole(true))}>All lines</button>
+                    </div>
+                  )}
+                  {!wholeFloor && line && (
+                    <div className="flex items-center gap-3">
+                      {floorLines.length > 1
+                        ? <button type="button" aria-expanded={picking} onClick={() => setPicking(p => !p)} className="min-h-[48px] shrink-0 rounded-xl border-2 border-slate-300 bg-white px-3 text-xl font-black">Line {lineId} <span className="text-sm font-black text-blue-700">{picking ? 'Keep' : 'Change'}</span></button>
+                        : <p className="shrink-0 text-xl font-black">Line {lineId}</p>}
+                      <span className="min-w-0 text-sm font-bold text-slate-700">{lineJob ? [lineJob.jobNo && `Job ${lineJob.jobNo}`, lineJob.styleNo, lineJob.item].filter(Boolean).join(', ') : 'No target set today'}</span>
+                    </div>
+                  )}
+                  {!wholeFloor && (picking || !line) && (
+                    <div>
+                      {!line && <p className="mb-2 text-base font-black">Choose the line</p>}
+                      <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8" role="group" aria-label="Line">
+                        {floorLines.map(l => (
+                          <button key={l.id} type="button" aria-pressed={l.id === lineId} onClick={() => choose(() => setSewingLine(l.id))}
+                            className={`min-h-[44px] rounded-lg border-2 text-xs font-black min-[350px]:text-sm ${l.id === lineId ? 'border-blue-700 bg-blue-700 text-white' : hasTarget(l.id) ? 'border-slate-400 bg-white text-slate-900' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>{l.id}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -475,25 +594,32 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <p role="status" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{unsent === 1 ? '1 entry is' : `${unsent} entries are`} saved only on this phone. The app sends {unsent === 1 ? 'it' : 'them'} when the connection is back. Do not log out before that.</p>
             ) : done && refused.length <= refusedBefore && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
 
+            {(line || wholeFloor) && <>
             {loading && <p className={`${card} mt-3 text-base font-bold`}>Loading what is already saved for {place}</p>}
             <div hidden={loading}>
 
             {job !== 'NPT' && (
               <div className="mt-3">
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-5" role="group" aria-label="Hour">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <label htmlFor="qe-hours" className="text-base font-black">Working hours today</label>
+                  <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
+                    {options.map(o => <option key={o.no} value={o.no}>{o.no} {o.no === 1 ? 'hour' : 'hours'}</option>)}
+                  </select>
+                </div>
+                <div className={`grid gap-2 sm:grid-cols-5 ${shownHours.length > 8 ? 'grid-cols-4 min-[350px]:grid-cols-5' : 'grid-cols-4'}`} role="group" aria-label="Hour">
                   {shownHours.map(o => {
                     const p = outputIn(o.no);
                     const q = checkIn(o.no);
-                    const state = isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? 'Missing' : o.no === running ? 'Running' : '';
+                    const state = wholeFloor ? (savedLines(o.no) > 0 || lacks(o.no) > 0 ? `${savedLines(o.no)} of ${savedLines(o.no) + lacks(o.no)}` : o.no === running ? 'Running' : '') : isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? 'Missing' : o.no === running ? 'Running' : '';
                     return (
                       <button key={o.no} type="button" aria-pressed={hour === o.no} onClick={() => { setPickedHour(o.no); setDone(null); }}
-                        className={`min-h-[54px] rounded-xl border-2 px-1 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
+                        className={`min-h-[50px] rounded-xl border-2 px-0.5 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
                         {o.label}<span className="block text-xs font-bold">{state || '\u00a0'}</span>
                       </button>
                     );
                   })}
                 </div>
-                <p className="my-3 text-lg font-black">{JOBS.find(j => j.id === job)!.label}, {ofUnit ? line.floor : `line ${lineId}`}, {hourName}</p>
+                <p className="my-3 text-lg font-black">{JOBS.find(j => j.id === job)!.label}, {wholeFloor || ofUnit ? floor : `line ${lineId}`}, {hourName}</p>
               </div>
             )}
 
@@ -501,7 +627,18 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <p className={`${card} mb-3 text-base font-bold`}>{hourName} is already saved{ofOutput ? `: ${(record as ProductionEntryRecord).outputQty} pieces` : `: ${(record as QualityEntryRecord).checkedGarments} checked, ${(record as QualityEntryRecord).defectiveGarments} defective`}. If it is wrong, tell IE or Admin the right number. They can change it.</p>
             )}
 
-            {ofOutput && (
+            {wholeFloor && (
+              <FloorSheet rows={rows} hourName={hourName}
+                onType={(id, v) => { setDone(null); setTyped(prev => { const { [`${id}|${hour}`]: _, ...rest } = prev; return v === '' && !outputIn(hour, id) ? rest : { ...rest, [`${id}|${hour}`]: v }; }); }}
+                onJob={(id, j) => setTypedJob(prev => ({ ...prev, [`${id}|${hour}`]: j }))}
+                onSave={list => {
+                  list.forEach(r => saveOutput(r.lineId, whole(r.typed)!, r.job));
+                  setTyped(prev => Object.fromEntries(Object.entries(prev).filter(([at]) => !list.some(r => at === `${r.lineId}|${hour}`))));
+                  saved(`${hourName}: ${list.length} ${list.length === 1 ? 'line' : 'lines'}, ${list.reduce((a, r) => a + whole(r.typed)!, 0)} pieces.`);
+                }} />
+            )}
+
+            {ofOutput && !wholeFloor && (
               <>
                 {lineJobs.length > 1 && (
                   <div className={`${card} mb-3`} role="group" aria-label="Job sewn in this hour">
@@ -516,7 +653,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   </div>
                 )}
                 {!closedHour && <OutputForm key={formKey} title={job === 'IRON' ? 'Pieces ironed in this hour' : job === 'PACK' ? 'Pieces packed in this hour' : 'Pieces made in this hour'} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
-                  onSave={qty => { onSaveProduction({ ...base(), ...(lineJobs.length > 1 && lineJob ? { jobNo: lineJob.jobNo, styleNo: lineJob.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 }); saved(`${hourName}: ${qty} pieces.`); }} />}
+                  onSave={qty => { saveOutput(lineId, qty, lineJob); saved(`${hourName}: ${qty} pieces.`); }} />}
                 {job === 'OUTPUT' && setup && lineJob?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
                   <InputTotal key={`${lineId}|${lineJob.jobNo}|${lineJob.styleNo}|${lineJob.inputQty}`} lineJob={lineJob} onSave={qty => { onSaveSetup(withInput(setup, lineJob, qty)); saved(`total input ${qty} pieces.`); }} />
                 )}
@@ -531,7 +668,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 }} />
             )}
 
-            {job === 'NPT' && (
+            {job === 'NPT' && line && (
               <div className="mt-3 space-y-3">
                 {stoppages.filter(i => i.status !== 'RESOLVED').map(i => (
                   <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-red-700 p-4 text-white">
@@ -560,6 +697,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               </div>
             )}
             </div>
+            </>}
             </>
             )}
           </>
