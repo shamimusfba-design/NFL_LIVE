@@ -14,6 +14,14 @@ const NO_NEXT: NextDraft = { jobNo: '', styleNo: '', item: '', orderQty: '' };
 
 /** Columns that belong together share a colour and a heading. */
 type Band = 'job' | 'people' | 'plan' | 'next' | 'target' | 'minutes' | 'today';
+const TILE_ICONS: Partial<Record<Band | 'loss', string>> = {
+  target: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+  job: 'M3 21V9l6 4V9l6 4V4h6v17z',
+  people: 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM21 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  plan: 'M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0',
+  minutes: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',
+  loss: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01'
+};
 const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', next: 'Next job', target: 'Target', minutes: 'Minutes', today: 'Today so far' };
 interface Column {
   key: keyof LineJob;
@@ -407,7 +415,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     <div className="tgs-sheet" ref={root}>
       {names}
       <dl className="tgs-tiles">
-        {tiles.map(t => <div key={t.title} className={`tgs-${t.band}`}><dt>{t.title}</dt><dd>{t.value}{t.note && running.length > 0 && <small>{t.note}</small>}</dd></div>)}
+        {tiles.map(t => <div key={t.title} className={`tgs-${t.band}`}><dt>{t.title}<Icon d={TILE_ICONS[t.band] || ''} /></dt><dd>{t.value}{t.note && running.length > 0 && <small>{t.note}</small>}</dd></div>)}
       </dl>
       {tools}
 
@@ -434,12 +442,12 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
               </tr>
             </thead>
             <tbody>
-              {inSight.map(r => r.list.map((d, i) => {
+              {inSight.map((r, n) => r.list.map((d, i) => {
                 const j = r.jobs[i];
                 const last = i === r.list.length - 1;
                 const state = stateOf(r);
                 return (
-                  <tr key={`${r.line.id}-${i}`} className={`${last ? 'tgs-last' : 'tgs-more'} ${r.started ? '' : 'tgs-off'}`}>
+                  <tr key={`${r.line.id}-${i}`} className={`${last ? 'tgs-last' : 'tgs-more'} ${r.started ? '' : 'tgs-off'} ${n % 2 ? 'tgs-alt' : ''}`}>
                     {i === 0 && (
                       <td rowSpan={r.list.length} className={`tgs-line tgs-span tgs-${state.name}`}>
                         <div>
