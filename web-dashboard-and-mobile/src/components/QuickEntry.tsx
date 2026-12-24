@@ -465,13 +465,13 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
   // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
   const jobsFor = (id: string) => { const s = setupOf(id); return s && s.hourlyTargetPcs > 0 ? jobsOf(s) : []; };
-  const usualJobOf = (id: string) => {
-    const all = jobsFor(id);
+  /** One of `all`, the same object, so that the page can mark it as chosen */
+  const usualJobOf = (id: string, all: PlannedJob[]) => {
     const entry = outputIn(hour, id);
     return all.length === 0 ? undefined : entry ? jobInHour(all, hour, entry) : expectedJobAt(all, hour, outputIn(hour - 1, id));
   };
   const lineJobs = jobsFor(lineId);
-  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualJobOf(lineId);
+  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualJobOf(lineId, lineJobs);
   const shownHours = options.filter(o => o.no <= Math.max(planned, hour) || (wholeFloor ? savedLines(o.no) > 0 : isSaved(o.no)));
   const hourName = options[hour - 1]?.label || '';
 
@@ -507,7 +507,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     const at = `${l.id}|${hour}`;
     const entry = outputIn(hour, l.id);
     const all = jobsFor(l.id);
-    return { lineId: l.id, saved: entry, closed: Boolean(entry) && mayNotCorrect, missing: isOver(l.id, hour), jobs: all, job: all.find(j => typedJob[at] && sameJob(j, typedJob[at])) || usualJobOf(l.id), typed: typed[at] ?? (entry ? String(entry.outputQty) : '') };
+    return { lineId: l.id, saved: entry, closed: Boolean(entry) && mayNotCorrect, missing: isOver(l.id, hour), jobs: all, job: all.find(j => typedJob[at] && sameJob(j, typedJob[at])) || usualJobOf(l.id, all), typed: typed[at] ?? (entry ? String(entry.outputQty) : '') };
   });
   const notSavedYet = Object.entries(typed).filter(([at, v]) => { const [id, no] = at.split('|'); return v !== '' && !(mayNotCorrect && outputIn(Number(no), id)); }).length;
   const close = () => { if (notSavedYet > 0 && !leaving) setLeaving(true); else onClose(); };
