@@ -58,6 +58,7 @@ import { follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevice } from '
 import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
 import { jobsOf, sameJob } from './lineJobs';
 import { needsAlert } from './lineAlerts';
+import { DEMO_MODE } from './demoMode';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
 
@@ -95,13 +96,13 @@ function getSecondaryFirebaseAuth(): Auth | null {
 
 let demoSession = false;
 
-/** While the demo account is in use, nothing here reads or writes the factory's real database. */
+/** While the demo account or demo mode is in use, nothing here reads or writes the factory's real database. */
 export function setDemoSession(on: boolean): void {
   demoSession = on;
 }
 
 function getDb(): Firestore | null {
-  if (demoSession) return null;
+  if (demoSession || DEMO_MODE) return null;
   try {
     if (dbInstance) return dbInstance;
     const app = getApps().find(a => a.name === '[DEFAULT]') || getApps()[0] || initializeApp(FIREBASE_CONFIG);
@@ -608,7 +609,6 @@ export interface LiveCloudCallbacks {
   onWeeklyQualityUpdated?: (records: WeeklyQualityRecord[]) => void;
   onFloorManpowerUpdated?: (records: FloorManpowerRecord[]) => void;
   onAlertCommentsUpdated?: (records: AlertComment[]) => void;
-  onDemoModeUpdated?: (enabled: boolean) => void;
   onWeeklyQualityUpdate?: (records: WeeklyQualityRecord[]) => void;
   onMonthlyTargetsUpdated?: (records: MonthlyTargetConfig[]) => void;
   onMonthlyTargetsUpdate?: (records: MonthlyTargetConfig[]) => void;
@@ -1285,14 +1285,6 @@ function listenToBasics(db: Firestore, callbacks: LiveCloudCallbacks, quiet: Clo
     }, quiet)
   );
 
-  unsubscribers.push(
-    onSnapshot(
-      doc(db, 'app_settings', 'demo'),
-      snap => callbacks.onDemoModeUpdated?.(snap.exists() && snap.data()?.enabled === true),
-      refused
-    )
-  );
-
   // Line Master Active/Inactive Settings
   unsubscribers.push(
     onSnapshot(
@@ -1815,18 +1807,6 @@ export async function pushIncidentToCloud(inc: IncidentRecord): Promise<boolean>
     return true;
   } catch (e) {
     console.warn('pushIncidentToCloud error:', e);
-    return false;
-  }
-}
-
-export async function pushDemoModeToCloud(enabled: boolean, by: string): Promise<boolean> {
-  const db = getDb();
-  if (!db) return false;
-  try {
-    await setDoc(doc(db, 'app_settings', 'demo'), { enabled, updatedBy: by, updatedMillis: Date.now() });
-    return true;
-  } catch (err) {
-    console.warn('pushDemoModeToCloud error:', err);
     return false;
   }
 }

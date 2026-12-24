@@ -28,8 +28,6 @@ interface MobileDashboardProps {
   qualities: QualityEntryRecord[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
   highestDhuLines: Array<{ line: string; dhu: number }>;
-  isDemoMode: boolean;
-  onToggleDemo: () => void;
   openIncidents: IncidentRecord[];
   allIncidents?: IncidentRecord[];
   onOpenIncidentPanel: () => void;

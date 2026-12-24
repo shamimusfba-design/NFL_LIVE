@@ -10,6 +10,7 @@ import {
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
+import { deviceKey } from '../services/demoMode';
 import { PlannedJob, expectedJobAt, jobInHour, jobsOf, sameJob, withInput } from '../services/lineJobs';
 
 type Job = 'OUTPUT' | 'IRON' | 'PACK' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
@@ -29,8 +30,8 @@ const JOBS: Array<{ id: Job; label: string; who: string; module: EntryModuleId }
 const usualJob = (u: UserAccount): Job | undefined =>
   u.role === 'AUDITOR' ? 'AUDIT' : u.role === 'IE' ? 'NPT' : /finish/i.test(u.designation || '') ? 'END' : undefined;
 
-const MEMORY_KEY = 'nfl_quick_entry';
-const HOURS_KEY = 'nfl_quick_hours';
+const MEMORY_KEY = deviceKey('nfl_quick_entry');
+const HOURS_KEY = deviceKey('nfl_quick_hours');
 const AUDIT_SAMPLES = [32, 50, 80, 125];
 const COMMON_DEFECTS = 8;
 
