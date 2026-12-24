@@ -16,6 +16,7 @@ interface MobileDashboardProps {
   live: boolean;
   selectedFloor: FloorId;
   onSelectFloor: (floor: FloorId) => void;
+  lockedFloor?: FloorId | null;
   selectedPeriod: PeriodId;
   onSelectPeriod: (p: PeriodId) => void;
   kpis: FloorKpis;
