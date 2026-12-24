@@ -26,6 +26,7 @@ import {
   setDoc,
   deleteDoc,
   getDocs,
+  getDocFromServer,
   getDocsFromServer,
   writeBatch,
   onSnapshot,
@@ -1492,6 +1493,38 @@ function listenToAll(db: Firestore, callbacks: LiveCloudCallbacks, report: Cloud
       }
     });
   };
+}
+
+/**
+ * Whether somebody has already saved the hours about to be saved, with the records when they arrive in time.
+ * 'unknown' when the cloud does not answer. Asked only when the page has not heard yet what is saved.
+ */
+export async function findSavedHours(
+  hours: { productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] },
+  patience = 4000
+): Promise<{ taken: boolean; productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] } | 'unknown'> {
+  const db = getDb();
+  if (!db || !navigator.onLine) return 'unknown';
+  const inTime = <T,>(answer: Promise<T>, wait: number) =>
+    Promise.race([answer, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('No answer')), wait))]);
+  const look = async <T,>(name: string, ids: string[], toRecord: (d: QueryDocumentSnapshot) => T | null) => {
+    if (ids.length === 0) return { taken: false, records: [] as T[] };
+    // A count is a request of its own. A record comes over the listeners' connection, which may be the one that hangs.
+    const count = await inTime(getCountFromServer(query(collection(db, name), where(documentId(), 'in', ids))), patience);
+    if (count.data().count === 0) return { taken: false, records: [] as T[] };
+    const docs = await inTime(Promise.all(ids.map(id => getDocFromServer(doc(db, name, id)))), 2000).catch(() => null);
+    const records = (docs || []).flatMap(d => { const r = d.exists() ? toRecord(d) : null; return r ? [r] : []; });
+    return { taken: docs === null || records.length > 0, records };
+  };
+  try {
+    const [p, q] = await Promise.all([
+      look('production_entries', hours.productions.map(canonicalProdDocId), productionFromDoc),
+      look('quality_entries', hours.qualities.map(canonicalQaDocId), qualityFromDoc)
+    ]);
+    return { taken: p.taken || q.taken, productions: p.records, qualities: q.records };
+  } catch {
+    return 'unknown';
+  }
 }
 
 export async function pushProductionToCloud(entry: ProductionEntryRecord): Promise<boolean> {

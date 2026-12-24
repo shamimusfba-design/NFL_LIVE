@@ -62,6 +62,10 @@ interface QuickEntryProps {
   unsent?: number;
   /** The hours already saved here are not known yet */
   loading?: boolean;
+  /** Why the cloud does not say what is saved, when that is known */
+  trouble?: string | null;
+  /** Asks the cloud whether somebody has saved these hours already */
+  onCheckSaved?: (hours: { productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] }) => Promise<'free' | 'taken' | 'unknown'>;
   /** Tells which lines and which records this page needs */
   onLook?: (look: { lineIds: string[]; needs: EntryNeeds; key: string }) => void;
   onClose: () => void;
@@ -431,7 +435,7 @@ const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: In
 
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, onLook, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const openLines = useMemo(() => lines.filter(l =>
@@ -467,6 +471,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     try { return { date: '', floors: {}, ...JSON.parse(localStorage.getItem(HOURS_KEY) || '{}') }; } catch { return { date: '', floors: {} }; }
   });
   const [done, setDone] = useState<string | null>(null);
+  /** Typed before it was known what is saved: the hour stays, whatever the cloud answers. */
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [clash, setClash] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [saveAnyway, setSaveAnyway] = useState<(() => void) | null>(null);
   const [refusedBefore, setRefusedBefore] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -521,7 +530,8 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const savedLines = (no: number) => floorLines.filter(l => outputIn(no, l.id)).length;
   const isSaved = (no: number) => (wholeFloor ? working.every(l => outputIn(no, l.id)) : Boolean(ofOutput ? outputIn(no) : checkIn(no)));
   const missing = options.filter(o => (wholeFloor ? lacks(o.no) > 0 : o.no <= Math.min(finished, planned) && !isSaved(o.no))).map(o => o.no);
-  const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
+  // As long as the saved hours are not known, the hour that ended last is the likely one.
+  const hour = pickedHour ?? (loading ? missing[missing.length - 1] : missing[0]) ?? running ?? Math.max(1, Math.min(finished, planned));
   // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
   const jobsFor = (id: string) => { const s = setupOf(id); return s && s.hourlyTargetPcs > 0 ? jobsOf(s) : []; };
   /** One of `all`, the same object, so that the page can mark it as chosen */
@@ -534,17 +544,34 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const shownHours = options.filter(o => o.no <= Math.max(planned, hour) || (wholeFloor ? savedLines(o.no) > 0 : isSaved(o.no)));
   const hourName = options[hour - 1]?.label || '';
 
-  const choose = (change: () => void) => { change(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
+  const forget = () => { setStartedAt(null); setClash(null); setSaveAnyway(null); };
+  const choose = (change: () => void) => { change(); forget(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
   const saved = (text: string) => {
     setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. ${wholeFloor ? floor : ofUnit ? place : `Line ${lineId}`}, ${text}`);
     setRefusedBefore(refused.length);
     setPickedHour(null);
+    forget();
     document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
   };
   const baseOf = (id: string, sewn?: PlannedJob) => ({ lineId: id, floor: floor as PhysicalFloor, date: today, hourSlot: hourOptionsForLine(id)[hour - 1].key, styleNumber: ofUnit ? '' : sewn?.item || setupOf(id)?.styleNumber || '', remarks: '', reportedBy: user.name, isDemo: false });
   const base = () => baseOf(lineId, lineJob);
-  const saveOutput = (id: string, qty: number, sewn?: PlannedJob) =>
-    onSaveProduction({ ...baseOf(id, sewn), ...(jobsFor(id).length > 1 && sewn ? { jobNo: sewn.jobNo, styleNo: sewn.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 });
+  const outputOf = (id: string, qty: number, sewn?: PlannedJob): NewProduction => ({ ...baseOf(id, sewn), ...(jobsFor(id).length > 1 && sewn ? { jobNo: sewn.jobNo, styleNo: sewn.styleNo } : {}), outputQty: qty, isConfirmedZero: qty === 0 });
+  /** Saves at once when the saved hours are known. Otherwise it asks the cloud first about just these hours. */
+  const saveSafely = async (hours: { productions?: NewProduction[]; qualities?: NewQuality[] }, save: () => void) => {
+    if (checking) return;
+    if (!loading || !onCheckSaved) return save();
+    const asRecord = { id: '', submissionId: '', timestamp: 0, revision: 0 };
+    setClash(null);
+    setSaveAnyway(null);
+    setChecking(true);
+    const answer = await onCheckSaved({ productions: (hours.productions || []).map(p => ({ ...p, ...asRecord })), qualities: (hours.qualities || []).map(q => ({ ...q, ...asRecord })) });
+    setChecking(false);
+    if (answer === 'taken') setClash(wholeFloor ? `Nothing is saved yet: ${hourName} of some lines was saved before. Look at the lines marked "saved", then save again.` : `${hourName} was already saved, so what you typed was not saved over it.`);
+    // The server itself refuses a second entry from a Reporter. The others could replace one without knowing.
+    else if (answer === 'unknown' && !mayNotCorrect) setSaveAnyway(() => save);
+    else save();
+    if (answer !== 'free') document.getElementById('qe-top')?.scrollIntoView({ block: 'start' });
+  };
 
   const lineChecks = useMemo(() => qualities.filter(q => q.lineId === lineId), [qualities, lineId]);
   const defectNames = useMemo(() => {
@@ -570,6 +597,19 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   });
   const notSavedYet = Object.entries(typed).filter(([at, v]) => { const [id, no] = at.split('|'); return v !== '' && !(mayNotCorrect && outputIn(Number(no), id)); }).length;
   const close = () => { if (notSavedYet > 0 && !leaving) setLeaving(true); else onClose(); };
+  const at = `${job}|${lineId || floor}|${hour}`;
+  const onFormTouched = () => {
+    setSaveAnyway(null);
+    if (!loading || wholeFloor || job === 'NPT' || startedAt === at || record) return;
+    setStartedAt(at);
+    setPickedHour(hour);
+  };
+  useEffect(() => {
+    if (!record || startedAt !== at) return;
+    setStartedAt(null);
+    setSaveAnyway(null);
+    setClash(`${hourName} was already saved, so what you typed is not used. The saved numbers are shown now.`);
+  }, [Boolean(record), startedAt, at]);
   const formKey = `${job}|${lineId}|${hour}|${record ? record.id : 'new'}`;
 
   return (
@@ -654,14 +694,25 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
             ) : done && refused.length <= refusedBefore && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
 
             {(line || wholeFloor) && <>
-            {loading && <p className={`${card} mt-3 text-base font-bold`}>Loading what is already saved for {place}</p>}
-            <div hidden={loading}>
+            {loading && <p role="status" className={`mt-3 rounded-xl p-3 text-sm font-bold ${trouble ? 'bg-amber-200' : 'bg-blue-100'}`}>{checking ? `Checking if ${hourName} is already saved` : trouble ? `${trouble} Hours that are already saved may not show here. You can still type and save.` : `Checking what is already saved for ${place}. You can start typing.`}</p>}
+            {clash && <p role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{clash}</p>}
+            {saveAnyway && loading && (
+              <div role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-slate-900">
+                <p className="text-base font-black">Not saved yet. The cloud does not say if {hourName} is already saved.</p>
+                <p className="mt-1 text-sm font-semibold">If somebody saved it before, your numbers will replace theirs.</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={saveAnyway} className="min-h-[48px] rounded-xl bg-slate-900 px-3 text-sm font-black text-white">Save anyway</button>
+                  <button type="button" onClick={() => setSaveAnyway(null)} className="min-h-[48px] rounded-xl bg-white px-3 text-sm font-black">Wait</button>
+                </div>
+              </div>
+            )}
+            <div aria-busy={checking} className={checking ? 'pointer-events-none opacity-60' : undefined} onInput={e => { if ((e.target as Element).closest('form')) onFormTouched(); }} onClick={e => { if ((e.target as Element).closest('form button[type=button]')) onFormTouched(); }}>
 
             {job !== 'NPT' && (
               <div className="mt-3">
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <label htmlFor="qe-hours" className="text-base font-black">Working hours today</label>
-                  <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
+                  <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); forget(); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
                     {options.filter(o => o.no >= leastHours(longest)).map(o => <option key={o.no} value={o.no}>{o.no} hours</option>)}
                   </select>
                 </div>
@@ -669,10 +720,10 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   {shownHours.map(o => {
                     const p = outputIn(o.no);
                     const q = checkIn(o.no);
-                    const state = wholeFloor ? (savedLines(o.no) > 0 || lacks(o.no) > 0 ? `${savedLines(o.no)} of ${savedLines(o.no) + lacks(o.no)}` : o.no === running ? 'Running' : '') : isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? 'Missing' : o.no === running ? 'Running' : '';
+                    const state = wholeFloor ? (savedLines(o.no) > 0 || lacks(o.no) > 0 ? `${savedLines(o.no)} of ${savedLines(o.no) + lacks(o.no)}` : o.no === running ? 'Running' : '') : isSaved(o.no) ? (ofOutput ? `${p?.outputQty} pcs` : kind === 'AUDIT' ? q?.auditResult === 'FAIL' ? 'Fail' : 'Pass' : `${q?.checkedGarments} pcs`) : missing.includes(o.no) ? (loading ? '' : 'Missing') : o.no === running ? 'Running' : '';
                     return (
-                      <button key={o.no} type="button" aria-pressed={hour === o.no} onClick={() => { setPickedHour(o.no); setDone(null); }}
-                        className={`min-h-[50px] rounded-xl border-2 px-0.5 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
+                      <button key={o.no} type="button" aria-pressed={hour === o.no} onClick={() => { setPickedHour(o.no); setDone(null); forget(); }}
+                        className={`min-h-[50px] rounded-xl border-2 px-0.5 text-sm font-black leading-tight ${hour === o.no ? 'border-blue-700 bg-blue-700 text-white' : isSaved(o.no) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : !loading && missing.includes(o.no) ? 'border-orange-600 bg-orange-50 text-orange-900' : 'border-slate-300 bg-white text-slate-700'}`}>
                         {o.label}<span className="block text-xs font-bold">{state || '\u00a0'}</span>
                       </button>
                     );
@@ -690,11 +741,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               <FloorSheet rows={rows} hourName={hourName}
                 onType={(id, v) => { setDone(null); setTyped(prev => { const { [`${id}|${hour}`]: _, ...rest } = prev; return v === '' && !outputIn(hour, id) ? rest : { ...rest, [`${id}|${hour}`]: v }; }); }}
                 onJob={(id, j) => setTypedJob(prev => ({ ...prev, [`${id}|${hour}`]: j }))}
-                onSave={list => {
-                  list.forEach(r => saveOutput(r.lineId, whole(r.typed)!, r.job));
+                onSave={list => void saveSafely({ productions: list.filter(r => !r.saved).map(r => outputOf(r.lineId, whole(r.typed)!, r.job)) }, () => {
+                  list.forEach(r => onSaveProduction(outputOf(r.lineId, whole(r.typed)!, r.job)));
                   setTyped(prev => Object.fromEntries(Object.entries(prev).filter(([at]) => !list.some(r => at === `${r.lineId}|${hour}`))));
                   saved(`${hourName}: ${list.length} ${list.length === 1 ? 'line' : 'lines'}, ${list.reduce((a, r) => a + whole(r.typed)!, 0)} pieces.`);
-                }} />
+                })} />
             )}
 
             {ofOutput && !wholeFloor && (
@@ -712,7 +763,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                   </div>
                 )}
                 {!closedHour && <OutputForm key={formKey} title={job === 'IRON' ? 'Pieces ironed in this hour' : job === 'PACK' ? 'Pieces packed in this hour' : 'Pieces made in this hour'} saved={record as ProductionEntryRecord | undefined} target={lineJob?.hourly || 0}
-                  onSave={qty => { saveOutput(lineId, qty, lineJob); saved(`${hourName}: ${qty} pieces.`); }} />}
+                  onSave={qty => { const entry = outputOf(lineId, qty, lineJob); void saveSafely({ productions: record ? [] : [entry] }, () => { onSaveProduction(entry); saved(`${hourName}: ${qty} pieces.`); }); }} />}
                 {job === 'OUTPUT' && setup && lineJob?.jobNo && canUseEntryModule('TARGET', user.role, user.permissions) && (
                   <InputTotal key={`${lineId}|${lineJob.jobNo}|${lineJob.styleNo}|${lineJob.inputQty}`} lineJob={lineJob} onSave={qty => { onSaveSetup(withInput(setup, lineJob, qty)); saved(`total input ${qty} pieces.`); }} />
                 )}
@@ -722,8 +773,11 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
             {!closedHour && (job === 'INLINE' || job === 'END' || job === 'AUDIT') && (
               <QualityForm key={formKey} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
                 onSave={v => {
-                  onSaveQuality({ ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind });
-                  saved(`${hourName}: ${kind === 'AUDIT' ? `audit ${v.auditResult === 'FAIL' ? 'failed' : 'passed'}` : `${v.checkedGarments} checked, ${v.totalDefects} defects`}.`);
+                  const entry: NewQuality = { ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind };
+                  void saveSafely({ qualities: record ? [] : [entry] }, () => {
+                    onSaveQuality(entry);
+                    saved(`${hourName}: ${kind === 'AUDIT' ? `audit ${v.auditResult === 'FAIL' ? 'failed' : 'passed'}` : `${v.checkedGarments} checked, ${v.totalDefects} defects`}.`);
+                  });
                 }} />
             )}
 
