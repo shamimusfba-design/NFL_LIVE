@@ -171,6 +171,8 @@ export interface DefectiveOperatorItem {
   /** The operation the person sews, e.g. "Neck join" */
   process: string;
   defects: number;
+  /** The defect this person made. Entries saved before 24 Dec 2026 and the Android app do not have it. */
+  defectType?: string;
 }
 
 export interface QualityEntryRecord {

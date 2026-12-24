@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { OperatorDraft, defectsLeft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
 import {
   DefectiveOperatorItem, IncidentCategory, IncidentRecord, LineMasterItem, LineTargetConfig, PhysicalFloor,
   ProductionEntryRecord, QualityEntryRecord, UserAccount
@@ -182,13 +183,16 @@ interface QualityFormProps {
   onSave: (values: Pick<NewQuality, 'checkedGarments' | 'defectiveGarments' | 'defects' | 'totalDefects' | 'defectiveOperators' | 'defectSent' | 'defectReceived' | 'spotSent' | 'spotReceived' | 'auditResult'>) => void;
 }
 
+const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
+const personKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
+
 const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNames, operators, onSave }) => {
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries((saved?.defects || []).map(d => [d.defectType, d.count])));
   const [showAll, setShowAll] = useState(false);
-  const [people, setPeople] = useState((saved?.defectiveOperators || []).map(o => ({ name: o.name, process: o.process, defects: String(o.defects) })));
+  const [people, setPeople] = useState<OperatorDraft[]>(() => operatorDrafts(saved?.defectiveOperators, (saved?.defects || []).filter(d => d.count > 0).map(d => d.defectType)));
   const [moves, setMoves] = useState({ defectSent: start(saved?.defectSent), defectReceived: start(saved?.defectReceived), spotSent: start(saved?.spotSent), spotReceived: start(saved?.spotReceived) });
   const pieces = whole(checked) ?? 0;
   const bad = whole(defective);
@@ -199,8 +203,26 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
   const totalDefects = Object.values(counts).reduce((a, c) => a + c, 0);
   const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || counts[d] > 0);
-  const add = (name: string, by: number) => { setProblem(null); setCounts(prev => ({ ...prev, [name]: Math.max(0, (prev[name] || 0) + by) })); };
-  const setPerson = (i: number, key: 'name' | 'process' | 'defects', value: string) => {
+  const add = (name: string, by: number) => {
+    setProblem(null);
+    const count = Math.max(0, (counts[name] || 0) + by);
+    setCounts(prev => ({ ...prev, [name]: count }));
+    // A tapped defect brings a row for its operator. When it is taken away, a typed operator stays and asks for the right defect.
+    if (count === 0) setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
+    else if (!people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+  };
+  const tapped = Object.keys(counts).filter(d => counts[d] > 0);
+  /** People of this line's latest entries, to choose with one tap */
+  const recent = useMemo(() => Array.from(new Map([...operators].reverse().map(o => [personKey(o), o])).values()).reverse(), [operators]);
+  const choose = (type: string, who: DefectiveOperatorItem) => {
+    setProblem(null);
+    setPeople(prev => {
+      const filled = { ...nobody(type), name: who.name, process: who.process };
+      const empty = prev.findIndex(p => p.defectType === type && !p.name.trim() && !p.process.trim());
+      return empty < 0 ? [...prev, filled] : prev.map((p, n) => (n === empty ? { ...filled, defects: p.defects } : p));
+    });
+  };
+  const setPerson = (i: number, key: keyof OperatorDraft, value: string) => {
     setProblem(null);
     setPeople(prev => prev.map((p, n) => {
       if (n !== i) return p;
@@ -212,15 +234,13 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const typed = people.filter(p => p.name.trim() || p.process.trim() || p.defects);
     const wrong =
       pieces <= 0 ? 'Enter how many pieces were checked.'
         : bad === null ? 'Enter how many pieces were defective. Use 0 if none.'
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
         : totalDefects < bad ? 'Tap at least one defect for each defective piece.'
         : bad === 0 && totalDefects > 0 ? 'Defects are tapped but defective pieces is 0. Correct one of them.'
-        : typed.some(p => !p.name.trim() || !p.process.trim() || !(Number(p.defects) > 0)) ? 'Each operator needs a name, a process and a defect count.'
-        : null;
+        : problemWithOperators(people, counts);
     setProblem(wrong);
     if (wrong) return;
     const moved = (v: string) => (kind === 'END' ? whole(v) ?? 0 : 0);
@@ -229,13 +249,27 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
       defectiveGarments: bad!,
       defects: Object.entries(counts).filter(([, c]) => c > 0).map(([defectType, count]) => ({ defectType, count })),
       totalDefects,
-      defectiveOperators: typed.map(p => ({ name: p.name.trim(), process: p.process.trim(), defects: Number(p.defects) })),
+      defectiveOperators: toOperators(people, counts),
       defectSent: moved(moves.defectSent),
       defectReceived: moved(moves.defectReceived),
       spotSent: moved(moves.spotSent),
       spotReceived: moved(moves.spotReceived),
       ...(kind === 'AUDIT' ? { auditResult: over || failByHand ? 'FAIL' as const : 'PASS' as const } : {})
     });
+  };
+
+  const personRow = (p: OperatorDraft, i: number) => {
+    const at = p.defectType ? ` of ${p.defectType}` : '';
+    // An empty box takes what the others left, so one operator needs no number.
+    const left = p.defectType ? defectsLeft(p.defectType, counts, people) : 0;
+    return (
+      <div key={i} className="grid grid-cols-[1fr_64px_44px] gap-2 sm:grid-cols-[1fr_1fr_64px_44px]">
+        <input list="qe-names" aria-label={`Operator name${at}`} placeholder="Operator name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} col-span-3 sm:col-span-1`} />
+        <input list="qe-processes" aria-label={`Process${at}`} placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
+        <input inputMode="numeric" aria-label={`Quantity${at}`} placeholder={left > 0 ? String(left) : 'Qty'} value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
+        <button type="button" aria-label={`Remove operator${at}`} onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
+      </div>
+    );
   };
 
   const failed = over || failByHand;
@@ -284,20 +318,45 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
         </div>
       )}
 
-      {bad !== 0 && (
+      {bad !== 0 && (tapped.length > 0 || people.length > 0) && (
         <div className={card}>
-          <p className={label}>Operators who made the defects</p>
-          {people.map((p, i) => (
-            <div key={i} className="mb-3 grid grid-cols-[1fr_64px_44px] gap-2 sm:grid-cols-[1fr_1fr_64px_44px]">
-              <input list="qe-names" aria-label="Operator name" placeholder="Name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} col-span-3 sm:col-span-1`} />
-              <input list="qe-processes" aria-label="Process" placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
-              <input inputMode="numeric" aria-label="Defects" placeholder="Qty" value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
-              <button type="button" aria-label="Remove operator" onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setPeople(prev => [...prev, { name: '', process: '', defects: '' }])} className={chip(false)}>Add operator</button>
-          <datalist id="qe-names">{Array.from(new Set(operators.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
-          <datalist id="qe-processes">{Array.from(new Set(operators.map(o => o.process))).map(n => <option key={n} value={n} />)}</datalist>
+          <p className={label}>Who made each defect</p>
+          <div className="space-y-3">
+            {tapped.map(type => {
+              const chosen = people.filter(p => p.defectType === type).map(personKey);
+              const offers = recent.filter(o => !chosen.includes(personKey(o))).slice(0, 4);
+              return (
+                <section key={type} aria-label={`Operators of ${type}`} className="overflow-hidden rounded-xl border-2 border-red-600">
+                  <h3 className="flex items-center justify-between gap-2 bg-red-50 px-3 py-2 text-base font-black text-slate-900">{type}<span className="rounded-lg bg-red-700 px-2 py-0.5 text-white">{counts[type]}</span></h3>
+                  <div className="space-y-3 p-3">
+                    {offers.length > 0 && (
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={`Choose the operator of ${type}`}>
+                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}, {o.process}</button>)}
+                      </div>
+                    )}
+                    {people.map((p, i) => p.defectType === type && personRow(p, i))}
+                    <button type="button" onClick={() => setPeople(prev => [...prev, nobody(type)])} className="min-h-[44px] text-sm font-black text-blue-700 underline">Add another operator</button>
+                  </div>
+                </section>
+              );
+            })}
+            {people.some(p => !p.defectType) && (
+              <section aria-label="Operators without a defect" className="space-y-3 rounded-xl border-2 border-slate-300 p-3">
+                <h3 className="text-base font-black text-slate-900">Defect not chosen</h3>
+                {people.map((p, i) => !p.defectType && (
+                  <div key={i} className="space-y-2">
+                    {personRow(p, i)}
+                    <select aria-label={`Defect of ${p.name}`} value="" onChange={e => setPerson(i, 'defectType', e.target.value)} className={textInput}>
+                      <option value="">Choose the defect</option>
+                      {tapped.map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+          <datalist id="qe-names">{Array.from(new Set(recent.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
+          <datalist id="qe-processes">{Array.from(new Set(recent.map(o => o.process))).map(n => <option key={n} value={n} />)}</datalist>
         </div>
       )}
 

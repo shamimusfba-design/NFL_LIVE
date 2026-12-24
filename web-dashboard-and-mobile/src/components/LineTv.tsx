@@ -221,12 +221,12 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
   return (
     <div className="ltv-list">
       <h2>Today top 5 defective operators<StationSwitch station={station} onStation={onStation} /></h2>
-      <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><b>Defects</b><b>DHU</b></div>
+      <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><em>Defect</em><b>Defects</b><b>DHU</b></div>
       {s.topOperators.length === 0 ? <p>No {nameOf(station)} operator entered yet today.</p> : (
         <ol key={station}>{s.topOperators.map((o, i) => (
           <li key={`${o.name}|${o.process}`} className="ltv-line">
             <u className={`ltv-${itemTone(o.dhuPct)}`} style={{ width: `${(o.defects / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
-            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><em>{o.name}</em><em>{o.process}</em><b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
+            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><em>{o.name}</em><em>{o.process}</em><em>{o.made.length > 0 ? `${o.made[0]}${o.made.length > 1 ? ` +${o.made.length - 1}` : ''}` : '—'}</em><b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
           </li>
         ))}</ol>
       )}

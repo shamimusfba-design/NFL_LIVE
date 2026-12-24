@@ -809,7 +809,8 @@ function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
       ? counts.defectiveOperators.map((o: any) => ({
           name: String(o.name || ''),
           process: String(o.process || ''),
-          defects: Number(o.defects || 0)
+          defects: Number(o.defects || 0),
+          ...(o.defectType ? { defectType: String(o.defectType) } : {})
         }))
       : [],
     defectSent: Number(data.defectSent || 0),

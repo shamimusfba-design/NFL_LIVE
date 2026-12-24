@@ -120,8 +120,8 @@ export function exportSheets(all: ExportRecords, choice: ExportChoice): Sheet[] 
     },
     {
       name: 'Defective operators',
-      columns: [DATE, ...plain('Floor', 'Line', 'Hour', 'Check'), wide('Operator', 24), wide('Process', 24), ...plain('Defects')],
-      rows: qualities.flatMap(q => (q.defectiveOperators || []).map(o => [...checkOf(q), o.name, o.process, o.defects]))
+      columns: [DATE, ...plain('Floor', 'Line', 'Hour', 'Check'), wide('Operator', 24), wide('Process', 24), wide('Defect', 30), ...plain('Defects')],
+      rows: qualities.flatMap(q => (q.defectiveOperators || []).map(o => [...checkOf(q), o.name, o.process, o.defectType, o.defects]))
     },
     {
       name: 'NPT',

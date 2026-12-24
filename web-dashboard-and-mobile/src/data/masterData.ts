@@ -583,8 +583,8 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       ],
       totalDefects: defectsCount,
       defectiveOperators: [
-        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1 },
-        { name: 'Operator B', process: 'Neck join', defects: 1 }
+        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1, defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length] },
+        { name: 'Operator B', process: 'Neck join', defects: 1, defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length] }
       ],
       defectSent: sewSent,
       defectReceived: sewRecv,
@@ -611,7 +611,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
         { defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length], count: 2 },
         { defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length], count: 1 }
       ],
-      defectiveOperators: [{ name: 'Operator C', process: 'Bottom hem', defects: 3 }],
+      defectiveOperators: [
+        { name: 'Operator C', process: 'Bottom hem', defects: 2, defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length] },
+        { name: 'Operator C', process: 'Bottom hem', defects: 1, defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length] }
+      ],
       defectSent: 0,
       defectReceived: 0,
       spotSent: 0,
@@ -633,7 +636,7 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       checkedGarments: 32,
       defectiveGarments: biDefective,
       defects: biDefective > 0 ? [{ defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }] : [],
-      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective }] : [],
+      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective, defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length] }] : [],
       totalDefects: biDefective,
       defectSent: 0,
       defectReceived: 0,

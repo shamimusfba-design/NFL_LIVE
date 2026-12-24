@@ -317,6 +317,7 @@
   .ltv-tile { min-height: 84px; }
   .ltv-row > .ltv-panel { grid-column: 1 / -1; }
   .ltv-list li { min-height: 34px; }
+  .ltv-list li em { white-space: normal; line-height: 1.15; }
   .ltv-table { overflow-x: auto; }
   .ltv-table table { min-width: 860px; }
   .ltv-table tr { height: 36px; }
