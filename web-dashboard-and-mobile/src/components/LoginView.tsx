@@ -85,8 +85,8 @@ const Field: React.FC<{
   const inputRef = useRef<HTMLInputElement>(null);
   const isPassword = type === 'password';
   return (
-    <div style={{ ...fieldStyle, borderColor: focus ? '#0755F5' : '#DCE5F2', boxShadow: focus ? '0 0 0 3px rgba(7,85,245,.12)' : 'none' }}>
-      <span style={{ color: focus ? '#0755F5' : '#64748B', display: 'grid', flexShrink: 0 }}><Icon d={icon} size={19} /></span>
+    <div style={{ ...fieldStyle, borderColor: focus ? '#2368C9' : '#DCE5F2', boxShadow: focus ? '0 0 0 3px rgba(35,104,201,.14)' : 'none' }}>
+      <span style={{ color: focus ? '#2368C9' : '#64748B', display: 'grid', flexShrink: 0 }}><Icon d={icon} size={19} /></span>
       <input
         ref={inputRef}
         id={id}
@@ -123,12 +123,12 @@ const Field: React.FC<{
 
 const primaryBtn: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, width: '100%', maxWidth: '100%',
-  boxSizing: 'border-box', border: 0, borderRadius: 13, background: '#0755F5', color: '#fff',
+  boxSizing: 'border-box', border: 0, borderRadius: 13, background: '#2368C9', color: '#fff',
   fontSize: 14.5, fontWeight: 800, cursor: 'pointer', padding: '0 12px',
   boxShadow: '0 5px 14px rgba(7,85,245,.25)'
 };
 const outlineBtn: React.CSSProperties = {
-  ...primaryBtn, background: '#fff', color: '#1D4ED8', border: '1.8px solid #0755F5', boxShadow: 'none'
+  ...primaryBtn, background: '#fff', color: '#1C5CB8', border: '1.8px solid #2368C9', boxShadow: 'none'
 };
 
 const Tile: React.FC<{ color: string; icon: string; label: string }> = ({ color, icon, label }) => (
@@ -355,10 +355,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
   const showDemoBrand = isDemoLink;
 
   return (
-    <div style={{ minHeight: '100dvh', width: '100%', maxWidth: '100vw', background: '#061B43', position: 'relative', overflowX: 'hidden', boxSizing: 'border-box' }}>
+    <div style={{ minHeight: '100dvh', width: '100%', maxWidth: '100vw', background: '#0B1424', position: 'relative', overflowX: 'hidden', boxSizing: 'border-box' }}>
       <div style={{
         position: 'absolute', left: 0, right: 0, top: 0, height: 'clamp(140px, 28vh, 250px)',
-        background: `linear-gradient(180deg, rgba(6,27,67,.2), rgba(6,27,67,.53), rgba(6,27,67,.93), #061B43), url(${bg}) center/cover no-repeat`
+        background: `linear-gradient(180deg, rgba(11,20,36,.2), rgba(11,20,36,.53), rgba(11,20,36,.93), #0B1424), url(${bg}) center/cover no-repeat`
       }} />
       <div style={{
         position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -368,7 +368,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
           <NflLogo size={54} demoMode={showDemoBrand} />
         </div>
         <div style={{ fontSize: 'clamp(22px, 6.2vw, 28px)', fontWeight: 900, letterSpacing: 1, color: '#fff', margin: '10px 0 14px', lineHeight: 1 }}>
-          {showDemoBrand ? 'DEMO' : 'NFL'} <span style={{ color: '#1677FF' }}>LIVE</span>
+          {showDemoBrand ? 'DEMO' : 'NFL'} <span style={{ color: '#5297FC' }}>LIVE</span>
         </div>
 
         <div style={{
@@ -379,7 +379,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
             <form onSubmit={handleLoginSubmit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 11, width: '100%', boxSizing: 'border-box' }} autoComplete="off">
               {showDemoBrand && (
                 <div style={{
-                  background: 'linear-gradient(135deg, #0A2558 0%, #1D4ED8 100%)',
+                  background: 'linear-gradient(135deg, #14284A 0%, #1D4ED8 100%)',
                   color: '#fff',
                   borderRadius: 14,
                   padding: '12px 13px',
@@ -389,11 +389,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                   width: '100%'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 5, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: 0.6, textTransform: 'uppercase', background: '#F59E0B', color: '#0F172A', padding: '2px 7px', borderRadius: 999 }}>
-                      ✨ Client Demo Edition
+                    <span style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: 0.6, textTransform: 'uppercase', background: '#C25518', color: '#FFFFFF', padding: '2px 7px', borderRadius: 999 }}>
+                      Client Demo Edition
                     </span>
                     <span style={{ fontSize: 10.5, fontWeight: 700, color: '#93C5FD' }}>
-                      🔥 Firebase Connected
+                      Firebase Connected
                     </span>
                   </div>
                   <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 4 }}>
@@ -411,8 +411,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                       style={{
                         flex: 1,
                         minWidth: 130,
-                        background: '#10B981',
-                        color: '#052E22',
+                        background: '#0B7252',
+                        color: '#FFFFFF',
                         border: 0,
                         borderRadius: 9,
                         padding: '7px 9px',
@@ -421,14 +421,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                         cursor: 'pointer'
                       }}
                     >
-                      🚀 1-Click Enter Live Demo
+                      1-Click Enter Live Demo
                     </button>
                     <a
                       href={getUpworkUrl()}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
-                        background: '#14A800',
+                        background: '#0B7252',
                         color: '#fff',
                         textDecoration: 'none',
                         borderRadius: 9,
@@ -440,7 +440,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                         gap: 4
                       }}
                     >
-                      💼 Hire on Upwork
+                      Hire on Upwork
                     </a>
                   </div>
                 </div>
@@ -456,12 +456,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
                       setPasswordInput(CLIENT_DEMO_PASS);
                       setErrorMessage(null);
                     }}
-                    style={{ background: 'none', border: 0, color: '#0D8A55', fontWeight: 800, fontSize: 11.5, textAlign: 'left', cursor: 'pointer', padding: 0 }}
+                    style={{ background: 'none', border: 0, color: '#0B7252', fontWeight: 800, fontSize: 11.5, textAlign: 'left', cursor: 'pointer', padding: 0 }}
                   >
-                    👁️ Fill Demo (DEMO / demo1234)
+                    Fill Demo (DEMO / demo1234)
                   </button>
                 )}
-                <button type="button" onClick={openForgotMode} style={{ background: 'none', border: 0, color: '#1D4ED8', fontWeight: 700, fontSize: 12.5, textAlign: 'right', cursor: 'pointer', padding: '2px 0' }}>Forgot password?</button>
+                <button type="button" onClick={openForgotMode} style={{ background: 'none', border: 0, color: '#1C5CB8', fontWeight: 700, fontSize: 12.5, textAlign: 'right', cursor: 'pointer', padding: '2px 0' }}>Forgot password?</button>
               </div>
               {successMessage && <Message kind="success" text={successMessage} />}
               {infoMessage && <Message kind="info" text={infoMessage} />}
@@ -560,17 +560,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
           background: 'rgba(12,37,86,.65)', border: '1px solid rgba(30,58,138,.45)', borderRadius: 15, padding: '10px 6px',
           boxSizing: 'border-box'
         }}>
-          <Tile color="#1D72FE" icon={ICON.bars} label="Production Monitoring" />
+          <Tile color="#2368C9" icon={ICON.bars} label="Production Monitoring" />
           <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
-          <Tile color="#10B981" icon={ICON.verified} label="Quality Management" />
+          <Tile color="#2368C9" icon={ICON.verified} label="Quality Management" />
           <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
-          <Tile color="#F59E0B" icon={ICON.gear} label="Operations Control" />
+          <Tile color="#2368C9" icon={ICON.gear} label="Operations Control" />
           <span style={{ width: 1, alignSelf: 'stretch', margin: '4px 0', background: 'rgba(56,189,248,.25)' }} />
-          <Tile color="#8B5CF6" icon={ICON.sync} label="Real-time Data" />
+          <Tile color="#2368C9" icon={ICON.sync} label="Real-time Data" />
         </div>
 
         <div style={{ marginTop: 14, fontSize: 10, letterSpacing: 1.8, color: '#94A3B8', textAlign: 'center' }}>{showDemoBrand ? 'DEMO GARMENTS LIMITED' : 'NORTHERN FASHIONS LIMITED'}</div>
-        <div style={{ width: 80, height: 3, borderRadius: 2, background: '#1677FF', marginTop: 6 }} />
+        <div style={{ width: 80, height: 3, borderRadius: 2, background: '#5297FC', marginTop: 6 }} />
       </div>
     </div>
   );

@@ -682,7 +682,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
           <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Close</button>
         </div>
 
-        {leaving && notSavedYet > 0 && <p role="alert" className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{notSavedYet === 1 ? '1 typed number is' : `${notSavedYet} typed numbers are`} not saved. Save first, or tap Close again to leave without them.</p>}
+        {leaving && notSavedYet > 0 && <p role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-black text-amber-950">{notSavedYet === 1 ? '1 typed number is' : `${notSavedYet} typed numbers are`} not saved. Save first, or tap Close again to leave without them.</p>}
 
         {!job ? (
           <p className={`${card} text-base font-bold`}>Your account has no data entry access. Ask the Admin to give it in Users &amp; approvals.</p>
@@ -754,14 +754,14 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
               </div>
             )}
             {unsent > 0 ? (
-              <p role="status" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{unsent === 1 ? '1 entry is' : `${unsent} entries are`} saved only on this phone. The app sends {unsent === 1 ? 'it' : 'them'} when the connection is back. Do not log out before that.</p>
+              <p role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-black text-amber-950">{unsent === 1 ? '1 entry is' : `${unsent} entries are`} saved only on this phone. The app sends {unsent === 1 ? 'it' : 'them'} when the connection is back. Do not log out before that.</p>
             ) : done && refused.length <= refusedBefore && <p role="status" className="mt-3 rounded-xl bg-emerald-800 p-3 text-base font-black text-white">{done}</p>}
 
             {(line || wholeFloor) && <>
             {loading && <p role="status" className={`mt-3 rounded-xl p-3 text-sm font-bold ${trouble ? 'bg-amber-200' : 'bg-blue-100'}`}>{checking ? `Checking if ${hourName} is already saved` : trouble ? `${trouble} Hours that are already saved may not show here. You can still type and save.` : `Checking what is already saved for ${place}. You can start typing.`}</p>}
-            {clash && <p role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-base font-black text-slate-900">{clash}</p>}
+            {clash && <p role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-black text-amber-950">{clash}</p>}
             {saveAnyway && loading && (
-              <div role="alert" className="mt-3 rounded-xl bg-amber-300 p-3 text-slate-900">
+              <div role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
                 <p className="text-base font-black">Not saved yet. The cloud does not say if {hourName} is already saved.</p>
                 <p className="mt-1 text-sm font-semibold">If somebody saved it before, your numbers will replace theirs.</p>
                 <div className="mt-2 grid grid-cols-2 gap-2">

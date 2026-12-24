@@ -143,11 +143,11 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
     if (!latest) return null;
     const desig = resolveCommentDesignation(latest, users);
     return (
-      <div className="mb-3 rounded-xl border border-blue-300 bg-gradient-to-r from-blue-50 to-indigo-50/70 px-3.5 py-2.5 shadow-sm">
+      <div className="mb-3 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2.5 shadow-sm">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[11px] font-black uppercase tracking-wide text-blue-800">💬 Latest Comment:</span>
+          <span className="text-[11px] font-black uppercase tracking-wide text-blue-800">Latest Comment:</span>
           <b className="text-slate-900 font-black">{latest.authorName}</b>
-          <span className="rounded-md bg-[#002D62] px-2 py-0.5 text-[10px] font-extrabold text-white">
+          <span className="rounded-md bg-[#14284A] px-2 py-0.5 text-[10px] font-extrabold text-white">
             {desig}
           </span>
           <span className="ml-auto text-[11px] font-semibold text-slate-500">
@@ -227,7 +227,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
     <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 backdrop-blur-sm overflow-hidden">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[92vh] max-h-[820px] flex flex-col overflow-hidden border border-slate-200">
         {/* Header - Fixed height with shrink-0 */}
-        <div className="bg-[#002D62] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 shadow-sm z-20">
+        <div className="bg-[#14284A] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 shadow-sm z-20">
           <div className="flex items-center gap-3">
             <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow">
               <NflLogo size={28} />
@@ -257,7 +257,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('ACTIVE')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'ACTIVE'
-                ? 'bg-white border-[#002D62] text-[#002D62] font-black shadow-sm'
+                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
@@ -273,24 +273,24 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('REPORT')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'REPORT'
-                ? 'bg-white border-[#002D62] text-[#002D62] font-black shadow-sm'
+                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
-            <span>➕ Line-Wise NPT Entry</span>
+            <span>Line-Wise NPT Entry</span>
           </button>
 
           <button
             onClick={() => setActiveTab('INBOX')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'INBOX'
-                ? 'bg-white border-[#002D62] text-[#002D62] font-black shadow-sm'
+                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
             <span>My Inbox ({myDisplayDesignation})</span>
             {roleInboxIncidents.length > 0 && (
-              <span className="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded-full font-black">
+              <span className="bg-[#C25518] text-white text-[10px] px-2 py-0.5 rounded-full font-black">
                 {roleInboxIncidents.length}
               </span>
             )}
@@ -300,7 +300,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('HISTORY')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'HISTORY'
-                ? 'bg-white border-[#002D62] text-[#002D62] font-black shadow-sm'
+                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
@@ -314,8 +314,8 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
           {activeTab !== 'REPORT' && recentComments.length > 0 && (
             <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-3 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
-                <div className="text-xs font-black uppercase tracking-wide text-[#002D62]">
-                  💬 Latest Notification Comments ({recentComments.length})
+                <div className="text-xs font-black uppercase tracking-wide text-[#14284A]">
+                  Latest Notification Comments ({recentComments.length})
                 </div>
               </div>
               <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
@@ -328,7 +328,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <b className="font-black text-slate-900">{c.authorName}</b>
-                        <span className="rounded bg-[#002D62] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                        <span className="rounded bg-[#14284A] px-2 py-0.5 text-[10px] font-extrabold text-white">
                           {desig}
                         </span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
@@ -358,7 +358,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                     <div key={a.key} className="rounded-lg border border-red-200 bg-white p-2.5">
                       {renderTopCommentBanner(a.key)}
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-[#0A2558] px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(a.lineId)}</span>
+                        <span className="rounded bg-[#14284A] px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(a.lineId)}</span>
                         <span className="text-sm font-black text-red-700">{a.title}</span>
                         <span className="text-xs text-slate-600">{a.floor} · {a.detail}</span>
                       </div>
@@ -366,7 +366,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                         <span>Entered by {a.reportedBy} · {new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</span>
                         {a.takenBy
                           ? <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{a.takenBy} is on it</span>
-                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-amber-500 px-3 text-xs font-black text-slate-900">I am on it</button>}
+                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-[#C25518] px-3 text-xs font-black text-white">I am on it</button>}
                       </div>
                       <CommentThread
                         targetId={a.key}
@@ -380,7 +380,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               )}
               {openIncidents.length === 0 ? (
                 <div className="text-center py-12 text-slate-500">
-                  <span className="text-4xl">✅</span>
                   <div className="font-bold text-sm mt-2 text-slate-700">No active incidents</div>
                   <div className="text-xs">All sewing lines operating without reported downtime.</div>
                 </div>
@@ -399,15 +398,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                       {renderTopCommentBanner(inc.id)}
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          <span className="text-2xl mt-0.5">
-                            {inc.category === 'MACHINE_BREAKDOWN'
-                              ? '🔧'
-                              : inc.category === 'QUALITY_PROBLEM'
-                              ? '🔍'
-                              : inc.category === 'LOW_PRODUCTION'
-                              ? '📉'
-                              : '⚠️'}
-                          </span>
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="font-black text-sm text-slate-900">
@@ -467,14 +457,14 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                           }`}
                           title="Silences alarm on this device only. Does not close incident or stop timer."
                         >
-                          <span>{inc.isMutedOnCurrentDevice ? '🔇 Muted' : '🔔 Mute Alarm'}</span>
+                          <span>{inc.isMutedOnCurrentDevice ? 'Muted' : 'Mute Alarm'}</span>
                         </button>
 
                         {/* 2. ACKNOWLEDGE (records that responsible officer accepted) */}
                         {!isAck ? (
                           <button
                             onClick={() => onAcknowledgeIncident(inc.id, currentUserName)}
-                            className="bg-amber-500 hover:bg-amber-600 text-slate-900 font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                            className="bg-[#C25518] hover:bg-[#A34613] text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
                           >
                             ✓ Acknowledge
                           </button>
@@ -671,9 +661,8 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               <div className="pt-4 pb-2 flex justify-end sticky bottom-0 bg-white/95 backdrop-blur-sm -mx-5 px-5 -mb-5 py-3.5 border-t border-slate-200 rounded-b-xl shadow-md z-20">
                 <button
                   type="submit"
-                  className="bg-[#002D62] hover:bg-blue-900 text-white font-black text-xs px-6 py-3 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2"
+                  className="bg-[#14284A] hover:bg-[#1F3A66] text-white font-black text-xs px-6 py-3 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2"
                 >
-                  <span>🚀</span>
                   <span>Submit & Start Alert Timer</span>
                 </button>
               </div>
@@ -690,7 +679,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               </div>
               {roleInboxIncidents.length === 0 ? (
                 <div className="text-center py-12 text-slate-500">
-                  <span className="text-4xl">📬</span>
                   <div className="font-bold text-sm mt-2 text-slate-700">Inbox is Clear</div>
                   <div className="text-xs">No pending incidents waiting for your role action.</div>
                 </div>
@@ -709,15 +697,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                       {renderTopCommentBanner(inc.id)}
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          <span className="text-2xl mt-0.5">
-                            {inc.category === 'MACHINE_BREAKDOWN'
-                              ? '🔧'
-                              : inc.category === 'QUALITY_PROBLEM'
-                              ? '🔍'
-                              : inc.category === 'LOW_PRODUCTION'
-                              ? '📉'
-                              : '⚠️'}
-                          </span>
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-black text-sm text-slate-900">
@@ -777,14 +756,14 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                           }`}
                           title="Silences alarm on this device only."
                         >
-                          <span>{inc.isMutedOnCurrentDevice ? '🔇 Muted' : '🔔 Mute Alarm'}</span>
+                          <span>{inc.isMutedOnCurrentDevice ? 'Muted' : 'Mute Alarm'}</span>
                         </button>
 
                         {/* 2. ACKNOWLEDGE */}
                         {!isAck ? (
                           <button
                             onClick={() => onAcknowledgeIncident(inc.id, currentUserName)}
-                            className="bg-amber-500 hover:bg-amber-600 text-slate-900 font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                            className="bg-[#C25518] hover:bg-[#A34613] text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
                           >
                             ✓ Acknowledge
                           </button>

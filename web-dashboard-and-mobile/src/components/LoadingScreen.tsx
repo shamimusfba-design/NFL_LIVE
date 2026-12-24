@@ -11,7 +11,7 @@ export const LoadingScreen: React.FC<{ label?: string }> = ({ label = 'Loading..
         minHeight: '100vh',
         display: 'grid',
         placeItems: 'center',
-        background: 'radial-gradient(900px 500px at 50% 30%, #0C2A63 0%, #061B43 55%, #040F26 100%)'
+        background: 'radial-gradient(900px 500px at 50% 30%, #16243D 0%, #0B1424 55%, #070D18 100%)'
       }}
     >
       <style>{`
@@ -28,12 +28,12 @@ export const LoadingScreen: React.FC<{ label?: string }> = ({ label = 'Loading..
             style={{ position: 'absolute', inset: 0, animation: 'nflRing 1.8s linear infinite' }}
             aria-hidden="true"
           >
-            <g fill="none" stroke="#1677FF" strokeWidth="7" strokeLinecap="round">
+            <g fill="none" stroke="#5297FC" strokeWidth="7" strokeLinecap="round">
               <path d="M84 12 A72 72 0 0 1 156 84" />
-              <path d="M84 12 A72 72 0 0 1 156 84" transform="rotate(180 84 84)" stroke="#10B981" />
+              <path d="M84 12 A72 72 0 0 1 156 84" transform="rotate(180 84 84)" stroke="#3EB080" />
             </g>
-            <polygon points="156,84 146,70 166,70" fill="#1677FF" transform="rotate(8 156 84)" />
-            <polygon points="156,84 146,70 166,70" fill="#10B981" transform="rotate(188 84 84) rotate(8 156 84)" />
+            <polygon points="156,84 146,70 166,70" fill="#5297FC" transform="rotate(8 156 84)" />
+            <polygon points="156,84 146,70 166,70" fill="#3EB080" transform="rotate(188 84 84) rotate(8 156 84)" />
           </svg>
           <div
             style={{
@@ -45,7 +45,7 @@ export const LoadingScreen: React.FC<{ label?: string }> = ({ label = 'Loading..
           </div>
         </div>
         <div style={{ marginTop: 22, fontSize: 26, fontWeight: 900, letterSpacing: 1.2, color: '#fff' }}>
-          {isDemo ? 'DEMO' : 'NFL'} <span style={{ color: '#1677FF' }}>LIVE</span>
+          {isDemo ? 'DEMO' : 'NFL'} <span style={{ color: '#5297FC' }}>LIVE</span>
         </div>
         <div style={{ marginTop: 8, fontSize: 12, letterSpacing: 2, color: '#94A3B8', animation: 'nflFade 1.4s ease-in-out infinite' }}>
           {label}

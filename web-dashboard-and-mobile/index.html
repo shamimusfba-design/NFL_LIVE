@@ -35,7 +35,13 @@
       tailwind.config = {
         theme: {
           extend: {
+            // Segoe UI has no 800: a browser takes the very heavy "Black" cut instead. Bold is the heaviest letter of this app.
+            fontWeight: { extrabold: '700', black: '700' },
             colors: {
+              // The strong steps of these three are the app's own colours, so that every button and badge matches the dashboard.
+              blue: { 600: '#2368C9', 700: '#1C5CB8', 800: '#184E9C' },
+              emerald: { 600: '#0B7252', 700: '#095F45' },
+              red: { 600: '#C12535', 700: '#A61B2C' },
               nflNavy: '#0A2558',
               nflBlue: '#0D47A1',
               nflPrimary: '#1976D2',
@@ -60,30 +66,30 @@
   <style>.nfl-scroll{scrollbar-width:thin;scrollbar-color:#2B4A70 #0E1B2D}.nfl-scroll::-webkit-scrollbar{height:9px}.nfl-scroll::-webkit-scrollbar-track{background:#0E1B2D;border-radius:6px}.nfl-scroll::-webkit-scrollbar-thumb{background:#2B4A70;border-radius:6px}</style>
 <script>try{var q=new URLSearchParams(location.search).get("theme");var d=new URLSearchParams(location.search).get("defaultTheme");var t=(q==="light"||q==="dark")?q:(localStorage.getItem("nfl_theme")||d);if(q==="light"||q==="dark"){localStorage.setItem("nfl_theme",q)}document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}</script>
 <style>
-input,select,textarea{background-color:#ffffff !important;color:#0F172A !important;border-color:#94A3B8;max-width:100%;box-sizing:border-box}
+input,select:not(.page-choice),textarea{background-color:#ffffff !important;color:#0F172A !important;border-color:#94A3B8;max-width:100%;box-sizing:border-box}
 @media (max-width:640px){input,select,textarea{font-size:16px !important;min-height:42px}button{min-height:36px}}
 :root,[data-theme="dark"]{
   color-scheme: dark;
-  --wb-bg:#0A1522;--wb-panel:#101E30;--wb-line:#1B2E45;--wb-txt:#EAF0F7;--wb-muted:#8FA3B8;
-  --wb-red:#EF4444;--wb-amber:#F59E0B;--wb-green:#10B981;--wb-blue:#3B82F6;--wb-orange:#F97316;--wb-grey:#7C8B9E;--wb-dim:#334155;
-  --wb-deep:#031225;--wb-red-bg:#3B0A0A;--wb-green-bg:#052E22;--wb-amber-bg:#3B2A00;--wb-orange-bg:#3B1A00;--wb-slate-bg:#0F172A;
-  --shell-side:#0B1A2C;--shell-side-txt:#E2E8F0;--shell-line:#1B2E45;--shell-hover:#12263C;--shell-btn:#12263C;
-  --wb-on-selected:#031225;--wb-on-green:#052E22;--wb-on-amber:#3B2A00;--wb-on-red:#3B0A0A;--wb-on-orange:#3B1A00;--wb-on-grey:#0F172A;
-  --shell-top:rgba(11,26,44,.96);--shell-top-txt:#FFFFFF;--shell-top-btn:#12263C;--shell-top-line:#1B2E45;
+  --wb-bg:#0B111B;--wb-panel:#141D2B;--wb-line:#2A374B;--wb-txt:#F1F5FA;--wb-muted:#9AA8BD;
+  --wb-red:#E94F55;--wb-amber:#F0883C;--wb-green:#2EAA7F;--wb-blue:#2368C9;--wb-link:#7CB2FF;--wb-orange:#F0883C;--wb-grey:#8A9AAE;--wb-dim:#38475E;
+  --wb-deep:#0B111B;--wb-red-bg:#3B222E;--wb-green-bg:#133234;--wb-amber-bg:#372C25;--wb-orange-bg:#372C25;--wb-slate-bg:#1D2838;
+  --shell-side:#0F1723;--shell-side-txt:#D6DEE9;--shell-line:#222E40;--shell-hover:#1D2838;--shell-btn:#1D2838;
+  --wb-on-selected:#FFFFFF;--wb-on-green:#FFFFFF;--wb-on-amber:#FFFFFF;--wb-on-red:#FFFFFF;--wb-on-orange:#FFFFFF;--wb-on-grey:#FFFFFF;
+  --shell-top:rgba(15,23,35,.97);--shell-top-txt:#F1F5FA;--shell-top-btn:#1D2838;--shell-top-line:#222E40;
 }
 [data-theme="light"]{
   color-scheme: light;
-  --wb-bg:#EAF1FA;--wb-panel:#FFFFFF;--wb-line:#D3DFEE;--wb-txt:#0F2740;--wb-muted:#4F637B;
-  --wb-red:#EF4444;--wb-amber:#F59E0B;--wb-green:#10B981;--wb-blue:#2563EB;--wb-orange:#F97316;--wb-grey:#64748B;--wb-dim:#94A3B8;
+  --wb-bg:#F1F4F8;--wb-panel:#FFFFFF;--wb-line:#DDE3EC;--wb-txt:#111A2B;--wb-muted:#56637A;
+  --wb-red:#C12535;--wb-amber:#C25518;--wb-green:#0B7252;--wb-blue:#2368C9;--wb-link:#1C5CB8;--wb-orange:#C25518;--wb-grey:#5E6D80;--wb-dim:#A6B1C0;
   --wb-deep:#FFFFFF;--wb-red-bg:#FFFFFF;--wb-green-bg:#FFFFFF;--wb-amber-bg:#FFFFFF;--wb-orange-bg:#FFFFFF;--wb-slate-bg:#FFFFFF;
-  --shell-side:#FFFFFF;--shell-side-txt:#0F2740;--shell-line:#E2E8F0;--shell-hover:#EBF3FD;--shell-btn:#F1F5F9;
+  --shell-side:#FFFFFF;--shell-side-txt:#27344A;--shell-line:#DDE3EC;--shell-hover:#F1F4F8;--shell-btn:#F1F4F8;
   --wb-on-selected:#FFFFFF;--wb-on-green:#FFFFFF;--wb-on-amber:#FFFFFF;--wb-on-red:#FFFFFF;--wb-on-orange:#FFFFFF;--wb-on-grey:#FFFFFF;
-  --shell-top:rgba(255,255,255,.97);--shell-top-txt:#0F2740;--shell-top-btn:#E6EEF9;--shell-top-line:#D3DFEE;
+  --shell-top:rgba(255,255,255,.97);--shell-top-txt:#111A2B;--shell-top-btn:#F1F4F8;--shell-top-line:#DDE3EC;
 }
 body{background:var(--wb-bg)}
 [data-theme="light"] [style*="var(--wb-panel)"]{box-shadow:0 1px 3px rgba(15,39,64,.10),0 6px 16px rgba(15,39,64,.06)}
-[data-theme="light"] body{background:linear-gradient(180deg,#DDE9F8 0%,#F1F6FC 100%)}
-[data-theme="light"] .tv-dashboard-root{background:linear-gradient(180deg,#DDE9F8 0%,#F1F6FC 100%) !important}
+[data-theme="light"] body{background:#F1F4F8}
+[data-theme="light"] .tv-dashboard-root{background:#F1F4F8 !important}
 .nfl-scroll{scrollbar-width:thin;scrollbar-color:var(--wb-dim) transparent}
 </style>
 </head>

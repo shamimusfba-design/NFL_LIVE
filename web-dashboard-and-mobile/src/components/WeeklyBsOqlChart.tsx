@@ -120,7 +120,7 @@ export const WeeklyBsOqlChart: React.FC<{
     <div ref={scrollRef} className="nfl-scroll overflow-x-auto pb-0.5">
       <div className="flex items-center justify-between px-1 mb-1 text-[11px] font-black">
         <div className="flex items-center gap-2">
-          <span className="text-[#002D62] dark:text-blue-300 font-extrabold">{isPass ? '🎯 Pass Rate %' : '📉 OQL %'}</span>
+          <span className="text-[#14284A] dark:text-blue-300 font-extrabold">{isPass ? 'Pass Rate %' : 'OQL %'}</span>
           <div className="flex items-center gap-1 text-[10px]">
             <span
               className="inline-block w-2.5 h-2.5 rounded-full"

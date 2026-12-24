@@ -273,8 +273,8 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
       {/* Header Bar: Floor Tabs & Month Selector */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-black text-[#002D62] flex items-center gap-2">
-            <span>📋 Line-wise Monthly Data Entry</span>
+          <h3 className="text-sm font-black text-[#14284A] flex items-center gap-2">
+            <span>Line-wise Monthly Data Entry</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold uppercase">
               3 Key Metrics Only
             </span>
@@ -299,7 +299,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
             onClick={handleSaveAll}
             className="self-end bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2 rounded-xl shadow transition flex items-center gap-1.5"
           >
-            <span>💾 Save All Lines</span>
+            <span>Save All Lines</span>
           </button>
         </div>
       </div>
@@ -314,7 +314,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
             onClick={() => setSelectedFloor(fl)}
             className={`px-3 py-1.5 rounded-lg text-xs font-black transition shrink-0 ${
               selectedFloor === fl
-                ? 'bg-[#002D62] text-white shadow'
+                ? 'bg-[#14284A] text-white shadow'
                 : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
             }`}
           >
@@ -335,7 +335,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
             onClick={handleApplyDefaultsToAll}
             className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-100 hover:bg-blue-200 px-3 py-1 rounded-lg transition"
           >
-            ⚡ Copy Defaults to All Lines
+            Copy Defaults to All Lines
           </button>
         </div>
 
@@ -381,7 +381,6 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
 
       {saveSuccessMsg && (
         <div className="p-3 bg-emerald-50 text-emerald-900 text-xs font-black rounded-xl border border-emerald-300 flex items-center gap-2 shadow-sm animate-pulse">
-          <span className="text-base">✅</span>
           <span>{saveSuccessMsg}</span>
         </div>
       )}
@@ -393,13 +392,13 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
             {selectedFloor} · Monthly Data ({floorLines.length} Lines · {selectedMonth})
           </div>
           <div className="text-[11px] text-slate-500 font-bold">
-            💡 Press <kbd className="px-1.5 py-0.5 bg-white border rounded text-[10px] font-mono">Tab</kbd> to rapidly navigate across fields
+            Press <kbd className="px-1.5 py-0.5 bg-white border rounded text-[10px] font-mono">Tab</kbd> to rapidly navigate across fields
           </div>
         </div>
 
         <div className="overflow-x-auto max-h-[520px]">
           <table className="w-full text-xs border-collapse">
-            <thead className="sticky top-0 bg-[#002D62] text-white z-10 text-[11px] font-black uppercase">
+            <thead className="sticky top-0 bg-[#14284A] text-white z-10 text-[11px] font-black uppercase">
               <tr>
                 <th className="p-2.5 text-left w-32">Line ID</th>
                 <th className="p-2.5 text-center bg-emerald-900">
@@ -433,7 +432,7 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
                     }`}
                   >
                     {/* Line Column */}
-                    <td className="p-2.5 font-black text-[#002D62]">
+                    <td className="p-2.5 font-black text-[#14284A]">
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
                         <span className="text-xs">{lineDisplayName(line.id)}</span>
@@ -497,9 +496,9 @@ export const BulkMonthlyTargetSetup: React.FC<BulkMonthlyTargetSetupProps> = ({
           <button
             type="button"
             onClick={handleSaveAll}
-            className="w-full sm:w-auto bg-[#002D62] hover:bg-blue-900 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition flex items-center justify-center gap-2"
+            className="w-full sm:w-auto bg-[#14284A] hover:bg-[#1F3A66] text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition flex items-center justify-center gap-2"
           >
-            <span>💾 Save All Lines in One Shot</span>
+            <span>Save All Lines in One Shot</span>
           </button>
         </div>
       </div>

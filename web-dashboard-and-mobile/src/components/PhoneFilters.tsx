@@ -27,7 +27,7 @@ function Choice<T extends string>({ label, value, options, onPick, wide }: { wid
   return (
     <span className={`relative block min-w-0 ${wide ? 'flex-[1.45]' : 'flex-1'}`}>
       <select aria-label={label} value={value} onChange={e => onPick(e.target.value as T)} style={box}
-        className="h-11 w-full appearance-none truncate rounded-lg border pl-2.5 pr-7 text-[15px] font-bold tracking-tight">
+        className="page-choice h-11 w-full appearance-none truncate rounded-lg border pl-2.5 pr-7 text-[15px] font-bold tracking-tight">
         {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
       <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute right-2.5 top-3.5 h-4 w-4" fill="none" stroke="var(--wb-muted)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 9l7 7 7-7" /></svg>

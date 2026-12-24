@@ -23,16 +23,16 @@ export const ProductionPage: React.FC<{ data: BoardData }> = ({ data }) => {
       {at => (<>
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
           <Tile label="Total output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
-          <Tile label={today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} hue="indigo" note={plan > 0 ? `${f.planned.length} lines` : 'Not set yet'} />
+          <Tile label={today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} note={plan > 0 ? `${f.planned.length} lines` : 'Not set yet'} />
           <Tile label={gap === null ? 'Against target' : gap >= 0 ? 'Ahead of target' : 'Behind target'} value={gap === null ? null : Math.abs(gap)} tone={made === null ? '' : outputTone(made, due)} note={gap === null ? 'No entry yet' : 'Up to last entry'} />
           {today
             ? <Tile label="Expected today" value={f.expected} tone={f.expected !== null && plan > 0 ? outputTone(f.expected, plan) : ''} note="At today's pace" />
             : <Tile label="Month efficiency" value={kpis.monthlyEfficiencyPct} format={pc1} tone={f.effTone(kpis.monthlyEfficiencyPct)} note={kpis.monthlyEfficiencyPct === null ? 'No month entry' : 'Typed for the month'} />}
           {today
-            ? <Tile label="Needed per hour" value={f.needed} hue="violet" tone={neededTone(f.needed, f.neededNormal)} note={f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
-            : <Tile label="Average SMV" value={f.smv} format={v => (v === null ? '—' : v.toFixed(1))} hue="violet" note="By pieces made" />}
-          <Tile label="Lines with output" value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.behind.length > 0 ? `${f.behind.length} behind target` : undefined} />
-          <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
+            ? <Tile label="Needed per hour" value={f.needed} tone={neededTone(f.needed, f.neededNormal)} note={f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
+            : <Tile label="Average SMV" value={f.smv} format={v => (v === null ? '—' : v.toFixed(1))} note="By pieces made" />}
+          <Tile label="Lines with output" value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.behind.length > 0 ? `${f.behind.length} behind target` : undefined} />
+          <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
           <NptTile data={data} f={f} />
         </Row>
 
@@ -80,8 +80,8 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
         </Row>
 
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
-          <Tile label="Pieces checked" value={k.checkedGarments || null} hue="indigo" note={`${checkedLines.length} lines`} />
-          <Tile label="Defects found" value={k.checkedGarments > 0 ? k.totalDefects : null} hue="violet" note={`${num(k.defectiveGarments)} defective pieces`} />
+          <Tile label="Pieces checked" value={k.checkedGarments || null} note={`${checkedLines.length} lines`} />
+          <Tile label="Defects found" value={k.checkedGarments > 0 ? k.totalDefects : null} note={`${num(k.defectiveGarments)} defective pieces`} />
           <Tile label="Audits passed" value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} note={audits.done > 0 ? `${pc(0)(share(audits.passed, audits.done))} of ${audits.done}` : 'No audit yet'} />
           <Tile label="Audits failed" value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} note={audits.done > 0 ? `of ${audits.done}, by AQL 1.5` : 'No audit yet'} />
           <Tile label="Sewing repair" value={k.sewSent > 0 ? k.sewPending : null} tone={k.sewSent > 0 ? balanceTone(k.sewPending, k.sewSent) : ''} note={k.sewSent > 0 ? `waiting of ${num(k.sewSent)} sent` : 'No entry yet'} />
@@ -162,7 +162,7 @@ export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
             <Tile label="QC pass" value={share(passed, checked)} format={pc1} tone={passTone(share(passed, checked))} note={checked > 0 ? `${num(checked - passed)} defective` : 'No entry yet'} />
             {hourTiles('Packing', packing, add(finishing, x => x.packing.hourlyTarget))}
             <Tile label={forPacking.late ? 'Waiting for packing' : 'More than iron'} value={f.packing.output > 0 ? forPacking.value : null} tone={f.packing.output > 0 && forPacking.late ? balanceTone(forPacking.value, f.iron.output) : ''} note={forPacking.late ? 'Ironed, not packed' : 'Packed above ironed'} />
-            <Tile label="Pieces checked" value={checked || null} hue="indigo" note="End line QC" />
+            <Tile label="Pieces checked" value={checked || null} note="End line QC" />
           </div>
           <PerformanceGauge title="Packing against target" value={f.packing.output > 0 ? share(f.packing.output, f.packing.target) : null} />
         </Row>
@@ -209,19 +209,19 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
         {f.running.length === 0 && <div className="ltv-note">No {unit.toLowerCase()} target is set for {place} in this period. Set it in Target Setting, {place}.</div>}
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
           <Tile label="Total output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
-          <Tile label={f.today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} hue="indigo" note={plan > 0 ? `${f.planned.length} ${units}` : 'Not set yet'} />
+          <Tile label={f.today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} note={plan > 0 ? `${f.planned.length} ${units}` : 'Not set yet'} />
           <Tile label={gap === null ? 'Against target' : gap >= 0 ? 'Ahead of target' : 'Behind target'} value={gap === null ? null : Math.abs(gap)} tone={made === null ? '' : outputTone(made, due)} note={gap === null ? 'No entry yet' : 'Up to last entry'} />
           {f.today ? (<>
             <Tile label="Expected today" value={f.expected} tone={f.expected !== null && plan > 0 ? outputTone(f.expected, plan) : ''} note={f.expected === null ? 'No entry yet' : "At today's pace"} />
-            <Tile label="Needed per hour" value={f.needed} hue="violet" tone={neededTone(f.needed, f.neededNormal)} note={plan === 0 ? 'No target set' : f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
+            <Tile label="Needed per hour" value={f.needed} tone={neededTone(f.needed, f.neededNormal)} note={plan === 0 ? 'No target set' : f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
           </>) : (<>
             <Tile label={`Best ${unit.toLowerCase()}`} value={best ? best.achievementPct : null} format={pc(0)} tone={best ? perfTone(best.achievementPct) : ''} note={best ? name(best.lineId) : 'No entry yet'} />
-            <Tile label={`Average ${unit.toLowerCase()}`} value={made !== null && f.working > 0 ? made / f.working : null} hue="violet" note="Pieces made" />
+            <Tile label={`Average ${unit.toLowerCase()}`} value={made !== null && f.working > 0 ? made / f.working : null} note="Pieces made" />
           </>)}
-          <Tile label={`${unit}s working`} value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.working === 0 ? 'No entry yet' : 'With output'} />
+          <Tile label={`${unit}s working`} value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.working === 0 ? 'No entry yet' : 'With output'} />
           {hasQc
             ? <Tile label="QC pass" value={pass} format={pc1} tone={passTone(pass)} note={k.checkedGarments > 0 ? `${num(passed)} of ${num(k.checkedGarments)}` : 'No entry yet'} />
-            : <Tile label="Manpower" value={k.operatorsCount + k.helpersCount || null} hue="plum" note={`${num(k.operatorsCount)} + ${num(k.helpersCount)} helper`} />}
+            : <Tile label="Manpower" value={k.operatorsCount + k.helpersCount || null} note={`${num(k.operatorsCount)} + ${num(k.helpersCount)} helper`} />}
           <NptTile data={data} f={f} />
         </Row>
 

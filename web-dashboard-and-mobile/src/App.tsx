@@ -63,9 +63,11 @@ import {
   approveCloudDeviceOrTvRequest
 } from './services/firebaseLiveSync';
 import { DEMO_MODE, switchDemoMode } from './services/demoMode';
+import { KEPT_VIEW } from './services/newVersion';
+import { NewVersion } from './components/NewVersion';
 import { demoRecords, demoUsers } from './data/demoData';
 import { MobileDashboard } from './components/MobileDashboard';
-import { TvDesktopDashboard } from './components/TvDesktopDashboard';
+import { TvDesktopDashboard, shownPage } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
 import { goFullScreen, LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
@@ -166,7 +168,7 @@ export default function App() {
     try { localStorage.setItem('nfl_theme', theme); } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#0A2558');
+      meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#14284A');
     }
   }, [theme]);
 
@@ -203,15 +205,15 @@ export default function App() {
   };
 
   const [activeDeviceView, setActiveDeviceView] = useState<'MOBILE' | 'TV'>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
+    KEPT_VIEW.view === 'TV' || KEPT_VIEW.view === 'MOBILE' ? KEPT_VIEW.view : typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
   );
 
   // A person of one floor sees that floor and no other, on every page. Central people choose.
   const lockedFloor = currentUser?.floor && !isCentral(currentUser) ? (currentUser.floor as PhysicalFloor) : null;
   const myFloorOk = (floor: string) => !lockedFloor || floor === lockedFloor;
-  const [chosenFloor, setSelectedFloor] = useState<FloorId>('Sew 2');
+  const [chosenFloor, setSelectedFloor] = useState<FloorId>((KEPT_VIEW.floor as FloorId) || 'Sew 2');
   const selectedFloor = lockedFloor ?? chosenFloor;
-  const [selectedPeriod, setSelectedPeriod] = useState<PeriodId>('Today');
+  const [selectedPeriod, setSelectedPeriod] = useState<PeriodId>((KEPT_VIEW.period as PeriodId) || 'Today');
   // A screen that is never switched off goes on to the new day by itself.
   const [todayIso, setTodayIso] = useState(getBangladeshTodayIso);
   useEffect(() => {
@@ -311,7 +313,7 @@ export default function App() {
   };
 
   const showReadOnlyNotice = (actionLabel: string) => {
-    setClientDemoToast(`🔒 Client Demo Mode (Read-Only): "${actionLabel}" is preview-only. Saving or modifying live database records is disabled.`);
+    setClientDemoToast(`Client Demo Mode (Read-Only): "${actionLabel}" is preview-only. Saving or modifying live database records is disabled.`);
     setTimeout(() => setClientDemoToast(null), 4000);
   };
 
@@ -1317,9 +1319,18 @@ export default function App() {
     />
   );
 
+  // The client demo sign-in and made-up entries live on the open page only, so that page is not loaded again by itself.
+  const newVersion = !cloudOff && (
+    <NewVersion
+      busy={showQuickEntry || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showRoleSelector || showLinePicker || refused.length > 0}
+      keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage() })}
+    />
+  );
+
   if (lineTvLine) {
     return (
       <>
+        {newVersion}
         <LineTv
           key={lineTvLine.id}
           line={lineTvLine}
@@ -1347,6 +1358,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--wb-bg)] text-slate-900 font-sans flex">
+      {newVersion}
       {linePicker}
       {/* ---------- Side menu: slides in on a phone, stays open on a computer ---------- */}
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setMenuOpen(false)} />}
@@ -1412,7 +1424,7 @@ export default function App() {
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Data entry</div>
           <button
             onClick={() => { closeMenu(); setShowQuickEntry(true); }}
-            className="flex w-full items-center gap-3 rounded-lg bg-[#1A62D6] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1550b5]"
+            className="flex w-full items-center gap-3 rounded-lg bg-[#2368C9] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1C5CB8]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
             <span className="flex-1">Quick entry</span>
@@ -1443,7 +1455,7 @@ export default function App() {
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.01" /></svg>
             <span className="flex-1">Notifications (NPT, audit, DHU)</span>{notificationCount > 0 && (
-              <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{notificationCount}</span>
+              <span className="rounded-full bg-[#C12535] px-2 py-0.5 text-[10px] font-bold text-white">{notificationCount}</span>
             )}
           </button>
       
@@ -1504,7 +1516,7 @@ export default function App() {
             title={isAuthenticatedAdmin && !isClientDemo ? 'Admin role preview' : `Signed in as ${currentUser.name}`}
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-[var(--shell-hover)]"
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#1d3b5f] text-[13px] font-extrabold">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#2368C9] text-[13px] font-extrabold text-white">
               {currentUser.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
             </span>
             <span className="min-w-0 flex-1 leading-tight">
@@ -1522,7 +1534,7 @@ export default function App() {
               setShowRoleSelector(false);
               setMenuOpen(false);
             }}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-800/70 bg-red-950/60 py-2 text-[12px] font-bold text-red-200 hover:bg-red-900"
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--shell-line)] py-2 text-[12px] font-bold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)]"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" /></svg>
             Logout
@@ -1550,7 +1562,7 @@ export default function App() {
             <span className="max-[400px]:hidden md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
             <span className="hidden md:inline">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'} Production &amp; Quality</span>
           </div>
-          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1A62D6] px-3 text-[12px] font-bold text-white hover:bg-[#1550b5]">
+          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#2368C9] px-3 text-[12px] font-bold text-white hover:bg-[#1C5CB8]">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
             Entry
           </button>
@@ -1564,7 +1576,7 @@ export default function App() {
               onClick={() => setTheme('light')}
               aria-pressed={theme === 'light'}
               title="Day mode"
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'light' ? 'bg-[#1A62D6] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'light' ? 'bg-[#2368C9] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
             >
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
               <span className="hidden sm:inline">Day</span>
@@ -1573,7 +1585,7 @@ export default function App() {
               onClick={() => setTheme('dark')}
               aria-pressed={theme === 'dark'}
               title="Night mode"
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'dark' ? 'bg-[#1A62D6] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'dark' ? 'bg-[#2368C9] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
             >
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
               <span className="hidden sm:inline">Night</span>
@@ -1583,25 +1595,25 @@ export default function App() {
             <button
               onClick={() => setShowIncidentModal(true)}
               title="Open stoppages, failed audits and hours with a DHU above 10% today"
-              className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-black text-white"
+              className="rounded-lg bg-[#C12535] px-2.5 py-1 text-[11px] font-black text-white"
             >
               {notificationCount}<span className="hidden sm:inline"> alerts</span>
             </button>
           )}
           <span
             title={`Live Bangladesh Time (AM/PM) · Cloud: ${cloudConnected ? 'Synced' : 'Local'}`}
-            className="whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-black text-emerald-300 hidden sm:flex items-center gap-1.5 shadow-sm"
+            className="whitespace-nowrap rounded-full border border-[var(--shell-top-line)] bg-[var(--shell-top-btn)] px-2.5 py-1 text-[11px] font-black text-[var(--shell-top-txt)] hidden sm:flex items-center gap-1.5 shadow-sm"
           >
             <span
               className="inline-block h-2 w-2 rounded-full animate-pulse shrink-0"
-              style={{ backgroundColor: cloudConnected ? '#10B981' : '#F59E0B' }}
+              style={{ backgroundColor: cloudConnected ? 'var(--wb-green)' : 'var(--wb-amber)' }}
             />
-            <span className="font-mono tracking-wide">{liveClockStr}</span>
+            <span className="tabular-nums">{liveClockStr}</span>
           </span>
         </header>
 
         {DEMO_MODE && (
-          <div role="status" className="flex items-center justify-between gap-3 bg-amber-400 px-4 py-2 text-xs sm:text-sm font-bold text-slate-950">
+          <div role="status" className="flex items-center justify-between gap-3 bg-[#C25518] px-4 py-2 text-xs sm:text-sm font-bold text-white">
             <span><b className="font-black">DEMO MODE</b> All figures are made up. Nothing is sent to the server, and nobody else sees this.</span>
             <button type="button" onClick={() => handleSwitchDemoMode(false)} className="min-h-[44px] shrink-0 rounded-lg bg-slate-950 px-4 text-sm text-white">Turn off</button>
           </div>
@@ -1634,10 +1646,10 @@ export default function App() {
 
         {/* ---------- Client Demo / Buyer Showcase Banner + Upwork CTA ---------- */}
         {isClientDemo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 bg-gradient-to-r from-[#06281E] via-[#0A2558] to-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 bg-gradient-to-r from-[#06281E] via-[#14284A] to-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950 shadow">
-                ✨ Live Client Demo (Read-Only Entry)
+              <span className="rounded-full bg-[#C25518] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
+                Live Client Demo (Read-Only Entry)
               </span>
               <span className="font-bold text-emerald-200 hidden xl:inline">
                 Full Garment ERP, TV Wallboard, Quality (DHU/OQL) &amp; NPT System · Firebase Connected
@@ -1648,35 +1660,35 @@ export default function App() {
                   onClick={() => { setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
-                  📺 TV Wallboard
+                  TV Wallboard
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveDeviceView('MOBILE')}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
-                  📱 Mobile View
+                  Mobile View
                 </button>
                 <button
                   type="button"
                   onClick={() => { setEntryModule(undefined); setShowEntryModal(true); }}
-                  className="rounded bg-amber-500/90 hover:bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 transition shadow"
+                  className="rounded bg-[#C25518] hover:bg-[#A34613] px-2.5 py-1 text-[11px] font-black text-white transition shadow"
                 >
-                  📝 View All 7 Entry Forms (Read-Only)
+                  View All 7 Entry Forms (Read-Only)
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowIncidentModal(true)}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
-                  🚨 NPT &amp; Comments
+                  NPT &amp; Comments
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowReportsModal(true)}
                   className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
-                  📊 Excel Reports
+                  Excel Reports
                 </button>
               </div>
             </div>
@@ -1686,22 +1698,22 @@ export default function App() {
                 onClick={() => setShowShareDemoModal(true)}
                 className="rounded-lg border border-blue-400/50 bg-blue-900/70 hover:bg-blue-800 px-2.5 py-1 text-[11px] font-extrabold text-blue-100 transition"
               >
-                🔗 Demo &amp; Upwork Link
+                Demo &amp; Upwork Link
               </button>
               <a
                 href={upworkUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#14A800] hover:bg-[#108A00] px-3 py-1 text-[11px] font-black text-white shadow-md transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7252] hover:bg-[#095F45] px-3 py-1 text-[11px] font-black text-white shadow-md transition"
               >
-                <span>💼 Hire / Order on Upwork</span>
+                <span>Hire / Order on Upwork</span>
               </a>
             </div>
           </div>
         )}
 
         {clientDemoToast && (
-          <div className="flex items-center justify-between gap-2 bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow">
+          <div className="flex items-center justify-between gap-2 bg-[#C25518] px-4 py-2 text-xs font-black text-white shadow">
             <span>{clientDemoToast}</span>
             <button type="button" onClick={() => setClientDemoToast(null)} className="font-black px-2">✕</button>
           </div>
@@ -1709,26 +1721,26 @@ export default function App() {
 
         {/* ---------- Top Notification Comment Strip (shows Name, Designation, and What They Said) ---------- */}
         {latestBannerComment && latestBannerComment.id !== dismissedCommentId && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-400/50 bg-[#0A2558] px-3 py-2 text-xs text-white shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-2 text-xs text-[var(--wb-txt)]">
             <button
               type="button"
               onClick={() => setShowIncidentModal(true)}
               className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left hover:opacity-95"
             >
-              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black uppercase text-slate-950">
-                💬 Notification Comment
+              <span className="rounded bg-[#2368C9] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                New comment
               </span>
-              <b className="font-black text-white">{latestBannerComment.authorName}</b>
-              <span className="rounded bg-blue-700 border border-blue-400/60 px-2 py-0.5 text-[10px] font-extrabold text-blue-100">
+              <b className="font-black">{latestBannerComment.authorName}</b>
+              <span className="rounded border border-[var(--wb-line)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--wb-muted)]">
                 {resolveCommentDesignation(latestBannerComment, users)}
               </span>
-              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+              <span className="rounded bg-[var(--wb-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--wb-muted)]">
                 {describeCommentTarget(latestBannerComment.targetId)}
               </span>
-              <span className="min-w-[160px] flex-1 basis-full whitespace-normal font-bold text-amber-200 sm:basis-0 sm:truncate">
+              <span className="min-w-[160px] flex-1 basis-full whitespace-normal font-bold sm:basis-0 sm:truncate">
                 “{latestBannerComment.text}”
               </span>
-              <span className="text-[10px] text-blue-200">
+              <span className="text-[10px] text-[var(--wb-muted)]">
                 {formatCommentAgo(latestBannerComment.createdMillis)}
               </span>
             </button>
@@ -1736,7 +1748,7 @@ export default function App() {
               type="button"
               onClick={() => setDismissedCommentId(latestBannerComment.id)}
               title="Dismiss comment banner"
-              className="rounded px-2 py-0.5 text-xs font-bold text-blue-200 hover:bg-white/10 hover:text-white"
+              className="rounded px-2 py-0.5 text-xs font-bold text-[var(--wb-muted)] hover:bg-[var(--wb-bg)]"
             >
               ✕
             </button>
@@ -1879,7 +1891,7 @@ export default function App() {
       {/* These pages cover the whole screen, and with it the bar that says that the figures are made up. */}
       {DEMO_MODE && (showQuickEntry || showMyAlerts) && (
         <div className="pointer-events-none fixed inset-0 z-[80] flex items-start justify-center border-4 border-amber-400">
-          <span className="rounded-b-lg bg-amber-400 px-3 pb-0.5 text-xs font-black text-slate-950">DEMO MODE</span>
+          <span className="rounded-b-lg bg-[#C25518] px-3 pb-0.5 text-xs font-black text-white">DEMO MODE</span>
         </div>
       )}
 
@@ -2031,8 +2043,8 @@ export default function App() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200 text-slate-900">
             <div className="flex justify-between items-center border-b pb-2.5">
               <div>
-                <h3 className="text-base font-black text-[#0A2558]">
-                  🚀 Client Demo Link &amp; Upwork Showcase Settings
+                <h3 className="text-base font-black text-[#14284A]">
+                  Client Demo Link &amp; Upwork Showcase Settings
                 </h3>
                 <p className="text-xs text-slate-500">
                   Share this read-only interactive demo with buyers on Upwork or social media
@@ -2049,7 +2061,7 @@ export default function App() {
             <div className="space-y-3 text-xs">
               <div className="p-3.5 rounded-xl bg-slate-900 text-white space-y-2 border border-slate-700">
                 <div className="text-[11px] font-black uppercase tracking-wider text-amber-400">
-                  🔑 Pre-Built Client Demo Login Credentials
+                  Pre-Built Client Demo Login Credentials
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="bg-white/10 rounded-lg p-2">
@@ -2068,7 +2080,7 @@ export default function App() {
 
               <div>
                 <label className="block text-xs font-black text-slate-800 mb-1">
-                  💼 Your Upwork Profile / Project URL
+                  Your Upwork Profile / Project URL
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -2087,7 +2099,7 @@ export default function App() {
                       setCopyFeedback('✓ Upwork URL saved!');
                       setTimeout(() => setCopyFeedback(null), 2500);
                     }}
-                    className="rounded-lg bg-[#14A800] hover:bg-[#108A00] px-3.5 py-2 text-xs font-black text-white"
+                    className="rounded-lg bg-[#0B7252] hover:bg-[#095F45] px-3.5 py-2 text-xs font-black text-white"
                   >
                     Save URL
                   </button>
@@ -2109,7 +2121,7 @@ export default function App() {
                   <div className="space-y-2 pt-1">
                     <div>
                       <label className="block text-[11px] font-black text-slate-700 mb-1">
-                        🌐 Official Client Demo Link (Built-in Upwork Profile & DEMO Branding):
+                        Official Client Demo Link (Built-in Upwork Profile & DEMO Branding):
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -2125,7 +2137,7 @@ export default function App() {
                             setCopyFeedback('✓ Copied Client Demo Link!');
                             setTimeout(() => setCopyFeedback(null), 2500);
                           }}
-                          className="rounded-lg bg-[#0A2558] hover:bg-blue-900 px-3 py-1.5 text-xs font-black text-white"
+                          className="rounded-lg bg-[#14284A] hover:bg-[#1F3A66] px-3 py-1.5 text-xs font-black text-white"
                         >
                           Copy Link
                         </button>
@@ -2160,7 +2172,7 @@ export default function App() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center border-b pb-2">
               <h3 className="text-base font-black text-slate-900">
-                🖥️ Install Free {isClientDemo ? 'DEMO' : 'NFL'} LIVE Desktop App (Windows / Mac)
+                Install Free {isClientDemo ? 'DEMO' : 'NFL'} LIVE Desktop App (Windows / Mac)
               </h3>
               <button
                 onClick={() => setShowInstallDesktopModal(false)}
@@ -2185,7 +2197,7 @@ export default function App() {
             <div className="flex justify-end">
               <button
                 onClick={() => setShowInstallDesktopModal(false)}
-                className="bg-[#0A2558] hover:bg-blue-900 text-white font-bold text-xs px-4 py-2 rounded-lg"
+                className="bg-[#14284A] hover:bg-[#1F3A66] text-white font-bold text-xs px-4 py-2 rounded-lg"
               >
                 Got It
               </button>
