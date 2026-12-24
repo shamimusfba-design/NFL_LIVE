@@ -51,7 +51,7 @@ export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, no
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
-      <b><Fit text={text ?? format(value)} room={icon ? 4.9 : 5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
+      <b><Fit text={text ?? format(value)} room={icon ? 4.2 : 5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
       {note && <small>{note}</small>}
     </div>
     {icon && <Icon name={icon} />}
