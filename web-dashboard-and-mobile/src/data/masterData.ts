@@ -583,8 +583,8 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       ],
       totalDefects: defectsCount,
       defectiveOperators: [
-        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1 },
-        { name: 'Operator B', process: 'Neck join', defects: 1 }
+        { name: 'Operator A', process: 'Side seam', defects: defectsCount - 1, defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length] },
+        { name: 'Operator B', process: 'Neck join', defects: 1, defectType: STANDARD_DEFECT_TYPES[idx % STANDARD_DEFECT_TYPES.length] }
       ],
       defectSent: sewSent,
       defectReceived: sewRecv,
@@ -611,7 +611,10 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
         { defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length], count: 2 },
         { defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length], count: 1 }
       ],
-      defectiveOperators: [{ name: 'Operator C', process: 'Bottom hem', defects: 3 }],
+      defectiveOperators: [
+        { name: 'Operator C', process: 'Bottom hem', defects: 2, defectType: STANDARD_DEFECT_TYPES[(idx + 4) % STANDARD_DEFECT_TYPES.length] },
+        { name: 'Operator C', process: 'Bottom hem', defects: 1, defectType: STANDARD_DEFECT_TYPES[(idx + 7) % STANDARD_DEFECT_TYPES.length] }
+      ],
       defectSent: 0,
       defectReceived: 0,
       spotSent: 0,
@@ -633,7 +636,7 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       checkedGarments: 32,
       defectiveGarments: biDefective,
       defects: biDefective > 0 ? [{ defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }] : [],
-      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective }] : [],
+      defectiveOperators: biDefective > 0 ? [{ name: 'Operator D', process: 'Sleeve join', defects: biDefective, defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length] }] : [],
       totalDefects: biDefective,
       defectSent: 0,
       defectReceived: 0,
@@ -753,6 +756,15 @@ const CLOCK_HOURS: Record<LineShiftType, number[]> = {
   SHIFT_A: [6, 7, 8, 9, 10, 11, 13, 14],
   SHIFT_B: [15, 16, 17, 18, 19, 20, 21, 22]
 };
+
+/** The fewest hours a line works in a day. Only a shift line can have 7. */
+export const leastHours = (lineId: string): number => (lineShiftType(lineId) === 'GENERAL' ? 8 : 7);
+
+/** The hours of a normal day: 8, and 7 for the first shift on a Friday. Longer days are chosen by hand. */
+export function normalHours(lineId: string, dateIso: string): number {
+  const friday = new Date(`${dateIso}T00:00:00Z`).getUTCDay() === 5;
+  return friday && lineShiftType(lineId) === 'SHIFT_A' ? 7 : 8;
+}
 
 export function ordinalHr(n: number): string {
   const v = n % 100;

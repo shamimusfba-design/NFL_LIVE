@@ -1,10 +1,9 @@
-import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
-import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, sameJob } from './lineJobs';
+import { IncidentRecord, LineTargetConfig, NextJob, ProductionEntryRecord, QualityEntryRecord } from '../types';
+import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, nextJobOf, sameJob } from './lineJobs';
 import { alertKeyOf, lineAlerts } from './lineAlerts';
-import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
+import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, normalHours, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** The day's plan when no target is set. */
-const NORMAL_HOURS = 8;
 
 export interface LineHourRow {
   no: number;
@@ -48,7 +47,8 @@ export interface StationStats {
   todayDhuPct: number | null;
   weeklyDhuPct: number | null;
   topDefects: Array<{ name: string; count: number; dhuPct: number }>;
-  topOperators: Array<{ name: string; process: string; defects: number; dhuPct: number }>;
+  /** `made` names what the person did wrong, most often first */
+  topOperators: Array<{ name: string; process: string; made: string[]; defects: number; dhuPct: number }>;
 }
 
 export interface LineTvStats {
@@ -78,6 +78,8 @@ export interface LineTvStats {
   manpower: number | null;
   /** Today's jobs in running order. Empty when no target is set. */
   jobs: Array<{ jobNo: string; styleNo: string; smv: number; hours: number; target: number; running: boolean }>;
+  /** The job after the running one: the next of today's jobs, otherwise the one IE wrote down */
+  nextJob: NextJob | null;
   checkedPcs: number | null;
   defectivePcs: number | null;
   qcPassPct: number | null;
@@ -153,16 +155,21 @@ function stationStats(week: QualityEntryRecord[], todayIso: string): StationStat
   const checks = week.filter(q => q.date === todayIso);
   const checked = sum(checks, q => q.checkedGarments);
   const byDefect = new Map<string, number>();
-  const byOperator = new Map<string, { name: string; process: string; defects: number }>();
+  const byOperator = new Map<string, { name: string; process: string; defects: number; types: Map<string, number> }>();
   checks.forEach(q => {
     q.defects.forEach(d => {
       if (d.count > 0) byDefect.set(d.defectType, (byDefect.get(d.defectType) || 0) + d.count);
     });
+    // An older entry does not say who made what, but with one kind of defect there is no doubt.
+    const kinds = q.defects.filter(d => d.count > 0);
+    const onlyKind = kinds.length === 1 ? kinds[0].defectType : undefined;
     (q.defectiveOperators || []).forEach(o => {
       if (!o.name || !(o.defects > 0)) return;
       // Without an ID on the form, the same name on the same process is taken as the same person.
       const key = `${o.name}|${o.process}`.toLowerCase().replace(/\s+/g, ' ');
-      const cur = byOperator.get(key) || { name: o.name, process: o.process, defects: 0 };
+      const cur = byOperator.get(key) || { name: o.name, process: o.process, defects: 0, types: new Map<string, number>() };
+      const type = o.defectType || onlyKind;
+      if (type) cur.types.set(type, (cur.types.get(type) || 0) + o.defects);
       byOperator.set(key, { ...cur, defects: cur.defects + o.defects });
     });
   });
@@ -172,7 +179,7 @@ function stationStats(week: QualityEntryRecord[], todayIso: string): StationStat
     topDefects: Array.from(byDefect, ([name, count]) => ({ name, count, dhuPct: pct(count, checked) ?? 0 }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5),
-    topOperators: Array.from(byOperator.values(), o => ({ ...o, dhuPct: pct(o.defects, checked) ?? 0 })).sort((a, b) => b.defects - a.defects).slice(0, 5)
+    topOperators: Array.from(byOperator.values(), ({ types, ...o }) => ({ ...o, made: Array.from(types).sort((a, b) => b[1] - a[1]).map(([name]) => name), dhuPct: pct(o.defects, checked) ?? 0 })).sort((a, b) => b.defects - a.defects).slice(0, 5)
   };
 }
 
@@ -228,7 +235,7 @@ export function computeLineTvStats(
     return entry ? jobInHour(todayJobs, no, entry) : expectedJobAt(todayJobs, no, entryAt(no - 1));
   };
 
-  const plannedHours = today?.totalShiftHours || NORMAL_HOURS;
+  const plannedHours = today?.totalShiftHours || normalHours(lineId, todayIso);
 
   const options = hourOptionsForLine(lineId);
   const lastWorked = Math.max(0, ...[...prods, ...checks, ...inline, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));
@@ -343,7 +350,7 @@ export function computeLineTvStats(
     hasTargetToday: Boolean(today),
     jobNo,
     styleNo: running?.styleNo || '',
-    item: (today ? running?.item : setups[0]?.styleNumber) || '',
+    item: running?.item || setups[0]?.styleNumber || '',
     orderQty: running?.orderQty || null,
     inputQty: running?.inputQty || null,
     outputQty: jobNo ? running!.earlierOutputQty + jobPieces() : null,
@@ -356,6 +363,7 @@ export function computeLineTvStats(
     jobSmv: (today && running?.smv) || null,
     manpower: (today && running && crewOf(running)) || null,
     jobs: todayJobs.map(j => ({ jobNo: j.jobNo, styleNo: j.styleNo, smv: j.smv, hours: j.hours, target: j.hourly * j.hours, running: j === running })),
+    nextJob: todayJobs[todayJobs.indexOf(running!) + 1] || nextJobOf(lineId, todayIso, setups, running ? [...todayJobs, running] : todayJobs),
     checkedPcs: checks.length > 0 ? checked : null,
     defectivePcs: checks.length > 0 ? sum(checks, q => q.defectiveGarments) : null,
     qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),

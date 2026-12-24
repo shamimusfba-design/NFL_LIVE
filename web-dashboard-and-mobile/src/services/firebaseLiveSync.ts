@@ -42,6 +42,7 @@ import {
 import {
   LineJob,
   LineTargetConfig,
+  NextJob,
   ProductionEntryRecord,
   QualityEntryRecord,
   IncidentRecord,
@@ -808,7 +809,8 @@ function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
       ? counts.defectiveOperators.map((o: any) => ({
           name: String(o.name || ''),
           process: String(o.process || ''),
-          defects: Number(o.defects || 0)
+          defects: Number(o.defects || 0),
+          ...(o.defectType ? { defectType: String(o.defectType) } : {})
         }))
       : [],
     defectSent: Number(data.defectSent || 0),
@@ -834,6 +836,11 @@ function jobFromDoc(j: any): LineJob {
     operators: n(j?.operators), helpers: n(j?.helpers), finishing: n(j?.finishing), reqOperators: n(j?.reqOperators), reqHelpers: n(j?.reqHelpers),
     orderQty: n(j?.orderQty), inputQty: n(j?.inputQty), earlierOutputQty: n(j?.earlierOutputQty)
   };
+}
+
+function nextJobFromDoc(j: any): NextJob | null {
+  const { jobNo, styleNo, item, orderQty } = jobFromDoc(j);
+  return jobNo ? { jobNo, styleNo, item, orderQty } : null;
 }
 
 function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
@@ -863,6 +870,7 @@ function setupFromDoc(d: QueryDocumentSnapshot): LineTargetConfig | null {
     inputQty: Number(data.inputQty || 0),
     earlierOutputQty: Number(data.earlierOutputQty || 0),
     jobs: Array.isArray(data.jobs) ? data.jobs.map(jobFromDoc) : undefined,
+    nextJob: data.nextJob === undefined ? undefined : nextJobFromDoc(data.nextJob),
     isDemo: false
   };
 }
@@ -1851,6 +1859,7 @@ export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean
             }
           : {}),
         ...(setup.jobs ? { jobs: setup.jobs } : {}),
+        ...(setup.nextJob !== undefined ? { nextJob: setup.nextJob } : {}),
         snapshotTimestamp: Date.now()
       },
       { merge: true }

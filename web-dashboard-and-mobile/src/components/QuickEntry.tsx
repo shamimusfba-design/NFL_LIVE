@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { OperatorDraft, defectsLeft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
 import {
   DefectiveOperatorItem, IncidentCategory, IncidentRecord, LineMasterItem, LineTargetConfig, PhysicalFloor,
   ProductionEntryRecord, QualityEntryRecord, UserAccount
 } from '../types';
 import {
   HourOption, QualityKind, STANDARD_DEFECT_TYPES, aqlAcceptNumber, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine,
-  isDepartmentFloor, isFinishingUnit, lineDisplayName, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
+  isDepartmentFloor, isFinishingUnit, leastHours, lineDisplayName, lineShiftType, normalHours, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
@@ -30,7 +31,6 @@ const usualJob = (u: UserAccount): Job | undefined =>
 
 const MEMORY_KEY = 'nfl_quick_entry';
 const HOURS_KEY = 'nfl_quick_hours';
-const NORMAL_HOURS = 8;
 const AUDIT_SAMPLES = [32, 50, 80, 125];
 const COMMON_DEFECTS = 8;
 
@@ -74,8 +74,8 @@ const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 const chip = (on: boolean) => `min-h-[44px] rounded-xl border-2 px-3 text-sm font-black ${on ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-blue-500'}`;
 const saveButton = 'h-14 w-full rounded-xl bg-blue-700 text-lg font-black text-white hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-600';
 
-/** How many hours each floor works on `date`, as chosen on this device. `last` is the newest choice, for a day without a target. */
-interface HoursChoice { date: string; floors: Record<string, number>; last?: number }
+/** How many hours are worked on `date`, as chosen on this device: one number for a floor and one for each of its shifts */
+interface HoursChoice { date: string; floors: Record<string, number> }
 
 /** null when the box is empty or is not a whole number of pieces */
 const whole = (v: string): number | null => (/^\d+$/.test(v.trim()) ? Number(v) : null);
@@ -183,13 +183,16 @@ interface QualityFormProps {
   onSave: (values: Pick<NewQuality, 'checkedGarments' | 'defectiveGarments' | 'defects' | 'totalDefects' | 'defectiveOperators' | 'defectSent' | 'defectReceived' | 'spotSent' | 'spotReceived' | 'auditResult'>) => void;
 }
 
+const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
+const personKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
+
 const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNames, operators, onSave }) => {
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries((saved?.defects || []).map(d => [d.defectType, d.count])));
   const [showAll, setShowAll] = useState(false);
-  const [people, setPeople] = useState((saved?.defectiveOperators || []).map(o => ({ name: o.name, process: o.process, defects: String(o.defects) })));
+  const [people, setPeople] = useState<OperatorDraft[]>(() => operatorDrafts(saved?.defectiveOperators, (saved?.defects || []).filter(d => d.count > 0).map(d => d.defectType)));
   const [moves, setMoves] = useState({ defectSent: start(saved?.defectSent), defectReceived: start(saved?.defectReceived), spotSent: start(saved?.spotSent), spotReceived: start(saved?.spotReceived) });
   const pieces = whole(checked) ?? 0;
   const bad = whole(defective);
@@ -200,8 +203,26 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
   const totalDefects = Object.values(counts).reduce((a, c) => a + c, 0);
   const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || counts[d] > 0);
-  const add = (name: string, by: number) => { setProblem(null); setCounts(prev => ({ ...prev, [name]: Math.max(0, (prev[name] || 0) + by) })); };
-  const setPerson = (i: number, key: 'name' | 'process' | 'defects', value: string) => {
+  const add = (name: string, by: number) => {
+    setProblem(null);
+    const count = Math.max(0, (counts[name] || 0) + by);
+    setCounts(prev => ({ ...prev, [name]: count }));
+    // A tapped defect brings a row for its operator. When it is taken away, a typed operator stays and asks for the right defect.
+    if (count === 0) setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
+    else if (!people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+  };
+  const tapped = Object.keys(counts).filter(d => counts[d] > 0);
+  /** People of this line's latest entries, to choose with one tap */
+  const recent = useMemo(() => Array.from(new Map([...operators].reverse().map(o => [personKey(o), o])).values()).reverse(), [operators]);
+  const choose = (type: string, who: DefectiveOperatorItem) => {
+    setProblem(null);
+    setPeople(prev => {
+      const filled = { ...nobody(type), name: who.name, process: who.process };
+      const empty = prev.findIndex(p => p.defectType === type && !p.name.trim() && !p.process.trim());
+      return empty < 0 ? [...prev, filled] : prev.map((p, n) => (n === empty ? { ...filled, defects: p.defects } : p));
+    });
+  };
+  const setPerson = (i: number, key: keyof OperatorDraft, value: string) => {
     setProblem(null);
     setPeople(prev => prev.map((p, n) => {
       if (n !== i) return p;
@@ -213,15 +234,13 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const typed = people.filter(p => p.name.trim() || p.process.trim() || p.defects);
     const wrong =
       pieces <= 0 ? 'Enter how many pieces were checked.'
         : bad === null ? 'Enter how many pieces were defective. Use 0 if none.'
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
         : totalDefects < bad ? 'Tap at least one defect for each defective piece.'
         : bad === 0 && totalDefects > 0 ? 'Defects are tapped but defective pieces is 0. Correct one of them.'
-        : typed.some(p => !p.name.trim() || !p.process.trim() || !(Number(p.defects) > 0)) ? 'Each operator needs a name, a process and a defect count.'
-        : null;
+        : problemWithOperators(people, counts);
     setProblem(wrong);
     if (wrong) return;
     const moved = (v: string) => (kind === 'END' ? whole(v) ?? 0 : 0);
@@ -230,13 +249,27 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
       defectiveGarments: bad!,
       defects: Object.entries(counts).filter(([, c]) => c > 0).map(([defectType, count]) => ({ defectType, count })),
       totalDefects,
-      defectiveOperators: typed.map(p => ({ name: p.name.trim(), process: p.process.trim(), defects: Number(p.defects) })),
+      defectiveOperators: toOperators(people, counts),
       defectSent: moved(moves.defectSent),
       defectReceived: moved(moves.defectReceived),
       spotSent: moved(moves.spotSent),
       spotReceived: moved(moves.spotReceived),
       ...(kind === 'AUDIT' ? { auditResult: over || failByHand ? 'FAIL' as const : 'PASS' as const } : {})
     });
+  };
+
+  const personRow = (p: OperatorDraft, i: number) => {
+    const at = p.defectType ? ` of ${p.defectType}` : '';
+    // An empty box takes what the others left, so one operator needs no number.
+    const left = p.defectType ? defectsLeft(p.defectType, counts, people) : 0;
+    return (
+      <div key={i} className="grid grid-cols-[1fr_64px_44px] gap-2 sm:grid-cols-[1fr_1fr_64px_44px]">
+        <input list="qe-names" aria-label={`Operator name${at}`} placeholder="Operator name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} col-span-3 sm:col-span-1`} />
+        <input list="qe-processes" aria-label={`Process${at}`} placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
+        <input inputMode="numeric" aria-label={`Quantity${at}`} placeholder={left > 0 ? String(left) : 'Qty'} value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
+        <button type="button" aria-label={`Remove operator${at}`} onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
+      </div>
+    );
   };
 
   const failed = over || failByHand;
@@ -285,20 +318,45 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
         </div>
       )}
 
-      {bad !== 0 && (
+      {bad !== 0 && (tapped.length > 0 || people.length > 0) && (
         <div className={card}>
-          <p className={label}>Operators who made the defects</p>
-          {people.map((p, i) => (
-            <div key={i} className="mb-3 grid grid-cols-[1fr_64px_44px] gap-2 sm:grid-cols-[1fr_1fr_64px_44px]">
-              <input list="qe-names" aria-label="Operator name" placeholder="Name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} col-span-3 sm:col-span-1`} />
-              <input list="qe-processes" aria-label="Process" placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
-              <input inputMode="numeric" aria-label="Defects" placeholder="Qty" value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
-              <button type="button" aria-label="Remove operator" onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setPeople(prev => [...prev, { name: '', process: '', defects: '' }])} className={chip(false)}>Add operator</button>
-          <datalist id="qe-names">{Array.from(new Set(operators.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
-          <datalist id="qe-processes">{Array.from(new Set(operators.map(o => o.process))).map(n => <option key={n} value={n} />)}</datalist>
+          <p className={label}>Who made each defect</p>
+          <div className="space-y-3">
+            {tapped.map(type => {
+              const chosen = people.filter(p => p.defectType === type).map(personKey);
+              const offers = recent.filter(o => !chosen.includes(personKey(o))).slice(0, 4);
+              return (
+                <section key={type} aria-label={`Operators of ${type}`} className="overflow-hidden rounded-xl border-2 border-red-600">
+                  <h3 className="flex items-center justify-between gap-2 bg-red-50 px-3 py-2 text-base font-black text-slate-900">{type}<span className="rounded-lg bg-red-700 px-2 py-0.5 text-white">{counts[type]}</span></h3>
+                  <div className="space-y-3 p-3">
+                    {offers.length > 0 && (
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={`Choose the operator of ${type}`}>
+                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}, {o.process}</button>)}
+                      </div>
+                    )}
+                    {people.map((p, i) => p.defectType === type && personRow(p, i))}
+                    <button type="button" onClick={() => setPeople(prev => [...prev, nobody(type)])} className="min-h-[44px] text-sm font-black text-blue-700 underline">Add another operator</button>
+                  </div>
+                </section>
+              );
+            })}
+            {people.some(p => !p.defectType) && (
+              <section aria-label="Operators without a defect" className="space-y-3 rounded-xl border-2 border-slate-300 p-3">
+                <h3 className="text-base font-black text-slate-900">Defect not chosen</h3>
+                {people.map((p, i) => !p.defectType && (
+                  <div key={i} className="space-y-2">
+                    {personRow(p, i)}
+                    <select aria-label={`Defect of ${p.name}`} value="" onChange={e => setPerson(i, 'defectType', e.target.value)} className={textInput}>
+                      <option value="">Choose the defect</option>
+                      {tapped.map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+          <datalist id="qe-names">{Array.from(new Set(recent.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
+          <datalist id="qe-processes">{Array.from(new Set(recent.map(o => o.process))).map(n => <option key={n} value={n} />)}</datalist>
         </div>
       )}
 
@@ -431,11 +489,12 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const seen = (r: { isDemo?: boolean }) => readOnlyDemo || !r.isDemo;
   const setupOf = (id: string) => targets.find(t => t.lineId === id && t.date === today && seen(t));
   const setup = setupOf(lineId);
-  // Today's own choice comes first, then the hours IE planned for the line, then the last choice.
-  const hoursOf = (id: string) => Math.min(hourOptionsForLine(id).length, Math.ceil(
-    (hoursChoice.date === today && floor ? hoursChoice.floors[floor] : 0) || setupOf(id)?.totalShiftHours || hoursChoice.last || NORMAL_HOURS));
+  const hoursKey = (id: string) => (lineShiftType(id) === 'GENERAL' ? `${floor}` : `${floor} ${lineShiftType(id)}`);
+  // Today's own choice comes first, then the hours IE planned for the line, then a normal day.
+  const hoursOf = (id: string) => Math.min(hourOptionsForLine(id).length, Math.max(leastHours(id), Math.ceil(
+    (hoursChoice.date === today && hoursChoice.floors[hoursKey(id)]) || setupOf(id)?.totalShiftHours || normalHours(id, today))));
   const chooseHours = (n: number) => {
-    const next: HoursChoice = { date: today, floors: { ...(hoursChoice.date === today ? hoursChoice.floors : {}), [floor!]: n }, last: n };
+    const next: HoursChoice = { date: today, floors: { ...(hoursChoice.date === today ? hoursChoice.floors : {}), [hoursKey(longest)]: n } };
     setHoursChoice(next);
     try { localStorage.setItem(HOURS_KEY, JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
   };
@@ -450,7 +509,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const hasTarget = (id: string) => (setupOf(id)?.hourlyTargetPcs || 0) > 0;
   /** The lines that should have a number: those with a target today, or all when nobody set targets */
   const working = floorLines.some(l => hasTarget(l.id)) ? floorLines.filter(l => hasTarget(l.id)) : floorLines;
-  const planned = wholeFloor ? Math.max(...working.map(l => hoursOf(l.id))) : lineId ? hoursOf(lineId) : NORMAL_HOURS;
+  const planned = wholeFloor ? Math.max(...working.map(l => hoursOf(l.id))) : lineId ? hoursOf(lineId) : 0;
 
   // An hour is typed in after it ends, so the page opens on the first finished hour that is still empty.
   const clockHour = Math.floor((now + 6 * 3600000) / 3600000) % 24;
@@ -465,13 +524,13 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const hour = pickedHour ?? missing[0] ?? running ?? Math.max(1, Math.min(finished, planned));
   // A line with several jobs today: the reporter confirms which one this hour's pieces belong to.
   const jobsFor = (id: string) => { const s = setupOf(id); return s && s.hourlyTargetPcs > 0 ? jobsOf(s) : []; };
-  const usualJobOf = (id: string) => {
-    const all = jobsFor(id);
+  /** One of `all`, the same object, so that the page can mark it as chosen */
+  const usualJobOf = (id: string, all: PlannedJob[]) => {
     const entry = outputIn(hour, id);
     return all.length === 0 ? undefined : entry ? jobInHour(all, hour, entry) : expectedJobAt(all, hour, outputIn(hour - 1, id));
   };
   const lineJobs = jobsFor(lineId);
-  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualJobOf(lineId);
+  const lineJob = lineJobs.find(j => pickedJob && pickedJob.at === `${lineId}|${hour}` && sameJob(j, pickedJob)) || usualJobOf(lineId, lineJobs);
   const shownHours = options.filter(o => o.no <= Math.max(planned, hour) || (wholeFloor ? savedLines(o.no) > 0 : isSaved(o.no)));
   const hourName = options[hour - 1]?.label || '';
 
@@ -507,7 +566,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
     const at = `${l.id}|${hour}`;
     const entry = outputIn(hour, l.id);
     const all = jobsFor(l.id);
-    return { lineId: l.id, saved: entry, closed: Boolean(entry) && mayNotCorrect, missing: isOver(l.id, hour), jobs: all, job: all.find(j => typedJob[at] && sameJob(j, typedJob[at])) || usualJobOf(l.id), typed: typed[at] ?? (entry ? String(entry.outputQty) : '') };
+    return { lineId: l.id, saved: entry, closed: Boolean(entry) && mayNotCorrect, missing: isOver(l.id, hour), jobs: all, job: all.find(j => typedJob[at] && sameJob(j, typedJob[at])) || usualJobOf(l.id, all), typed: typed[at] ?? (entry ? String(entry.outputQty) : '') };
   });
   const notSavedYet = Object.entries(typed).filter(([at, v]) => { const [id, no] = at.split('|'); return v !== '' && !(mayNotCorrect && outputIn(Number(no), id)); }).length;
   const close = () => { if (notSavedYet > 0 && !leaving) setLeaving(true); else onClose(); };
@@ -603,7 +662,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <label htmlFor="qe-hours" className="text-base font-black">Working hours today</label>
                   <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
-                    {options.map(o => <option key={o.no} value={o.no}>{o.no} {o.no === 1 ? 'hour' : 'hours'}</option>)}
+                    {options.filter(o => o.no >= leastHours(longest)).map(o => <option key={o.no} value={o.no}>{o.no} hours</option>)}
                   </select>
                 </div>
                 <div className={`grid gap-2 sm:grid-cols-5 ${shownHours.length > 8 ? 'grid-cols-4 min-[350px]:grid-cols-5' : 'grid-cols-4'}`} role="group" aria-label="Hour">

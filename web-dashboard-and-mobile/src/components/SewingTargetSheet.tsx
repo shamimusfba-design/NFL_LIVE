@@ -1,18 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { LineJob, LineMasterItem, LineTargetConfig, ProductionEntryRecord } from '../types';
-import { GARMENT_ITEMS } from '../data/masterData';
+import { LineJob, LineMasterItem, LineTargetConfig, NextJob, ProductionEntryRecord } from '../types';
+import { GARMENT_ITEMS, leastHours, normalHours } from '../data/masterData';
 import { effToneFor } from './lineTvTones';
 import './TargetSheet.css';
-import { PlannedJob, crewOf, dayActuals, jobsOf, planJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
+import { PlannedJob, crewOf, dayActuals, jobsOf, nextJobOf, planJob, sameJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
 
 /** A job as it is being typed. Boxes hold text, so an empty box stays empty. */
 export type JobDraft = Record<keyof LineJob, string>;
 export type LineDrafts = Record<string, JobDraft[]>;
+export type NextDraft = Record<keyof NextJob, string>;
+const NO_NEXT: NextDraft = { jobNo: '', styleNo: '', item: '', orderQty: '' };
 
-type Group = 'job' | 'minutes';
+type Group = 'job' | 'next' | 'minutes';
 /** Columns that belong together share a colour and a heading. */
-type Band = 'job' | 'people' | 'plan' | 'target' | 'minutes' | 'today';
-const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', target: 'Target', minutes: 'Minutes', today: 'Today so far' };
+type Band = 'job' | 'people' | 'plan' | 'next' | 'target' | 'minutes' | 'today';
+const BANDS: Record<Band, string> = { job: 'Job', people: 'People', plan: 'Plan', next: 'Next job', target: 'Target', minutes: 'Minutes', today: 'Today so far' };
 interface Column {
   key: keyof LineJob;
   title: string;
@@ -40,8 +42,16 @@ const COLUMNS: Column[] = [
   { key: 'hours', title: 'Hours', width: 42, numeric: true, band: 'plan' },
   { key: 'targetPct', title: 'Target %', width: 50, numeric: true, band: 'plan' }
 ];
+/** One next job for the whole line, however many jobs it has today */
+const NEXT_COLUMNS: Array<{ key: keyof NextJob; title: string; width: number; numeric: boolean }> = [
+  { key: 'jobNo', title: 'Job No', width: 78, numeric: false },
+  { key: 'styleNo', title: 'Style No', width: 78, numeric: false },
+  { key: 'item', title: 'Item', width: 112, numeric: false },
+  { key: 'orderQty', title: 'Order qty', width: 58, numeric: true }
+];
 const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'job', label: 'Job details' },
+  { id: 'next', label: 'Next job' },
   { id: 'minutes', label: 'Minutes' }
 ];
 const HIDDEN_KEY = 'nfl_target_hidden';
@@ -64,6 +74,7 @@ const toJob = (d: JobDraft): LineJob => ({
   operators: num(d.operators), helpers: num(d.helpers), finishing: num(d.finishing), reqOperators: num(d.reqOperators), reqHelpers: num(d.reqHelpers),
   orderQty: num(d.orderQty), inputQty: num(d.inputQty), earlierOutputQty: num(d.earlierOutputQty)
 });
+const BLANK = Object.fromEntries(COLUMNS.map(c => [c.key, ''])) as JobDraft;
 const planOf = (drafts: JobDraft[]): PlannedJob[] => drafts.map(d => planJob(toJob(d)));
 
 /** A line counts as running today once somebody has typed its people. */
@@ -88,11 +99,29 @@ export function problemWithLine(id: string, drafts: JobDraft[]): string | null {
     if (drafts.slice(0, i).some(o => o.jobNo.trim() === j.jobNo && (!o.styleNo.trim() || !j.styleNo || o.styleNo.trim() === j.styleNo))) return `Line ${id}: job ${j.jobNo} is there twice. Give each its own Style No, or keep one.`;
   }
   const hours = drafts.reduce((a, d) => a + num(d.hours), 0);
-  return hours > 15 ? `Line ${id}: all jobs together have ${hours} hours. The most is 15.` : null;
+  if (hours > 15) return `Line ${id}: all jobs together have ${hours} hours. The most is 15.`;
+  return hours < leastHours(id) ? `Line ${id}: all jobs together have ${hours} hours. The least is ${leastHours(id)}.` : null;
 }
 
 export const setupOfLine = (line: LineMasterItem, date: string, drafts: JobDraft[]): LineTargetConfig =>
   setupFromJobs({ lineId: line.id, floor: line.floor, date }, drafts.map(toJob));
+
+export const toNextJob = (n: NextDraft): NextJob | null =>
+  (n.jobNo.trim() ? { jobNo: n.jobNo.trim(), styleNo: n.styleNo.trim(), item: n.item.trim(), orderQty: num(n.orderQty) } : null);
+
+const isJobOf = (drafts: JobDraft[], n: NextDraft) => drafts.some(d => sameJob({ jobNo: d.jobNo.trim(), styleNo: d.styleNo.trim() }, { jobNo: n.jobNo.trim(), styleNo: n.styleNo.trim() }));
+
+export function problemWithNext(id: string, drafts: JobDraft[], n: NextDraft): string | null {
+  if (!n.jobNo.trim()) return NEXT_COLUMNS.some(c => n[c.key].trim()) ? `Line ${id}: enter the Job No of the next job.` : null;
+  if (!Number.isInteger(num(n.orderQty))) return `Line ${id}: the order qty of the next job must be a whole number.`;
+  return isJobOf(drafts, n) ? `Line ${id}: job ${n.jobNo.trim()} is running now, so it cannot be the next job too.` : null;
+}
+
+/** The next job written down before stays until the line starts it. */
+export function startingNext(lineId: string, date: string, targets: LineTargetConfig[], drafts: JobDraft[]): NextDraft {
+  const next = nextJobOf(lineId, date, targets, drafts);
+  return next ? { ...next, orderQty: text(next.orderQty) } : NO_NEXT;
+}
 
 /** Starting values of a line. Its last job goes on, so only today's people have to be typed. */
 export function startingDrafts(lineId: string, date: string, targets: LineTargetConfig[]): JobDraft[] {
@@ -100,8 +129,8 @@ export function startingDrafts(lineId: string, date: string, targets: LineTarget
   if (own[0]?.date === date) return jobsOf(own[0]).map(toDraft);
   const jobs = own[0] ? jobsOf(own[0]) : [];
   const last = jobs[jobs.length - 1];
-  const blank: LineJob = { jobNo: '', buyer: '', styleNo: '', item: '', smv: 0, hours: 8, targetPct: 0, operators: 0, helpers: 0, finishing: 0, reqOperators: 0, reqHelpers: 0, orderQty: 0, inputQty: 0, earlierOutputQty: 0 };
-  return [toDraft(last ? { ...last, operators: 0, helpers: 0, finishing: 0, hours: jobs.reduce((a, j) => a + j.hours, 0) } : blank)];
+  const blank: LineJob = { jobNo: '', buyer: '', styleNo: '', item: '', smv: 0, hours: normalHours(lineId, date), targetPct: 0, operators: 0, helpers: 0, finishing: 0, reqOperators: 0, reqHelpers: 0, orderQty: 0, inputQty: 0, earlierOutputQty: 0 };
+  return [toDraft(last ? { ...last, operators: 0, helpers: 0, finishing: 0, hours: normalHours(lineId, date) } : blank)];
 }
 
 interface Props {
@@ -110,13 +139,16 @@ interface Props {
   productions: ProductionEntryRecord[];
   date: string;
   drafts: LineDrafts;
-  onDrafts: (id: string, drafts: JobDraft[]) => void;
+  /** Next jobs that are typed and not saved */
+  nexts: Record<string, NextDraft>;
+  /** `next` is left out when only the jobs changed. */
+  onDrafts: (id: string, drafts: JobDraft[], next?: NextDraft) => void;
   onStop: (line: LineMasterItem) => void;
   wide: boolean;
 }
 
 /** The IE's day sheet: one or more jobs for every line, with the target and minutes worked out beside them. */
-export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions, date, drafts, onDrafts, onStop, wide }) => {
+export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions, date, drafts, nexts, onDrafts, onStop, wide }) => {
   const [hidden, setHidden] = useState<Group[]>(() => {
     try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') || []; } catch { return []; }
   });
@@ -129,7 +161,10 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
 
   /** Every job typed before, newest first, to fill in a known Job No */
   const known = useMemo(
-    () => targets.filter(t => !t.isDemo && t.date <= date).sort((a, b) => (a.date < b.date ? 1 : -1)).flatMap(t => jobsOf(t).filter(j => j.jobNo).map(j => ({ lineId: t.lineId, job: toDraft(j) }))),
+    () => targets.filter(t => !t.isDemo && t.date <= date).sort((a, b) => (a.date < b.date ? 1 : -1)).flatMap(t => [
+      ...jobsOf(t).filter(j => j.jobNo).map(j => ({ lineId: t.lineId, job: toDraft(j) })),
+      ...(t.nextJob ? [{ lineId: t.lineId, job: { ...BLANK, ...t.nextJob, orderQty: text(t.nextJob.orderQty) } }] : [])
+    ]),
     [targets, date]
   );
   const jobNumbers = useMemo(() => Array.from(new Set(known.map(k => k.job.jobNo))).slice(0, 60), [known]);
@@ -139,11 +174,12 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     const list = drafts[line.id] || startingDrafts(line.id, date, targets);
     const jobs = planOf(list);
     const started = isStarted(list);
+    const next = nexts[line.id] || startingNext(line.id, date, targets, list);
     const saved = targets.find(t => t.lineId === line.id && t.date === date && !t.isDemo && t.dailyTargetPcs > 0);
     const made = productions.filter(p => p.lineId === line.id && p.date === date && !p.isDemo);
     // Output is measured against what is saved, the same as on the dashboards.
     const actual = saved && made.length > 0 ? dayActuals(jobsOf(saved), line.id, made) : null;
-    return { line, list, jobs, started, saved, actual, day: summarizeJobs(jobs), changed: Boolean(drafts[line.id]) };
+    return { line, list, next, jobs, started, saved, actual, day: summarizeJobs(jobs), changed: Boolean(nexts[line.id]) || (started && Boolean(drafts[line.id])) };
   });
   type LineRow = (typeof rows)[number];
 
@@ -162,15 +198,34 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
     const own = same.find(k => k.lineId === r.line.id);
     const from = own || same[0];
     if (!d.jobNo.trim() || !from) return;
+    // A next job has only some of the details, so another record of the same job may add the rest.
+    const records = [from, ...same.filter(k => sameJob(k.job, from.job))];
     const next = { ...d };
-    (own ? DETAILS : SHARED).forEach(k => { if (!next[k].trim()) next[k] = from.job[k]; });
-    if (DETAILS.some(k => next[k] !== d[k])) onDrafts(r.line.id, r.list.map((x, n) => (n === i ? next : x)));
+    DETAILS.filter(k => !next[k].trim()).forEach(k => {
+      next[k] = records.find(x => x.job[k] && (SHARED.includes(k) || x.lineId === r.line.id))?.job[k] || '';
+    });
+    const list = r.list.map((x, n) => (n === i ? next : x));
+    const begun = Boolean(r.next.jobNo.trim()) && isJobOf(list, r.next);
+    if (begun || DETAILS.some(k => next[k] !== d[k])) onDrafts(r.line.id, list, begun ? NO_NEXT : undefined);
   };
+  /** An added job starts with the one written down as next. */
   const addJob = (r: LineRow) => {
     const last = r.list[r.list.length - 1];
+    const planned = r.next.jobNo.trim() ? known.find(k => sameJob(k.job, { jobNo: r.next.jobNo.trim(), styleNo: r.next.styleNo.trim() }) && k.job.smv) : undefined;
     const next: JobDraft = { ...last, hours: '' };
-    ['jobNo' as const, ...DETAILS].forEach(k => { next[k] = ''; });
-    onDrafts(r.line.id, [...r.list, next]);
+    DETAILS.forEach(k => { next[k] = (planned && SHARED.includes(k) && planned.job[k]) || ''; });
+    next.jobNo = r.next.jobNo;
+    NEXT_COLUMNS.forEach(c => { if (r.next[c.key].trim()) next[c.key] = r.next[c.key]; });
+    onDrafts(r.line.id, [...r.list, next], r.next.jobNo.trim() ? NO_NEXT : undefined);
+  };
+  const changeNext = (r: LineRow, key: keyof NextJob, value: string) =>
+    onDrafts(r.line.id, r.list, { ...r.next, [key]: key === 'orderQty' ? value.replace(/\D/g, '') : value });
+  const fillNext = (r: LineRow) => {
+    const from = known.find(k => k.job.jobNo === r.next.jobNo.trim() && (!r.next.styleNo.trim() || k.job.styleNo === r.next.styleNo.trim()));
+    if (!r.next.jobNo.trim() || !from) return;
+    const next = { ...r.next };
+    NEXT_COLUMNS.forEach(c => { if (!next[c.key].trim()) next[c.key] = from.job[c.key]; });
+    if (NEXT_COLUMNS.some(c => next[c.key] !== r.next[c.key])) onDrafts(r.line.id, r.list, next);
   };
   const removeJob = (r: LineRow, i: number) => onDrafts(r.line.id, r.list.filter((_, n) => n !== i));
 
@@ -200,7 +255,21 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
       className={className}
     />
   );
-  const stateOf = (r: LineRow) => (r.changed && r.started ? { name: 'open', text: 'Not saved' } : r.saved ? { name: 'saved', text: 'Saved' } : { name: 'idle', text: 'Off' });
+  const nextInput = (r: LineRow, c: (typeof NEXT_COLUMNS)[number], className: string) => (
+    <input
+      type="text"
+      inputMode={c.numeric ? 'numeric' : undefined}
+      autoComplete="off"
+      list={c.key === 'jobNo' ? 'ts-jobs' : c.key === 'item' ? 'ts-items' : undefined}
+      data-col={`next-${c.key}`}
+      aria-label={`Next job ${c.title}, line ${r.line.id}`}
+      value={r.next[c.key]}
+      onChange={e => changeNext(r, c.key, e.target.value)}
+      onBlur={c.key === 'jobNo' || c.key === 'styleNo' ? () => fillNext(r) : undefined}
+      className={className}
+    />
+  );
+  const stateOf = (r: LineRow) => (r.changed ? { name: 'open', text: 'Not saved' } : r.saved ? { name: 'saved', text: 'Saved' } : { name: 'idle', text: 'Off' });
 
   /** Figures of the whole line, however many jobs it has */
   const lineFigures = (r: LineRow): Array<{ title: string; value: string; band: Band; group?: Group; strong?: boolean; tone?: string; part?: number }> => {
@@ -240,7 +309,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
   const columns = COLUMNS.filter(c => on(c.group));
   const figures = rows[0] ? lineFigures(rows[0]).filter(f => on(f.group)) : [];
   // The worked-out columns count too: people has a total, target has the hourly and job targets.
-  const bandWidth = (b: Band) => columns.filter(c => c.band === b).length + figures.filter(f => f.band === b).length + (b === 'people' ? 1 : b === 'target' ? 2 : 0);
+  const bandWidth = (b: Band) => columns.filter(c => c.band === b).length + figures.filter(f => f.band === b).length + (b === 'people' ? 1 : b === 'target' ? 2 : b === 'next' && on('next') ? NEXT_COLUMNS.length : 0);
   const names = <>
     <datalist id="ts-jobs">{jobNumbers.map(n => <option key={n} value={n} />)}</datalist>
     <datalist id="ts-buyers">{buyers.map(n => <option key={n} value={n} />)}</datalist>
@@ -273,6 +342,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
                     {c.key === 'finishing' && <th className="tgs-people">Total</th>}
                   </React.Fragment>
                 ))}
+                {on('next') && NEXT_COLUMNS.map(c => <th key={c.key} className="tgs-next" style={{ minWidth: c.width }}>{c.title}</th>)}
                 <th className="tgs-target">Hourly</th>
                 <th className="tgs-target">Job target</th>
                 {figures.map(f => <th key={f.title} className={`tgs-${f.band}`}>{f.title}</th>)}
@@ -306,6 +376,7 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
                         {c.key === 'finishing' && <td className="tgs-people tgs-num strong">{show(crewOf(j))}</td>}
                       </React.Fragment>
                     ))}
+                    {i === 0 && on('next') && NEXT_COLUMNS.map(c => <td key={c.key} rowSpan={r.list.length} className="tgs-span tgs-next">{nextInput(r, c, c.numeric ? 'n' : '')}</td>)}
                     <td className="tgs-target tgs-num">{show(j.hourly)}</td>
                     <td className="tgs-target tgs-num">{show(j.hourly * j.hours)}</td>
                     {i === 0 && lineFigures(r).filter(f => on(f.group)).map(f => (
@@ -345,6 +416,12 @@ export const SewingTargetSheet: React.FC<Props> = ({ lines, targets, productions
                     ))}
                   </React.Fragment>
                 ))}
+                {on('next') && (
+                  <fieldset className="tgs-next">
+                    <legend>{BANDS.next}</legend>
+                    <div>{NEXT_COLUMNS.map(c => <label key={c.key} className="tgs-field"><span>{c.title}</span>{nextInput(r, c, '')}</label>)}</div>
+                  </fieldset>
+                )}
                 <div className="flex gap-2 p-3">
                   <button type="button" onClick={() => addJob(r)} className="min-h-[44px] flex-1 rounded-lg bg-[#dce8fb] text-sm font-black text-[#0d47a1]">Add job</button>
                   {r.saved && <button type="button" onClick={() => onStop(r.line)} className="min-h-[44px] flex-1 rounded-lg bg-[#fbe0e0] text-sm font-black text-[#9b1c1c]">Not running today</button>}

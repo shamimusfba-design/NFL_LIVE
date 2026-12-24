@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { OperatorDraft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
 import {
   LineMasterItem,
   ProductionEntryRecord,
@@ -141,7 +142,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const [spotSent, setSpotSent] = useState('');
   const [spotRecv, setSpotRecv] = useState('');
   const [qaRemarks, setQaRemarks] = useState('');
-  const [badOperators, setBadOperators] = useState<Array<{ name: string; process: string; defects: string }>>([]);
+  const [badOperators, setBadOperators] = useState<OperatorDraft[]>([]);
   const [customDefects, setCustomDefects] = useState<string[]>([]);
   const [customDefectInput, setCustomDefectInput] = useState('');
   const [qaSuccess, setQaSuccess] = useState<string | null>(null);
@@ -392,7 +393,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       setSpotSent(existingQa.spotSent ? String(existingQa.spotSent) : '');
       setSpotRecv(existingQa.spotReceived ? String(existingQa.spotReceived) : '');
       setQaRemarks(existingQa.remarks || '');
-      setBadOperators((existingQa.defectiveOperators || []).map(o => ({ name: o.name, process: o.process, defects: String(o.defects) })));
+      setBadOperators(operatorDrafts(existingQa.defectiveOperators, existingQa.defects.filter(d => d.count > 0).map(d => d.defectType)));
       if (qaMode === 'BI_HOURLY_AUDIT') {
         setAuditFailedByHand(existingQa.auditResult === 'FAIL' && auditResultOf(existingQa.checkedGarments, existingQa.defectiveGarments) === 'PASS');
       }
@@ -556,9 +557,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       .filter(([, count]) => count > 0)
       .map(([defectType, count]) => ({ defectType, count }));
 
-    const typedOperators = badOperators.filter(o => o.name.trim() !== '' || o.process.trim() !== '' || o.defects.trim() !== '');
-    if (typedOperators.some(o => o.name.trim() === '' || o.process.trim() === '' || !(Number(o.defects) > 0))) {
-      setQaError('Defective operators: each one needs a name, a process and a defect count above 0.');
+    const operatorProblem = problemWithOperators(badOperators, defectCounts);
+    if (operatorProblem) {
+      setQaError(operatorProblem);
       return;
     }
 
@@ -574,11 +575,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       defectiveGarments: numDefective,
       defects: defectsList,
       totalDefects,
-      defectiveOperators: typedOperators.map(o => ({
-        name: o.name.trim(),
-        process: o.process.trim(),
-        defects: Number(o.defects)
-      })),
+      defectiveOperators: toOperators(badOperators, defectCounts),
       defectSent: qaKind !== 'END' ? 0 : Number(sewSent) || 0,
       defectReceived: qaKind !== 'END' ? 0 : Number(sewRecv) || 0,
       spotSent: qaKind !== 'END' ? 0 : Number(spotSent) || 0,
@@ -1369,8 +1366,13 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
                     const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';
                     return (
-                      <div key={i} className="grid grid-cols-[1.2fr_1.2fr_5rem_auto] items-end gap-2">
-                        <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator name</span>
+                      <div key={i} className="grid grid-cols-[1fr_5rem_auto] items-end gap-2 sm:grid-cols-[1.2fr_1.2fr_1.2fr_5rem_auto]">
+                        <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defect</span>
+                          <select value={o.defectType || ''} onChange={e => change({ defectType: e.target.value })} className={field}>
+                            <option value="">Choose the defect</option>
+                            {Object.keys(defectCounts).filter(d => defectCounts[d] > 0 || d === o.defectType).map(d => <option key={d} value={d}>{d}</option>)}
+                          </select></label>
+                        <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator name</span>
                           <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} /></label>
                         <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Process</span>
                           <input type="text" value={o.process} onChange={e => change({ process: e.target.value })} className={field} /></label>
@@ -1380,7 +1382,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       </div>
                     );
                   })}
-                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { name: '', process: '', defects: '' }])} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900">
+                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { defectType: '', name: '', process: '', defects: '' }])} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900">
                     Add operator
                   </button>
                 </div>

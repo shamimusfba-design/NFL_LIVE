@@ -27,6 +27,7 @@ export function lineNews(s: LineTvStats): News[] {
   if (s.neededPerHour) add(`${num(s.neededPerHour)} pieces needed every hour to reach ${num(s.dayTarget)} today`, neededTone(s.neededPerHour, s.dayTarget !== null ? s.dayTarget / s.plannedHours : null));
   const next = s.jobs[s.jobs.findIndex(j => j.running) + 1];
   if (s.jobs.length > 1 && next) add(`Next job ${[next.jobNo, next.styleNo].filter(Boolean).join(', ')}: ${num(next.target)} pieces in ${next.hours} hours`);
+  else if (s.nextJob) add(`Next job ${[s.nextJob.jobNo, s.nextJob.styleNo, s.nextJob.item].filter(Boolean).join(', ')}${s.nextJob.orderQty ? `: order ${num(s.nextJob.orderQty)} pieces` : ''}`);
   const worked = s.hours.filter(h => h.output !== null).sort((a, b) => b.output! - a.output!);
   if (worked.length > 1) {
     const best = worked[0];

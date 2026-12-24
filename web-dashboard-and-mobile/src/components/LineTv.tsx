@@ -221,12 +221,12 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
   return (
     <div className="ltv-list">
       <h2>Today top 5 defective operators<StationSwitch station={station} onStation={onStation} /></h2>
-      <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><b>Defects</b><b>DHU</b></div>
+      <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><em>Defect</em><b>Defects</b><b>DHU</b></div>
       {s.topOperators.length === 0 ? <p>No {nameOf(station)} operator entered yet today.</p> : (
         <ol key={station}>{s.topOperators.map((o, i) => (
           <li key={`${o.name}|${o.process}`} className="ltv-line">
             <u className={`ltv-${itemTone(o.dhuPct)}`} style={{ width: `${(o.defects / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
-            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><em>{o.name}</em><em>{o.process}</em><b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
+            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><em>{o.name}</em><em>{o.process}</em><em>{o.made.length > 0 ? `${o.made[0]}${o.made.length > 1 ? ` +${o.made.length - 1}` : ''}` : '—'}</em><b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
           </li>
         ))}</ol>
       )}
@@ -441,11 +441,17 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
     <header className="ltv-head">
       <div className="ltv-sign"><Icon name="machine" />Line {lineId}</div>
       <div className="ltv-facts">
-        <div className="ltv-fact"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
+        <div className="ltv-fact ltv-firm"><span>{stats && stats.jobs.length > 1 ? `Job no, ${stats.jobs.findIndex(j => j.running) + 1} of ${stats.jobs.length} today` : 'Job no'}</span><b>{stats?.jobNo || '—'}</b></div>
         <div className="ltv-fact"><span>Style no</span><b>{stats?.styleNo || '—'}</b></div>
         {stats?.item && <div className="ltv-fact"><span>Item</span><b>{stats.item}</b></div>}
         {stats?.jobSmv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.jobSmv}</b></div>}
         {stats?.manpower && <div className="ltv-fact ltv-firm"><span>Manpower</span><b>{stats.manpower}</b></div>}
+        {stats && (
+          <div className="ltv-next">
+            <div><span>Next job</span><b>{stats.nextJob?.jobNo || 'Not set'}</b></div>
+            {stats.nextJob && <div><b className="ltv-next-item">{stats.nextJob.item || 'Item not set'}</b><b>{stats.nextJob.orderQty ? `${num(stats.nextJob.orderQty)} pcs` : 'Qty not set'}</b></div>}
+          </div>
+        )}
         {stats && <div className="ltv-fact ltv-firm ltv-plan"><span>Planned today</span><b>{stats.hasTargetToday ? `${stats.plannedHours} hours` : 'Not set'}</b></div>}
       </div>
       {/* A seam that is sewn across the screen while the slide is up */}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { LineMasterItem, LineTargetConfig, FloorManpowerRecord, PhysicalFloor, ProductionEntryRecord } from '../types';
-import { isDepartmentFloor, lineDisplayName, unitWord, isFinishingUnit, finishingUnitId, floorMatches } from '../data/masterData';
-import { LineDrafts, SewingTargetSheet, isStarted, problemWithLine, setupOfLine, startingDrafts, toDraft } from './SewingTargetSheet';
+import { isDepartmentFloor, lineDisplayName, unitWord, isFinishingUnit, finishingUnitId, floorMatches, leastHours, normalHours } from '../data/masterData';
+import { LineDrafts, NextDraft, SewingTargetSheet, isStarted, problemWithLine, problemWithNext, setupOfLine, startingDrafts, startingNext, toDraft, toNextJob } from './SewingTargetSheet';
 import { jobsOf, setupFromJobs } from '../services/lineJobs';
 import { problemWithNewLine, withAddedLines } from '../services/lineList';
 
@@ -54,6 +54,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
   const [floor, setFloor] = useState<PhysicalFloor>(onlyFloor || 'Sew 2');
   // What is typed but not saved, by line, so changing floor loses nothing
   const [drafts, setDrafts] = useState<LineDrafts>({});
+  const [nexts, setNexts] = useState<Record<string, NextDraft>>({});
   const [units, setUnits] = useState<Record<string, UnitDraft>>({});
   const [people, setPeople] = useState<Record<string, string>>({});
   // Lines added here. They reach every screen once their target is saved.
@@ -89,7 +90,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
   const unitDraft = (id: string): UnitDraft => {
     if (units[id]) return units[id];
     const last = real.filter(t => t.lineId === id && t.date <= date && t.dailyTargetPcs > 0).sort(newest)[0];
-    return { hourly: last?.date === date ? String(last.hourlyTargetPcs) : '', hours: String(last?.totalShiftHours || 8) };
+    return { hourly: last?.date === date ? String(last.hourlyTargetPcs) : '', hours: String(last?.date === date ? last.totalShiftHours : normalHours(id, date)) };
   };
   const setUnit = (id: string, change: Partial<UnitDraft>) => { setMessage(null); setUnits(prev => ({ ...prev, [id]: { ...unitDraft(id), ...change } })); };
   const digits = (v: string) => v.replace(/\D/g, '');
@@ -113,8 +114,8 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
         const last = onDay(l.id);
         if (!last || savedToday(l.id) || (drafts[l.id] && isStarted(drafts[l.id]))) return;
         const jobs = jobsOf(last);
-        // The job that ended the day goes on in the morning, for the whole day.
-        next[l.id] = [toDraft({ ...jobs[jobs.length - 1], hours: jobs.reduce((a, j) => a + j.hours, 0) })];
+        // The job that ended the day goes on in the morning, for a normal day.
+        next[l.id] = [toDraft({ ...jobs[jobs.length - 1], hours: normalHours(l.id, date) })];
         filled += 1;
       });
       setDrafts(prev => ({ ...prev, ...next }));
@@ -123,37 +124,47 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
     unitIds.forEach(id => {
       const last = onDay(id);
       if (!last || savedToday(id) || units[id]?.hourly) return;
-      nextUnits[id] = { hourly: String(last.hourlyTargetPcs), hours: String(last.totalShiftHours || 8) };
+      nextUnits[id] = { hourly: String(last.hourlyTargetPcs), hours: String(normalHours(id, date)) };
       if (dept) filled += 1;
     });
     setUnits(prev => ({ ...prev, ...nextUnits }));
     setMessage({ ok: true, text: `${filled} ${unit.toLowerCase()}${filled === 1 ? '' : 's'} filled from ${dayName(lastDay!)}. Correct what changed, then save.` });
   };
 
+  const isStartedHere = (l: LineMasterItem) => Boolean(drafts[l.id]) && isStarted(drafts[l.id]);
+
   // ---------- one save for the whole floor ----------
   const saveAll = () => {
-    const linesToSave = dept ? [] : floorLines.filter(l => drafts[l.id] && isStarted(drafts[l.id]));
+    const linesToSave = dept ? [] : floorLines.filter(isStartedHere);
+    // A line that is not running today can still have a next job.
+    const waiting = dept ? [] : floorLines.filter(l => nexts[l.id] && !isStartedHere(l));
+    const jobsHere = (l: LineMasterItem) => drafts[l.id] || startingDrafts(l.id, date, real);
+    const nextOf = (l: LineMasterItem) => nexts[l.id] || startingNext(l.id, date, real, jobsHere(l));
     const unitsToSave = unitIds.filter(id => units[id] && units[id].hourly !== '');
     const fail = (text: string) => setMessage({ ok: false, text: `${text} Nothing was saved.` });
 
     const lineProblem = linesToSave.map(l => problemWithLine(l.id, drafts[l.id])).find(Boolean);
     if (lineProblem) return fail(lineProblem);
+    const nextProblem = [...linesToSave, ...waiting].map(l => problemWithNext(l.id, jobsHere(l), nextOf(l))).find(Boolean);
+    if (nextProblem) return fail(nextProblem);
     for (const id of unitsToSave) {
       const u = units[id];
       if (!(Number(u.hourly) > 0)) return fail(`${lineDisplayName(id)}: the hourly target must be more than 0.`);
-      if (!(Number(u.hours) >= 1 && Number(u.hours) <= 15)) return fail(`${lineDisplayName(id)}: hours must be from 1 to 15.`);
+      const least = dept ? 1 : leastHours(id);
+      if (!(Number(u.hours) >= least && Number(u.hours) <= 15)) return fail(`${lineDisplayName(id)}: hours must be from ${least} to 15.`);
     }
     if (peopleTouched) {
       if (PEOPLE.some(([k]) => peopleBox(k) === '')) return fail('Machines and people: fill all five boxes (0 if none).');
       if (count('machinesRunning') > count('totalMachines')) return fail('Machines running cannot be more than total machines.');
       if (count('operatorsOnHandwork') > count('operatorsPresent')) return fail('Operators doing helper work cannot be more than operators present.');
     }
-    if (linesToSave.length + unitsToSave.length === 0 && !peopleTouched) {
+    if (linesToSave.length + waiting.length + unitsToSave.length === 0 && !peopleTouched) {
       setMessage({ ok: false, text: 'Nothing new to save. Type the people of a line, or fill from the last working day.' });
       return;
     }
 
-    linesToSave.forEach(l => onSaveSetup(setupOfLine(l, date, drafts[l.id])));
+    linesToSave.forEach(l => onSaveSetup({ ...setupOfLine(l, date, drafts[l.id]), nextJob: toNextJob(nextOf(l)) }));
+    waiting.forEach(l => onSaveSetup({ ...(savedToday(l.id) || setupFromJobs({ lineId: l.id, floor: l.floor, date }, [])), nextJob: toNextJob(nextOf(l)) }));
     unitsToSave.forEach(id => {
       const hourly = Number(units[id].hourly), hours = Number(units[id].hours);
       onSaveSetup({
@@ -170,10 +181,12 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
     }
     const without = <T,>(all: Record<string, T>, gone: (key: string) => boolean) => Object.fromEntries(Object.entries(all).filter(([k]) => !gone(k)));
     setDrafts(prev => without(prev, k => linesToSave.some(l => l.id === k)));
+    setNexts(prev => without(prev, k => floorLines.some(l => l.id === k)));
     setUnits(prev => without(prev, k => unitsToSave.includes(k)));
     if (peopleTouched) setPeople(prev => without(prev, k => k.startsWith(`${floor}|`)));
     const parts = [
       linesToSave.length > 0 && `${linesToSave.length} line${linesToSave.length === 1 ? '' : 's'}`,
+      waiting.length > 0 && `next job of ${waiting.map(l => l.id).join(', ')}`,
       unitsToSave.length > 0 && unitsToSave.map(lineDisplayName).join(', '),
       peopleTouched && 'machines and people'
     ].filter(Boolean);
@@ -192,7 +205,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
   };
 
   const stopLine = (line: LineMasterItem) => {
-    onSaveSetup(setupFromJobs({ lineId: line.id, floor: line.floor, date }, []));
+    onSaveSetup({ ...setupFromJobs({ lineId: line.id, floor: line.floor, date }, []), nextJob: savedToday(line.id)?.nextJob });
     setDrafts(prev => { const next = { ...prev }; delete next[line.id]; return next; });
     setMessage({ ok: true, text: `Line ${line.id} is taken off today's target.` });
   };
@@ -202,7 +215,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
     const list = drafts[l.id] || startingDrafts(l.id, date, real);
     return s + (Number(list[0].operators) || 0) + (Number(list[0].helpers) || 0) + (Number(list[0].finishing) || 0);
   }, 0);
-  const unsaved = (dept ? 0 : floorLines.filter(l => drafts[l.id] && isStarted(drafts[l.id])).length) + unitIds.filter(id => units[id]?.hourly).length + (peopleTouched ? 1 : 0);
+  const unsaved = (dept ? 0 : floorLines.filter(l => nexts[l.id] || isStartedHere(l)).length) + unitIds.filter(id => units[id]?.hourly).length + (peopleTouched ? 1 : 0);
 
   const fillButton = lastDay && <button type="button" onClick={fillFromLastDay} className="tgs-act tgs-fill">Fill from {dayName(lastDay)}</button>;
   const saveButton = <button type="button" onClick={saveAll} className="tgs-act tgs-save">Save {floor}{unsaved > 0 ? ` (${unsaved})` : ''}</button>;
@@ -247,8 +260,8 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
       ) : (
         <>
           <SewingTargetSheet
-            lines={floorLines} targets={real} productions={productions} date={date} drafts={drafts} wide={isDesktop}
-            onDrafts={(id, list) => { setMessage(null); setDrafts(prev => ({ ...prev, [id]: list })); }}
+            lines={floorLines} targets={real} productions={productions} date={date} drafts={drafts} nexts={nexts} wide={isDesktop}
+            onDrafts={(id, list, next) => { setMessage(null); setDrafts(prev => ({ ...prev, [id]: list })); if (next) setNexts(prev => ({ ...prev, [id]: next })); }}
             onStop={stopLine}
           />
           <form className="tgs-new" onSubmit={addLine}>
@@ -279,6 +292,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
           </div>
           <p className="text-xs text-slate-700">
             Hourly target = people x 60 x target % / SMV, in whole pieces. Jobs of one line run one after another, so give each job its own hours.
+            Next job is what the line sews after its jobs of today. It shows on top of the line's dashboard and stays until the line starts it.
             Total input is all pieces given to the line for that job. Earlier output is only for a job that was already running before it was first entered here.
           </p>
         </>

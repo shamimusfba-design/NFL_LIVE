@@ -74,6 +74,9 @@ export interface LineJob {
   earlierOutputQty: number;
 }
 
+/** The job a line starts after the ones it has now */
+export type NextJob = Pick<LineJob, 'jobNo' | 'styleNo' | 'item' | 'orderQty'>;
+
 export interface LineTargetConfig {
   lineId: string;
   floor: PhysicalFloor;
@@ -103,6 +106,8 @@ export interface LineTargetConfig {
   earlierOutputQty?: number;
   /** Every job of the day in running order. The fields above then hold the day's totals and averages. */
   jobs?: LineJob[];
+  /** Null when IE left it empty. Undefined when the set-up says nothing about it (older ones, the Android app). */
+  nextJob?: NextJob | null;
   isDemo?: boolean;
 }
 
@@ -166,6 +171,8 @@ export interface DefectiveOperatorItem {
   /** The operation the person sews, e.g. "Neck join" */
   process: string;
   defects: number;
+  /** The defect this person made. Entries saved before 24 Dec 2026 and the Android app do not have it. */
+  defectType?: string;
 }
 
 export interface QualityEntryRecord {
