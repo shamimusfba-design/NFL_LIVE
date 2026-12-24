@@ -31,6 +31,8 @@ interface ReportsViewProps {
   selectedPeriod: PeriodId;
   onSelectPeriod: (p: PeriodId) => void;
   selectedFloor: FloorId;
+  /** The one floor this person sees, or null for central people. The weekly figures are the whole factory's, so they are left out. */
+  lockedFloor?: FloorId | null;
   kpis: FloorKpis;
   lineSummaries: LinePerformanceSummary[];
   productions?: ProductionEntryRecord[];
@@ -52,6 +54,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   selectedPeriod,
   onSelectPeriod,
   selectedFloor,
+  lockedFloor = null,
   kpis,
   lineSummaries,
   productions = [],
@@ -340,7 +343,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 { id: 'WEEKLY_OQL', label: 'Weekly BS OQL / AQC' },
                 { id: 'INCIDENTS', label: 'NPT Stoppages' }
               ] as const
-            ).map(mod => (
+            ).filter(mod => !lockedFloor || mod.id !== 'WEEKLY_OQL').map(mod => (
               <button
                 key={mod.id}
                 onClick={() => setReportSection(mod.id)}
@@ -365,7 +368,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
         {/* Report Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
-          <ExportPanel lines={lines} floor={selectedFloor} loaded={exportRecords} demo={isClientDemoSession()} />
+          <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession()} />
 
           {/* Executive Summary Card */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
@@ -387,13 +390,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <div className="text-[10px] text-slate-500 font-bold uppercase">Today OQL %</div>
               <div className="text-2xl font-black text-sky-600">{kpis.todayOqlPct === null ? '—' : `${kpis.todayOqlPct}%`}</div>
             </div>
-            <div>
+            {!lockedFloor && <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Pass Rate (Week)</div>
               <div className="text-2xl font-black text-emerald-600">
                 {latestWeeklyRecord?.bsPassRatePct != null ? `${latestWeeklyRecord.bsPassRatePct.toFixed(1)}%` : '—'}
               </div>
               <div className="text-[10px] text-slate-400 font-semibold">Tgt: 100%</div>
-            </div>
+            </div>}
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Defects Pending</div>
               <div className="text-2xl font-black text-red-600">{kpis.defectsPending} pcs</div>

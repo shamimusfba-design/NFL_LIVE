@@ -21,8 +21,8 @@ interface Props {
   finishing: FinishingFloorSummary[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
   audits: { done: number; passed: number; failed: number };
-  /** Oldest week first */
-  weekly: WeeklyQualityRecord[];
+  /** Oldest week first. null = this person sees one floor only, and the weekly figure is the whole factory's. */
+  weekly: WeeklyQualityRecord[] | null;
   incidents: IncidentRecord[];
   todayIso: string;
   onOpenLine: (line: LinePerformanceSummary) => void;
@@ -122,7 +122,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
 
   const [weekMetric, setWeekMetric] = useState<'OQL' | 'Pass rate'>('OQL');
   // ---------- weekly inspection ----------
-  const weeks = weekly.slice(-6);
+  const weeks = (weekly || []).slice(-6);
   const lastWeek = weeks[weeks.length - 1];
   const weekAge = lastWeek ? Math.round((Date.parse(todayIso) - Date.parse(lastWeek.weekStartIso)) / 86400000) : 0;
   const weekName = (w: WeeklyQualityRecord) => w.weekKey.replace(/^\d{4}-/, '');
@@ -236,7 +236,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
         )}
       </div>
 
-      <Row size={2.15} columns={columns('minmax(0, 2.1fr) minmax(0, 1.45fr) minmax(0, 1.4fr) minmax(0, 1.4fr)')}>
+      <Row size={2.15} columns={columns(`minmax(0, 2.1fr) minmax(0, 1.45fr) minmax(0, 1.4fr)${weekly ? ' minmax(0, 1.4fr)' : ''}`)}>
         <div className="ltv-panel fov-flow">
           <h2>Finishing balance</h2>
           <div>
@@ -263,7 +263,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
             )}
           </div>
         </div>
-        <div className="fov-weekly">
+        {weekly && <div className="fov-weekly">
           {weekMetric === 'OQL'
             ? <TrendChart title={lastWeek ? `Weekly OQL up to ${weekName(lastWeek)}` : 'Weekly OQL'} days={weeks.map(weekName)} mark={OQL_LIMIT} markLabel={`${OQL_LIMIT}%`} format={pc1}
                 empty="No weekly record yet." series={[{ name: 'BS', color: 1, values: weeks.map(w => w.bsOqlPct) }, { name: 'AQC', color: 2, values: weeks.map(w => w.nflAqcPct) }]} />
@@ -272,7 +272,7 @@ export const FloorOverview: React.FC<Props> = ({ place, period, kpis, lines, hou
           <div role="group" aria-label="Weekly figure">
             {(['OQL', 'Pass rate'] as const).map(m => <button key={m} type="button" aria-pressed={weekMetric === m} onClick={() => setWeekMetric(m)}>{m}</button>)}
           </div>
-        </div>
+        </div>}
       </Row>
 
       <NewsTicker news={news} />

@@ -18,13 +18,15 @@ const shift = (iso: string, days: number) => new Date(Date.parse(iso) + days * 8
 interface ExportPanelProps {
   lines: LineMasterItem[];
   floor: FloorId;
+  /** The only floor this person may take, or null for every floor */
+  lockedFloor: FloorId | null;
   /** What the app already holds. The demo account exports only this; everyone else gets the saved records from the cloud. */
   loaded: ExportRecords;
   demo: boolean;
 }
 
 /** One Excel file with every record of the chosen days: targets, production, quality, defects, NPT and more. */
-export const ExportPanel: React.FC<ExportPanelProps> = ({ lines, floor: startFloor, loaded, demo }) => {
+export const ExportPanel: React.FC<ExportPanelProps> = ({ lines, floor: startFloor, lockedFloor, loaded, demo }) => {
   const today = getBangladeshTodayIso();
   const monthStart = `${today.slice(0, 7)}-01`;
   const lastMonthEnd = shift(monthStart, -1);
@@ -45,7 +47,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({ lines, floor: startFlo
 
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   const problem = !(days > 0) ? 'The first day must be before the last day.' : days > MOST_DAYS ? `Choose at most ${MOST_DAYS} days for one file.` : '';
-  const known = FLOORS.some(f => f.id === floor) ? FLOORS : [...FLOORS, { id: floor, label: floor }];
+  const known = lockedFloor ? FLOORS.filter(f => f.id === lockedFloor) : FLOORS.some(f => f.id === floor) ? FLOORS : [...FLOORS, { id: floor, label: floor }];
 
   // A new choice makes the earlier answer about its size worthless.
   useEffect(() => { setLarge(null); setMessage(null); }, [from, to, floor, lineId]);

@@ -3,21 +3,21 @@ import { auditResultOf, hourLabelOfSlot, hourNoOfSlot, nptName, qualityKindOf } 
 
 /**
  * Who is told about a line's problem, when, and with or without the alarm.
- * The line's own people come first. Heads follow when nobody takes it, or when it is serious.
+ * People of a floor hear of their own floor at once. Central people see every floor in their list at once,
+ * and hear the alarm when nobody takes it or when it is serious.
  */
 
 /** What a person answers for. One person can have more than one. */
-export type Duty = 'SUPERVISOR' | 'LINE_QUALITY' | 'QUALITY_CONTROLLER' | 'MAINTENANCE' | 'IE' | 'INPUT' | 'HEAD_PRODUCTION' | 'HEAD_QUALITY' | 'MANAGEMENT';
+export type Duty = 'PRODUCTION' | 'QUALITY' | 'MAINTENANCE' | 'IE' | 'HEAD_PRODUCTION' | 'HEAD_QUALITY' | 'HEAD_IE' | 'MANAGEMENT';
 
 export const DUTY_NAMES: Record<Duty, string> = {
-  SUPERVISOR: 'Production Supervisor',
-  LINE_QUALITY: 'Line Quality',
-  QUALITY_CONTROLLER: 'Quality Controller',
+  PRODUCTION: 'Production',
+  QUALITY: 'Quality',
   MAINTENANCE: 'Maintenance',
   IE: 'IE',
-  INPUT: 'Input',
-  HEAD_PRODUCTION: 'Head of Production',
-  HEAD_QUALITY: 'Head of Quality',
+  HEAD_PRODUCTION: 'Production heads',
+  HEAD_QUALITY: 'Quality heads',
+  HEAD_IE: 'IE heads',
   MANAGEMENT: 'Management'
 };
 
@@ -25,7 +25,7 @@ export const DUTY_NAMES: Record<Duty, string> = {
 export const ALERT_PCT = 10;
 /** A DHU from fewer pieces than this says too little to disturb anybody */
 export const ALERT_MIN_CHECKED = 20;
-/** Minutes without "I am on it" until the alarm sounds a second and last time, and the Head of Production hears of a stoppage */
+/** Minutes without "I am on it" until the alarm sounds a second and last time, and the heads hear it for a stoppage */
 export const REMIND_AFTER_MIN = 10;
 /** Minutes a line stands still until Management hears of it */
 export const MANAGEMENT_AFTER_MIN = 30;
@@ -45,8 +45,13 @@ export interface LineAlert {
   detail: string;
   reportedBy: string;
   takenBy: string | null;
-  /** Minutes after `at` until each duty is told. quiet = only in the list, without the alarm. */
-  tells: Partial<Record<Duty, { after: number; quiet?: boolean }>>;
+  tells: Partial<Record<Duty, Told>>;
+}
+
+/** Minutes after the problem began until it is in the person's list, and until the alarm sounds. null = no alarm. */
+interface Told {
+  after: number;
+  alarm: number | null;
 }
 
 const NPT_DUTY: Record<string, Duty> = {
@@ -54,49 +59,45 @@ const NPT_DUTY: Record<string, Duty> = {
   POWER_FAILURE: 'MAINTENANCE',
   MACHINE_SETTING: 'MAINTENANCE',
   DRYER_CURING: 'MAINTENANCE',
-  QUALITY_PROBLEM: 'QUALITY_CONTROLLER',
-  FABRIC_FAULT: 'QUALITY_CONTROLLER',
-  LINE_BALANCING: 'IE',
-  CHANGEOVER: 'IE',
-  MANPOWER_SHORTAGE: 'IE',
-  INPUT_MATERIAL: 'INPUT',
-  FABRIC_ISSUE: 'INPUT',
-  WAITING_CUT_PANELS: 'INPUT'
+  QUALITY_PROBLEM: 'QUALITY',
+  FABRIC_FAULT: 'QUALITY'
 };
 
-/** Who takes care of a stoppage of this cause: always the line's supervisor, and for most causes one department. */
+/** Who is told of a stoppage at once: the floor's production people and IE always, Maintenance or Quality by its cause. */
 export function nptDuties(category: string): Duty[] {
   const duty = NPT_DUTY[category];
-  return duty ? ['SUPERVISOR', duty] : ['SUPERVISOR'];
+  return duty ? [duty, 'PRODUCTION', 'IE'] : ['PRODUCTION', 'IE'];
 }
 
 export const dutyNames = (duties: Duty[]) => duties.map(d => DUTY_NAMES[d]).join(', ');
 
-type Person = Pick<UserAccount, 'role' | 'designation' | 'department'>;
+type Person = Pick<UserAccount, 'role' | 'designation' | 'department' | 'floor'>;
+
+/** Central people (Admin, Management, GM, Director, heads, finishing) work for every floor. Everybody else belongs to one. */
+export const isCentral = (u: Pick<UserAccount, 'role' | 'floor'>) =>
+  u.role === 'ADMIN' || !u.floor || u.floor === 'Factory' || u.floor === 'All Sewing';
 
 export function dutiesOf(u: Person): Duty[] {
   const name = (u.designation || '').toLowerCase();
   const finishing = /finish|iron|pack/.test(`${name} ${u.department || ''}`.toLowerCase());
   switch (u.role) {
     case 'ADMIN': {
-      const own: Duty[] = /head of production/.test(name) ? ['HEAD_PRODUCTION'] : /head of quality/.test(name) ? ['HEAD_QUALITY'] : [];
+      const own: Duty[] = /head of production|gm \(production|production director/.test(name) ? ['HEAD_PRODUCTION'] : /head of quality|gm \(quality/.test(name) ? ['HEAD_QUALITY'] : [];
       return [...own, 'MANAGEMENT'];
     }
     case 'SUPERVISOR':
-      return finishing ? [] : ['SUPERVISOR'];
+      return finishing ? [] : ['PRODUCTION'];
     case 'QUALITY_REPORTER':
-      if (finishing) return [];
-      return /controller|officer/.test(name) ? ['QUALITY_CONTROLLER'] : ['LINE_QUALITY'];
+      return finishing ? [] : ['QUALITY'];
     case 'MECHANIC':
       return ['MAINTENANCE'];
     case 'IE':
-      return ['IE'];
-    case 'INPUT_MATERIAL':
-      return ['INPUT'];
+      return [isCentral(u) ? 'HEAD_IE' : 'IE'];
     case 'PRODUCTION_MANAGER':
-      return finishing ? [] : ['HEAD_PRODUCTION'];
+      // A PM or APM runs one floor. A GM, a Director or the Head of Production runs them all.
+      return finishing ? [] : [isCentral(u) ? 'HEAD_PRODUCTION' : 'PRODUCTION'];
     case 'QUALITY_MANAGER':
-      return ['HEAD_QUALITY'];
+      return [isCentral(u) ? 'HEAD_QUALITY' : 'QUALITY'];
     case 'MANAGEMENT_VIEW':
       // "Other" people have the same view-only role, but nobody expects them to act.
       return /management/.test(name) && !/^other$/i.test(u.department || '') ? ['MANAGEMENT'] : [];
@@ -115,9 +116,9 @@ function answersForLine(u: UserAccount, lineId: string, floor: string): boolean 
   // A Cutting, Print or Embroidery Supervisor answers for that department only, whatever floor was typed at registration.
   const own = u.role === 'SUPERVISOR' && /cutting|print|embroidery/i.exec(u.designation || '');
   if (own && own[0].toLowerCase() !== floor.toLowerCase()) return false;
+  if (!isCentral(u) && u.floor !== floor) return false;
   const lines = alertLinesOf(u);
-  if (lines) return lines.includes(lineId);
-  return u.role === 'ADMIN' || !u.floor || u.floor === 'Factory' || (u.floor === 'All Sewing' ? /^sew/i.test(floor) : u.floor === floor);
+  return !lines || lines.includes(lineId);
 }
 
 const dhuOf = (q: QualityEntryRecord) => (q.checkedGarments > 0 ? (q.totalDefects / q.checkedGarments) * 100 : 0);
@@ -150,6 +151,8 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
   [...comments].sort((a, b) => b.createdMillis - a.createdMillis)
     .forEach(c => { if (c.text === TAKEN_TEXT) takenBy.set(c.targetId, c.authorName); });
 
+  const now: Told = { after: 0, alarm: 0 };
+  const listed: Told = { after: 0, alarm: null };
   const alerts: LineAlert[] = incidents.filter(i => i.status !== 'RESOLVED').map(i => ({
     key: i.id,
     kind: 'NPT',
@@ -161,9 +164,11 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
     reportedBy: i.reportedBy,
     takenBy: i.status === 'ACKNOWLEDGED' ? i.acknowledgedBy || 'Someone' : null,
     tells: {
-      MANAGEMENT: { after: MANAGEMENT_AFTER_MIN },
-      HEAD_PRODUCTION: { after: REMIND_AFTER_MIN },
-      ...Object.fromEntries(nptDuties(i.category).map(d => [d, { after: 0 }]))
+      MANAGEMENT: { after: MANAGEMENT_AFTER_MIN, alarm: MANAGEMENT_AFTER_MIN },
+      HEAD_PRODUCTION: { after: 0, alarm: REMIND_AFTER_MIN },
+      HEAD_IE: { after: 0, alarm: REMIND_AFTER_MIN },
+      HEAD_QUALITY: NPT_DUTY[i.category] === 'QUALITY' ? { after: 0, alarm: REMIND_AFTER_MIN } : listed,
+      ...Object.fromEntries(nptDuties(i.category).map(d => [d, now]))
     }
   }));
 
@@ -184,18 +189,16 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
       inARow = before !== null && hourNo(q) === before + 1 ? inARow + 1 : 1;
       const hour = hourLabelOfSlot(q.lineId, q.hourSlot);
       const key = alertKeyOf(q);
-      const tells: LineAlert['tells'] = {};
-      const tell = (duties: Duty[], quiet: boolean) => duties.forEach(d => { tells[d] = quiet ? { after: 0, quiet } : { after: 0 }; });
-      if (audit) {
-        const high = oqlOf(q) > ALERT_PCT;
-        tell(['LINE_QUALITY', 'QUALITY_CONTROLLER', 'SUPERVISOR'], false);
-        // The heads hear the second fail of the day. After that they know, so a further one only joins their list.
-        if (high || i >= 1) tell(['HEAD_QUALITY', 'HEAD_PRODUCTION'], !high && i > 1);
-      } else {
-        // From the third bad hour in a row on, everybody knows already.
-        tell(['LINE_QUALITY', 'QUALITY_CONTROLLER', 'SUPERVISOR'], inARow > 2);
-        if (inARow >= 2) tell(['HEAD_QUALITY', 'IE'], inARow > 2);
-      }
+      // The heads hear an OQL above the limit and the second fail of the day. After that they know, so a further one only joins their list.
+      // Of a high DHU they hear the second hour in a row. From the third on everybody knows already.
+      const floorHears = audit || inARow <= 2;
+      const headsHear = audit ? oqlOf(q) > ALERT_PCT || i === 1 : inARow === 2;
+      const tells: LineAlert['tells'] = {
+        QUALITY: floorHears ? now : listed,
+        PRODUCTION: floorHears ? now : listed,
+        HEAD_QUALITY: headsHear ? now : listed,
+        HEAD_PRODUCTION: headsHear ? now : listed
+      };
       alerts.push({
         key,
         kind: audit ? 'AUDIT' : 'DHU',
@@ -216,12 +219,12 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
 }
 
 /** When this person is told of the alert, or null when it is not theirs. */
-export function toldAfter(alert: LineAlert, u: UserAccount): { after: number; quiet: boolean } | null {
+export function toldAfter(alert: LineAlert, u: UserAccount): Told | null {
   if (!answersForLine(u, alert.lineId, alert.floor)) return null;
   const mine = dutiesOf(u).flatMap(d => alert.tells[d] ?? []);
   if (mine.length === 0) return null;
-  const loud = mine.filter(t => !t.quiet);
-  return { after: Math.min(...mine.map(t => t.after)), quiet: loud.length === 0 };
+  const alarms = mine.flatMap(t => t.alarm ?? []);
+  return { after: Math.min(...mine.map(t => t.after)), alarm: alarms.length ? Math.min(...alarms) : null };
 }
 
 /** What is due at once does not wait for the clock: this phone's may be behind the one the entry was typed on. */
@@ -240,7 +243,7 @@ export const alertsFor = (alerts: LineAlert[], u: UserAccount, now: number): Lin
  */
 export function dueAlarms(alert: LineAlert, u: UserAccount, now: number): string[] {
   const told = toldAfter(alert, u);
-  if (!told || told.quiet || alert.takenBy || alert.reportedBy === u.name) return [];
-  const times = told.after === 0 ? [0, REMIND_AFTER_MIN] : [told.after];
+  if (!told || told.alarm === null || alert.takenBy || alert.reportedBy === u.name) return [];
+  const times = told.alarm === 0 ? [0, REMIND_AFTER_MIN] : [told.alarm];
   return times.filter(t => isDue(alert, t, now)).map(t => `${alert.key}#${t}`);
 }

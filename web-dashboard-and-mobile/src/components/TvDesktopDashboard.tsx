@@ -53,6 +53,8 @@ interface TvDesktopDashboardProps {
   live: boolean;
   selectedFloor: FloorId;
   onSelectFloor: (floor: FloorId) => void;
+  /** The one floor this person sees, or null for central people */
+  lockedFloor?: FloorId | null;
   selectedPeriod: PeriodId;
   onSelectPeriod: (p: PeriodId) => void;
   kpis: FloorKpis;
@@ -119,6 +121,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   pageRequest,
   selectedFloor,
   onSelectFloor,
+  lockedFloor = null,
   selectedPeriod,
   onSelectPeriod,
   kpis,
@@ -265,6 +268,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         setCountdown(prev => {
           if (prev > 1) return prev - 1;
           if (isDept) {
+            if (lockedFloor) return interval;
             if (selectedFloor === 'Print') onSelectFloor('Embroidery');
             else if (selectedFloor === 'Embroidery') onSelectFloor('Print');
             return interval;
@@ -281,7 +285,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [interval, page, isDept, selectedFloor]);
+  }, [interval, page, isDept, selectedFloor, lockedFloor]);
 
   const activeLines = useMemo(
     () => lineSummaries.filter(l => l.target > 0 || l.output !== null || l.checkedGarments > 0 || l.auditChecked > 0),
@@ -390,7 +394,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             className="nfl-scroll flex max-w-full items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
             style={{ backgroundColor: WB_THEME.BG, borderColor: WB_THEME.LINE }}
           >
-            {FLOOR_BUTTONS.map(fl => (
+            {(lockedFloor ? [lockedFloor] : FLOOR_BUTTONS).map(fl => (
               <button
                 key={fl}
                 onClick={() => onSelectFloor(fl)}
@@ -695,7 +699,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         );
       })()}
 
-      {isDept && (
+      {isDept && !lockedFloor && (
         <WbPanel
           title="Weekly Quality Trend (from Week 32)"
           sub={
@@ -975,7 +979,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       {!isDept && page === 'QUALITY' && (
         <div className={`flex-1 flex flex-col ${tvFit ? 'gap-1.5' : 'gap-2'}`}>
           {/* Top 7 Quality KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
+          <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 ${lockedFloor ? 'lg:grid-cols-6' : 'lg:grid-cols-7'}`}>
             {/* 1. Today OQL */}
             <WbTile
               label="Today OQL"
@@ -1030,14 +1034,14 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               compact={tvFit}
             />
 
-            {/* 7. Northern AQC */}
-            <WbTile
+            {/* 7. Northern AQC, for the whole factory */}
+            {!lockedFloor && <WbTile
               label={`${brand} AQC`}
               value={latestWeeklyRecord?.nflAqcPct !== null && latestWeeklyRecord?.nflAqcPct !== undefined ? `${latestWeeklyRecord.nflAqcPct.toFixed(2)}%` : '—'}
               color={oqlColor(latestWeeklyRecord?.nflAqcPct ?? null, kpis.oqlCommitmentPct)}
               sub={latestWeeklyRecord ? `Week ${latestWeeklyRecord.weekKey.replace(/^\d{4}-/, '')}` : 'Weekly AQC benchmark'}
               compact={tvFit}
-            />
+            />}
           </div>
 
           {/* Quality Visuals Row 1: DHU by Line, OQL by Line, Top Defects */}
@@ -1139,8 +1143,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             </WbPanel>
           </div>
 
-          {/* Quality Weekly Trend */}
-          <WbPanel
+          {/* Quality Weekly Trend: one figure for the whole factory, so only for central people */}
+          {!lockedFloor && <WbPanel
             title="Weekly Quality Trend (BSBD QA/QC vs AQC)"
             right={
               <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
@@ -1193,7 +1197,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             ) : (
               <WeeklyBsOqlChart records={sortedWeekly} commitment={kpis.oqlCommitmentPct} compact={tvFit} metric={weeklyMetric} />
             )}
-          </WbPanel>
+          </WbPanel>}
         </div>
       )}
 
@@ -1201,7 +1205,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       {!isDept && page === 'ALL' && (
         <FloorOverview
           place={FLOOR_LABEL[selectedFloor]} period={selectedPeriod} kpis={kpis} lines={lineSummaries} hours={hourlySeries} finishing={finishing}
-          topDefects={topDefects} audits={auditPassStats} weekly={sortedWeekly} todayIso={todayW} onOpenLine={openLine} zoom={fitScale}
+          topDefects={topDefects} audits={auditPassStats} weekly={lockedFloor ? null : sortedWeekly} todayIso={todayW} onOpenLine={openLine} zoom={fitScale}
           incidents={allIncidents.filter(i => floorMatches(i.floor, selectedFloor) && (i.status !== 'RESOLVED' || CalcForPeriod.isDateInPeriod(dhakaDate(i.startTimeMillis), todayW, selectedPeriod)))}
         />
       )}

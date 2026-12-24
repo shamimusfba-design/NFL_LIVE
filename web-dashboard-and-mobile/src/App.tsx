@@ -3,6 +3,7 @@ import { CloudState, isLimitError, limitResetText } from './services/cloudWatch'
 import { ManyReads } from './services/cloudShelf';
 import {
   FloorId,
+  PhysicalFloor,
   PeriodId,
   UserAccount,
   LineTargetConfig,
@@ -77,7 +78,7 @@ import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
 import { LineAlertPopups, MyAlerts } from './components/LineAlerts';
-import { alertsFor, dutiesOf, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
+import { alertsFor, dutiesOf, isCentral, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
 import { unlockAlarmOnTouch } from './services/alarmSound';
 import { applySavedLines, withAddedLines } from './services/lineList';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
@@ -131,7 +132,7 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
  * People who are called to a line start on their alerts on a phone. That page reads only the problems,
  * so many of them can keep it open all day without using up the free cloud limit.
  */
-const startsAtAlerts = (u: UserAccount) => ['SUPERVISOR', 'MECHANIC', 'INPUT_MATERIAL'].includes(u.role) && dutiesOf(u).length > 0;
+const startsAtAlerts = (u: UserAccount) => ['SUPERVISOR', 'MECHANIC'].includes(u.role) && dutiesOf(u).length > 0;
 
 export default function App() {
   const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
@@ -205,7 +206,11 @@ export default function App() {
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'TV' : 'MOBILE'
   );
 
-  const [selectedFloor, setSelectedFloor] = useState<FloorId>('Sew 2');
+  // A person of one floor sees that floor and no other, on every page. Central people choose.
+  const lockedFloor = currentUser?.floor && !isCentral(currentUser) ? (currentUser.floor as PhysicalFloor) : null;
+  const myFloorOk = (floor: string) => !lockedFloor || floor === lockedFloor;
+  const [chosenFloor, setSelectedFloor] = useState<FloorId>('Sew 2');
+  const selectedFloor = lockedFloor ?? chosenFloor;
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodId>('Today');
   // A screen that is never switched off goes on to the new day by itself.
   const [todayIso, setTodayIso] = useState(getBangladeshTodayIso);
@@ -231,7 +236,12 @@ export default function App() {
 
   const [targets, setTargets] = useState<LineTargetConfig[]>([]);
   const lines = useMemo(() => withAddedLines(lineList, targets), [lineList, targets]);
-  const lineTvLine = lineTv.lineId ? lines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
+  const myLines = useMemo(() => lines.filter(l => myFloorOk(l.floor)), [lines, lockedFloor]);
+  const lineTvLine = lineTv.lineId ? myLines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
+  // The address of another floor's line opens the dashboard of the person's own floor.
+  useEffect(() => {
+    if (lines.some(l => l.id.toUpperCase() === lineTv.lineId && !myFloorOk(l.floor))) setLineTv(prev => ({ ...prev, lineId: null }));
+  }, [lines, lockedFloor, lineTv.lineId]);
   const [productions, setProductions] = useState<ProductionEntryRecord[]>([]);
   const [allQualities, setQualities] = useState<QualityEntryRecord[]>([]);
   // Every floor figure is end-line DHU plus audits. In-line checks are used only by the entry form and the line TV.
@@ -707,11 +717,6 @@ export default function App() {
       });
     return () => { gone = true; };
   }, [pastWanted, allowMany, pastTry, currentUser?.id, isClientDemo, dashboardOpened]);
-
-  // A person tied to one floor sees only that floor's notifications; Admin and all-floor heads see every floor.
-  const seesAllFloors = !currentUser || currentUser.role === 'ADMIN' || !currentUser.floor || currentUser.floor === 'Factory' || currentUser.floor === 'All Sewing';
-  const myFloorOk = (floor: string) => seesAllFloors || floor === currentUser?.floor;
-  const lockedFloor = !seesAllFloors && currentUser?.floor ? (currentUser.floor as any) : null;
 
   // Open stoppages, failed audits and hours with a high DHU. Who is told, and when, is decided in services/lineAlerts.
   const alerts = useMemo(
@@ -1288,7 +1293,11 @@ export default function App() {
       setMenuOpen(v => !v);
     }
   };
-  const myIncidents = incidents.filter(i => myFloorOk(i.floor));
+  const myIncidents = useMemo(() => incidents.filter(i => myFloorOk(i.floor)), [incidents, lockedFloor]);
+  const myProductions = useMemo(() => productions.filter(p => myFloorOk(p.floor)), [productions, lockedFloor]);
+  const myQualities = useMemo(() => qualities.filter(q => myFloorOk(q.floor)), [qualities, lockedFloor]);
+  // The buyer's weekly result is one figure for the whole factory, so it is for central people.
+  const myWeekly = useMemo(() => (lockedFloor ? [] : weeklyQuality), [weeklyQuality, lockedFloor]);
   const notificationCount = floorAlerts.length;
 
   const latestBannerComment = useMemo(() => {
@@ -1298,10 +1307,10 @@ export default function App() {
       ...floorAlerts.map(a => a.key)
     ]);
     const sorted = [...alertComments]
-      .filter(c => validTargets.size === 0 || validTargets.has(c.targetId))
+      .filter(c => (validTargets.size === 0 && !lockedFloor) || validTargets.has(c.targetId))
       .sort((a, b) => b.createdMillis - a.createdMillis);
     return sorted.length > 0 ? sorted[0] : null;
-  }, [alertComments, incidents, alerts, seesAllFloors, currentUser?.floor]);
+  }, [alertComments, myIncidents, alerts, lockedFloor]);
 
   const describeCommentTarget = (targetId: string): string => {
     if (targetId.startsWith('oql|')) {
@@ -1342,7 +1351,7 @@ export default function App() {
 
   const linePicker = showLinePicker && (
     <LineTvPicker
-      lines={lines}
+      lines={myLines}
       onPick={lineId => { setLineTv(prev => ({ ...prev, lineId })); setShowLinePicker(false); }}
       onClose={() => setShowLinePicker(false)}
     />
@@ -1763,6 +1772,7 @@ export default function App() {
               live={cloudConnected}
               pageRequest={pageRequest}
               selectedFloor={selectedFloor}
+              lockedFloor={lockedFloor}
               onSelectFloor={setSelectedFloor}
               selectedPeriod={selectedPeriod}
               onSelectPeriod={setSelectedPeriod}
@@ -1772,9 +1782,9 @@ export default function App() {
               hourlySeries={hourlySeries}
             departmentSummaries={departmentSummaries}
             finishing={finishing}
-              weeklyQuality={weeklyQuality}
-              productions={productions}
-              qualities={qualities}
+              weeklyQuality={myWeekly}
+              productions={myProductions}
+              qualities={myQualities}
               topDefects={topDefects}
               highestDhuLines={highestDhuLines}
               isDemoMode={isDemoMode}
@@ -1783,7 +1793,7 @@ export default function App() {
                 else handleLoadDemoData();
               }}
               openIncidents={openIncidents}
-              allIncidents={incidents}
+              allIncidents={myIncidents}
               onOpenIncidentPanel={() => setShowIncidentModal(true)}
               onOpenLine={openLinePage}
               onNavigateToReports={() => setShowReportsModal(true)}
@@ -1796,6 +1806,7 @@ export default function App() {
             onToggleTheme={() => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
             pageRequest={pageRequest}
             selectedFloor={selectedFloor}
+            lockedFloor={lockedFloor}
             onSelectFloor={setSelectedFloor}
             selectedPeriod={selectedPeriod}
             onSelectPeriod={setSelectedPeriod}
@@ -1805,9 +1816,9 @@ export default function App() {
             hourlySeries={hourlySeries}
             departmentSummaries={departmentSummaries}
             finishing={finishing}
-            weeklyQuality={weeklyQuality}
-            productions={productions}
-            qualities={qualities}
+            weeklyQuality={myWeekly}
+            productions={myProductions}
+            qualities={myQualities}
             topDefects={topDefects}
             highestDhuLines={highestDhuLines}
             isDemoMode={isDemoMode}
@@ -1816,7 +1827,7 @@ export default function App() {
               else handleLoadDemoData();
             }}
             openIncidents={openIncidents}
-            allIncidents={incidents}
+            allIncidents={myIncidents}
             onOpenIncidentPanel={() => setShowIncidentModal(true)}
             onOpenLine={openLinePage}
           />
@@ -1980,17 +1991,18 @@ export default function App() {
       {/* MODAL 4: REPORTS & CSV EXPORT */}
       {showReportsModal && (
         <ReportsView
-          lines={lines}
-          exportRecords={{ productions, qualities: allQualities, setups: targets, incidents, floorManpower: floorTotals, weekly: weeklyQuality, monthly: monthlyTargets }}
+          lines={myLines}
+          exportRecords={{ productions, qualities: allQualities, setups: targets, incidents, floorManpower: floorTotals, weekly: myWeekly, monthly: monthlyTargets }}
           selectedPeriod={selectedPeriod}
           onSelectPeriod={setSelectedPeriod}
           selectedFloor={selectedFloor}
+          lockedFloor={lockedFloor}
           kpis={floorKpis}
           lineSummaries={lineSummaries}
-          productions={productions}
-          qualities={qualities}
-          weeklyQuality={weeklyQuality}
-          incidents={incidents}
+          productions={myProductions}
+          qualities={myQualities}
+          weeklyQuality={myWeekly}
+          incidents={myIncidents}
           topDefects={topDefects}
           currentUserRole={currentUser.role}
           onDeleteProduction={handleDeleteProduction}
