@@ -13,6 +13,11 @@ on:
       - 'firebase.json'
       - '.firebaserc'
       - '.github/workflows/deploy-firebase-hosting.yml'
+  # A change to the deploy itself: only the key is checked, nothing is published.
+  pull_request:
+    paths:
+      - '.github/workflows/deploy-firebase-hosting.yml'
+      - '.github/scripts/check-firebase-key.mjs'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +28,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-key:
+    # A pull request from a fork gets no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Firebase key
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213 }}
+        run: node .github/scripts/check-firebase-key.mjs
+
   build-and-deploy:
+    needs: check-key
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout current production source
@@ -50,10 +69,6 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213 }}
         run: |
-          if [ -z "$FIREBASE_SA" ]; then
-            echo "::error::Missing GitHub secret FIREBASE_SERVICE_ACCOUNT_NFL_LIVE_72213. Add it in the repository under Settings > Secrets and variables > Actions."
-            exit 1
-          fi
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
           trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
           printf '%s' "$FIREBASE_SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
