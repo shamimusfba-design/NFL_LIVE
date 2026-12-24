@@ -7,7 +7,7 @@ import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
 import { CloudState, limitResetText } from '../services/cloudWatch';
 import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
-import { Count, Donut, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
+import { Count, Donut, Fit, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
 import { NflLogo } from './NflLogo';
 import { PauseButton } from './SlideControl';
 import './LineTv.css';
@@ -53,7 +53,7 @@ export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, no
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
-      <b>{text ?? <Count value={value} format={format} />}</b>
+      <b><Fit text={text ?? format(value)} room={5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
       {note && <small>{note}</small>}
     </div>
     {icon && <Icon name={icon} />}
@@ -146,7 +146,7 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
-      <div className="ltv-plot">
+      <div className={`ltv-plot${rows.length > 8 ? ' ltv-dense' : ''}`}>
         {mark !== null && <div className="ltv-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
         {rows.map((r, i) => (
           <div key={r.no} className="ltv-col">
@@ -202,7 +202,7 @@ const StationSwitch: React.FC<Omit<ListProps, 'stats'>> = ({ station, onStation 
 );
 
 /** A name in a list. One that is longer than its column goes on two smaller lines instead of losing its end. */
-const Name: React.FC<{ text: string; room: number; grow?: number }> = ({ text, room, grow }) => <em className={text.length > room ? 'ltv-long' : undefined} style={{ flexGrow: grow }}>{text}</em>;
+export const Name: React.FC<{ text: string; room: number; grow?: number }> = ({ text, room, grow }) => <em className={text.length > room ? 'ltv-long' : undefined} style={{ flexGrow: grow }}>{text}</em>;
 
 const TopDefects: React.FC<ListProps> = ({ stats, station, onStation, wide }) => {
   const s = stats.stations[station];

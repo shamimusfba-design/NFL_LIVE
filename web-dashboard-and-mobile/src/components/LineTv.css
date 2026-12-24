@@ -327,6 +327,7 @@
   .ltv-stop { flex-wrap: wrap; border-radius: 8px; }
   .ltv-stop .ltv-long { font-size: 15px; line-height: 1.25; }
   .ltv-line .ltv-long { font-size: .88em; }
+  .ltv-stop b:last-child { margin-left: auto; padding-left: 12px; }
   .ltv-stop span { flex-basis: 100%; order: 1; margin: 2px 0 0; white-space: normal; }
   .ltv-slim .ltv-words { flex-direction: column; align-items: flex-start; }
   .ltv-slim .ltv-tile b { padding-left: 0; }
