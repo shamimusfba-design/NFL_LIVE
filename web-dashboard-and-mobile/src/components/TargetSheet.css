@@ -1,38 +1,23 @@
 /* Target Setting: the IE's morning page. Every size is in em, so one font size makes it fit a laptop, a big desktop or a TV. */
-/* The colours are those of theme.css (NFL LIVE colour standard). The code beside each name is the same colour, for as long as that file is missing. */
+/* The colours come from theme.css, which has them for Dark and Light. */
 .tgs {
-  --ink: var(--nfl-text, #0f1a2e); --soft: var(--nfl-text-2, #40506a); --head: var(--nfl-heading, #14284a);
-  --panel: var(--nfl-panel, #fff); --card: var(--nfl-card, #fff); --field: var(--nfl-field, #fff); --rule: var(--nfl-border, #d6dee8); --edge: var(--nfl-field-line, #94a3b8);
-  --bar: var(--nfl-table-head, #e8edf4); --alt: var(--nfl-table-alt, #f6f8fb); --hover: var(--nfl-table-hover, #e8f0fb); --chosen: var(--nfl-table-selected, #dbe8fb); --tab: var(--nfl-nav, #174a85);
-  --accent: var(--nfl-action, #2563eb); --press: var(--nfl-action-hover, #1d4ed8); --blue: var(--nfl-action-ink, #1d4ed8);
-  --ok: var(--nfl-good-ink, #15803d); --wait: var(--nfl-weak-ink, #c2410c); --bad: var(--nfl-bad-ink, #c81e1e);
-  --ok-mark: var(--nfl-good, #22c55e); --wait-mark: var(--nfl-weak, #f97316); --bad-mark: var(--nfl-bad, #ef4444); --idle: var(--nfl-none, #64748b);
-  --actual: var(--nfl-chart-production, #3b82f6); --aim: var(--nfl-chart-target, #64748b); --eff: var(--nfl-chart-efficiency, #0d9488);
-  --lines: var(--nfl-chart-second, #0891b2); --crew: var(--nfl-chart-compare, #7c5ce0); --caution: var(--nfl-chart-warning, #f59e0b);
-  --excellent-fill: var(--nfl-excellent-fill, #1d4ed8); --excellent-on: var(--nfl-excellent-on, #fff); --good-fill: var(--nfl-good-fill, #15803d); --good-on: var(--nfl-good-on, #fff);
-  --fair-fill: var(--nfl-fair-fill, #fff7dc); --fair-on: var(--nfl-fair-on, #7a4f00); --weak-fill: var(--nfl-weak-fill, #c2410c); --weak-on: var(--nfl-weak-on, #fff); --fair-edge: var(--nfl-fair-edge, #e0a100);
-  --bad-fill: var(--nfl-bad-fill, #dc2626); --bad-on: var(--nfl-bad-on, #fff);
-  --ok-bg: var(--nfl-success-bg, #ecfdf5); --ok-ink: var(--nfl-success-text, #065f46); --ok-edge: var(--nfl-success-line, #6ee7b7);
-  --bad-bg: var(--nfl-critical-bg, #fef2f2); --bad-ink: var(--nfl-critical-text, #991b1b); --bad-edge: var(--nfl-critical-line, #fca5a5);
+  --ink: var(--nfl-text); --soft: var(--nfl-text-2); --head: var(--nfl-heading);
+  --panel: var(--nfl-panel); --card: var(--nfl-card); --field: var(--nfl-field); --rule: var(--nfl-border); --edge: var(--nfl-field-line);
+  --bar: var(--nfl-table-head); --alt: var(--nfl-table-alt); --hover: var(--nfl-table-hover); --chosen: var(--nfl-table-selected); --tab: var(--nfl-nav);
+  --accent: var(--nfl-action); --press: var(--nfl-action-hover); --blue: var(--nfl-action-ink);
+  --ok: var(--nfl-good-ink); --wait: var(--nfl-weak-ink); --bad: var(--nfl-bad-ink);
+  --ok-mark: var(--nfl-good); --wait-mark: var(--nfl-weak); --bad-mark: var(--nfl-bad); --idle: var(--nfl-none);
+  --actual: var(--nfl-chart-production); --aim: var(--nfl-chart-target); --eff: var(--nfl-chart-efficiency);
+  --lines: var(--nfl-chart-second); --crew: var(--nfl-chart-compare); --caution: var(--nfl-chart-warning);
+  --excellent-fill: var(--nfl-excellent-fill); --excellent-on: var(--nfl-excellent-on); --good-fill: var(--nfl-good-fill); --good-on: var(--nfl-good-on);
+  --fair-fill: var(--nfl-fair-fill); --fair-on: var(--nfl-fair-on); --weak-fill: var(--nfl-weak-fill); --weak-on: var(--nfl-weak-on); --fair-edge: var(--nfl-fair-edge);
+  --bad-fill: var(--nfl-bad-fill); --bad-on: var(--nfl-bad-on);
+  --ok-bg: var(--nfl-success-bg); --ok-ink: var(--nfl-success-text); --ok-edge: var(--nfl-success-line);
+  --bad-bg: var(--nfl-critical-bg); --bad-ink: var(--nfl-critical-text); --bad-edge: var(--nfl-critical-line);
   --bar-depth: 22%;
   display: flex; flex-direction: column; gap: .75em; padding: .9em 1.1em 1.1em; color: var(--ink); font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums;
 }
-[data-theme='dark'] .tgs {
-  --ink: var(--nfl-text, #f1f5f9); --soft: var(--nfl-text-2, #b6c4d6); --head: var(--nfl-heading, #f1f5f9);
-  --panel: var(--nfl-panel, #111c2d); --card: var(--nfl-card, #172438); --field: var(--nfl-field, #0b1220); --rule: var(--nfl-border, #293b52); --edge: var(--nfl-field-line, #3b5170);
-  --bar: var(--nfl-table-head, #1b2b40); --alt: var(--nfl-table-alt, #152238); --hover: var(--nfl-table-hover, #20344d); --chosen: var(--nfl-table-selected, #1b3b63); --tab: var(--nfl-nav, #174a85);
-  --accent: var(--nfl-action, #2563eb); --press: var(--nfl-action-hover, #1d4ed8); --blue: var(--nfl-action-ink, #60a5fa);
-  --ok: var(--nfl-good-ink, #4ade80); --wait: var(--nfl-weak-ink, #fb923c); --bad: var(--nfl-bad-ink, #f87171);
-  --ok-mark: var(--nfl-good, #22c55e); --wait-mark: var(--nfl-weak, #f97316); --bad-mark: var(--nfl-bad, #ef4444); --idle: var(--nfl-none, #64748b);
-  --actual: var(--nfl-chart-production, #3b82f6); --aim: var(--nfl-chart-target, #64748b); --eff: var(--nfl-chart-efficiency, #14b8a6);
-  --lines: var(--nfl-chart-second, #22d3ee); --crew: var(--nfl-chart-compare, #a78bfa); --caution: var(--nfl-chart-warning, #f59e0b);
-  --excellent-fill: var(--nfl-excellent-fill, #1d4ed8); --excellent-on: var(--nfl-excellent-on, #fff); --good-fill: var(--nfl-good-fill, #15803d); --good-on: var(--nfl-good-on, #fff);
-  --fair-fill: var(--nfl-fair-fill, #33301f); --fair-on: var(--nfl-fair-on, #fcd34d); --weak-fill: var(--nfl-weak-fill, #c2410c); --weak-on: var(--nfl-weak-on, #fff); --fair-edge: var(--nfl-fair-edge, #fbbf24);
-  --bad-fill: var(--nfl-bad-fill, #dc2626); --bad-on: var(--nfl-bad-on, #fff);
-  --ok-bg: var(--nfl-success-bg, #102c26); --ok-ink: var(--nfl-success-text, #6ee7b7); --ok-edge: var(--nfl-success-line, #065f46);
-  --bad-bg: var(--nfl-critical-bg, #351820); --bad-ink: var(--nfl-critical-text, #fca5a5); --bad-edge: var(--nfl-critical-line, #7f1d1d);
-  --bar-depth: 55%;
-}
+[data-theme='dark'] .tgs { --bar-depth: 55%; }
 .tgs-saved { --s: var(--ok); --m: var(--ok-mark); } .tgs-open { --s: var(--wait); --m: var(--wait-mark); } .tgs-wrong { --s: var(--bad); --m: var(--bad-mark); } .tgs-idle { --s: var(--soft); --m: var(--idle); }
 .tgs-icon { width: 1.25em; height: 1.25em; flex: none; }
 .tgs button { min-height: 0; }

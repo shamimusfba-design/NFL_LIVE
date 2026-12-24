@@ -4,7 +4,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0A2558" />
+    <meta name="theme-color" content="#101A2B" />
     <link id="app-manifest" rel="manifest" href="./manifest.webmanifest?v=47" />
     <link id="app-favicon-svg" rel="icon" type="image/svg+xml" href="./icon.svg?v=46" />
     <link id="app-favicon-png" rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=46" />
@@ -32,61 +32,83 @@
     <!-- Tailwind CDN for rapid preview and standalone execution -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
+      // Day values of the pale surfaces, dark letters and thin lines. The night values, and every other colour, are in src/theme.css.
+      var DAY = {
+        bg: {
+          slate: { 50: '248 250 252', 100: '241 245 249', 200: '226 232 240', 300: '203 213 225' },
+          blue: { 50: '239 246 255', 100: '219 234 254', 200: '191 219 254' },
+          sky: { 50: '240 249 255', 100: '224 242 254', 200: '186 230 253' },
+          cyan: { 50: '236 254 255', 100: '207 250 254', 200: '165 243 252' },
+          emerald: { 50: '236 253 245', 100: '209 250 229' },
+          green: { 50: '240 253 244', 100: '220 252 231' },
+          amber: { 50: '255 251 235', 100: '254 243 199', 200: '253 230 138' },
+          orange: { 50: '255 247 237', 100: '255 237 213', 200: '254 215 170' },
+          red: { 50: '254 242 242', 100: '254 226 226' },
+          rose: { 50: '255 241 242', 100: '255 228 230' }
+        },
+        tx: {
+          slate: { 400: '98 113 134', 500: '88 103 125', 600: '71 85 105', 700: '51 65 85', 800: '30 41 59', 900: '15 23 42', 950: '2 6 23' },
+          blue: { 600: '37 99 235', 700: '29 78 216', 800: '30 64 175', 900: '30 58 138', 950: '23 37 84' },
+          sky: { 600: '2 132 199', 700: '3 105 161', 800: '7 89 133', 900: '12 74 110', 950: '8 47 73' },
+          cyan: { 600: '8 145 178', 700: '14 116 144', 800: '21 94 117', 900: '22 78 99', 950: '8 51 68' },
+          emerald: { 600: '5 150 105', 700: '4 120 87', 800: '6 95 70', 900: '6 78 59', 950: '2 44 34' },
+          green: { 600: '22 163 74', 700: '21 128 61', 800: '22 101 52', 900: '20 83 45', 950: '5 46 22' },
+          amber: { 600: '217 119 6', 700: '180 83 9', 800: '146 64 14', 900: '120 53 15', 950: '69 26 3' },
+          orange: { 700: '194 65 12', 900: '124 45 18' },
+          red: { 500: '239 68 68', 600: '220 38 38', 700: '185 28 28', 800: '153 27 27', 900: '127 29 29', 950: '69 10 10' },
+          rose: { 500: '244 63 94', 600: '225 29 72', 700: '190 18 60', 800: '159 18 57', 900: '136 19 55', 950: '76 5 25' }
+        },
+        ln: {
+          slate: { 100: '241 245 249', 200: '226 232 240', 300: '203 213 225', 400: '148 163 184' },
+          blue: { 200: '191 219 254', 300: '147 197 253', 400: '96 165 250' },
+          sky: { 200: '186 230 253', 300: '125 211 252', 400: '56 189 248' },
+          cyan: { 200: '165 243 252', 300: '103 232 249', 400: '34 211 238' },
+          emerald: { 200: '167 243 208', 300: '110 231 183', 700: '4 120 87' },
+          green: { 200: '187 247 208', 300: '134 239 172', 700: '21 128 61' },
+          amber: { 200: '253 230 138', 300: '252 211 77', 400: '251 191 36' },
+          orange: { 200: '254 215 170', 300: '253 186 116', 400: '251 146 60' },
+          red: { 200: '254 202 202', 300: '252 165 165', 400: '248 113 113' },
+          rose: { 200: '254 205 211', 300: '253 164 175', 400: '251 113 133' }
+        }
+      };
+      var themed = function (kind) {
+        var out = {};
+        Object.keys(DAY[kind]).forEach(function (hue) {
+          out[hue] = {};
+          Object.keys(DAY[kind][hue]).forEach(function (step) {
+            out[hue][step] = 'rgb(var(--' + kind + '-' + hue + '-' + step + ', ' + DAY[kind][hue][step] + ') / <alpha-value>)';
+          });
+        });
+        return out;
+      };
+      var nfl = {};
+      ['bg', 'panel', 'card', 'raised', 'hover', 'nav', 'bar', 'mark', 'heading', 'border', 'text', 'action', 'action-hover', 'excellent-fill', 'good-fill', 'fair-fill', 'weak-fill', 'bad-fill', 'none-fill'].forEach(function (name) {
+        nfl[name] = 'var(--nfl-' + name + ')';
+      });
       tailwind.config = {
         theme: {
           extend: {
-            colors: {
-              nflNavy: '#0A2558',
-              nflBlue: '#0D47A1',
-              nflPrimary: '#1976D2',
-              nflCard: '#FFFFFF',
-              nflGreen: '#2E7D32',
-              nflAmber: '#F57F17',
-              nflRed: '#D32F2F',
-              nflCoral: '#FF7043'
-            }
+            // Segoe UI has no 800: a browser takes the very heavy "Black" cut instead. Bold is the heaviest letter of this app.
+            fontWeight: { extrabold: '700', black: '700' },
+            colors: { nfl: nfl, emerald: { 600: '#15803d', 700: '#166534' } },
+            backgroundColor: Object.assign(themed('bg'), { white: 'rgb(var(--bg-white, 255 255 255) / <alpha-value>)' }),
+            textColor: themed('tx'),
+            borderColor: themed('ln'),
+            divideColor: themed('ln')
           }
         }
-      }
+      };
     </script>
     <style>
       body {
         margin: 0;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        background-color: #F1F5F9;
         -webkit-tap-highlight-color: transparent;
       }
+      @media (max-width: 640px) { input, select, textarea { font-size: 16px !important; min-height: 42px } button { min-height: 36px } }
     </style>
-  <style>.nfl-scroll{scrollbar-width:thin;scrollbar-color:#2B4A70 #0E1B2D}.nfl-scroll::-webkit-scrollbar{height:9px}.nfl-scroll::-webkit-scrollbar-track{background:#0E1B2D;border-radius:6px}.nfl-scroll::-webkit-scrollbar-thumb{background:#2B4A70;border-radius:6px}</style>
-<script>try{var q=new URLSearchParams(location.search).get("theme");var d=new URLSearchParams(location.search).get("defaultTheme");var t=(q==="light"||q==="dark")?q:(localStorage.getItem("nfl_theme")||d);if(q==="light"||q==="dark"){localStorage.setItem("nfl_theme",q)}document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}</script>
-<style>
-input,select,textarea{background-color:#ffffff !important;color:#0F172A !important;border-color:#94A3B8;max-width:100%;box-sizing:border-box}
-@media (max-width:640px){input,select,textarea{font-size:16px !important;min-height:42px}button{min-height:36px}}
-:root,[data-theme="dark"]{
-  color-scheme: dark;
-  --wb-bg:#0A1522;--wb-panel:#101E30;--wb-line:#1B2E45;--wb-txt:#EAF0F7;--wb-muted:#8FA3B8;
-  --wb-red:#EF4444;--wb-amber:#F59E0B;--wb-green:#10B981;--wb-blue:#3B82F6;--wb-orange:#F97316;--wb-grey:#7C8B9E;--wb-dim:#334155;
-  --wb-deep:#031225;--wb-red-bg:#3B0A0A;--wb-green-bg:#052E22;--wb-amber-bg:#3B2A00;--wb-orange-bg:#3B1A00;--wb-slate-bg:#0F172A;
-  --shell-side:#0B1A2C;--shell-side-txt:#E2E8F0;--shell-line:#1B2E45;--shell-hover:#12263C;--shell-btn:#12263C;
-  --wb-on-selected:#031225;--wb-on-green:#052E22;--wb-on-amber:#3B2A00;--wb-on-red:#3B0A0A;--wb-on-orange:#3B1A00;--wb-on-grey:#0F172A;
-  --shell-top:rgba(11,26,44,.96);--shell-top-txt:#FFFFFF;--shell-top-btn:#12263C;--shell-top-line:#1B2E45;
-}
-[data-theme="light"]{
-  color-scheme: light;
-  --wb-bg:#EAF1FA;--wb-panel:#FFFFFF;--wb-line:#D3DFEE;--wb-txt:#0F2740;--wb-muted:#4F637B;
-  --wb-red:#EF4444;--wb-amber:#F59E0B;--wb-green:#10B981;--wb-blue:#2563EB;--wb-orange:#F97316;--wb-grey:#64748B;--wb-dim:#94A3B8;
-  --wb-deep:#FFFFFF;--wb-red-bg:#FFFFFF;--wb-green-bg:#FFFFFF;--wb-amber-bg:#FFFFFF;--wb-orange-bg:#FFFFFF;--wb-slate-bg:#FFFFFF;
-  --shell-side:#FFFFFF;--shell-side-txt:#0F2740;--shell-line:#E2E8F0;--shell-hover:#EBF3FD;--shell-btn:#F1F5F9;
-  --wb-on-selected:#FFFFFF;--wb-on-green:#FFFFFF;--wb-on-amber:#FFFFFF;--wb-on-red:#FFFFFF;--wb-on-orange:#FFFFFF;--wb-on-grey:#FFFFFF;
-  --shell-top:rgba(255,255,255,.97);--shell-top-txt:#0F2740;--shell-top-btn:#E6EEF9;--shell-top-line:#D3DFEE;
-}
-body{background:var(--wb-bg)}
-[data-theme="light"] [style*="var(--wb-panel)"]{box-shadow:0 1px 3px rgba(15,39,64,.10),0 6px 16px rgba(15,39,64,.06)}
-[data-theme="light"] body{background:linear-gradient(180deg,#DDE9F8 0%,#F1F6FC 100%)}
-[data-theme="light"] .tv-dashboard-root{background:linear-gradient(180deg,#DDE9F8 0%,#F1F6FC 100%) !important}
-.nfl-scroll{scrollbar-width:thin;scrollbar-color:var(--wb-dim) transparent}
-</style>
-</head>
+    <script>try{var q=new URLSearchParams(location.search).get("theme");var d=new URLSearchParams(location.search).get("defaultTheme");var t=(q==="light"||q==="dark")?q:(localStorage.getItem("nfl_theme")||d);if(q==="light"||q==="dark"){localStorage.setItem("nfl_theme",q)}document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}</script>
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>

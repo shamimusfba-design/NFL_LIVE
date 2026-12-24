@@ -70,7 +70,10 @@ interface Typed {
 const NOTHING: Typed = { drafts: {}, nexts: {}, units: {}, people: {}, added: [] };
 type Part = 'lines' | 'finishing' | 'people';
 /** Going to the dashboard and coming back keeps the unsaved work of this person and day. */
-let kept: { key: string; typed: Typed; floor: PhysicalFloor } | null = null;
+let kept: { key: string; typed: Typed; floor: PhysicalFloor; unsaved: boolean } | null = null;
+const keyOf = (userId: string, date: string) => `${userId} ${date}`;
+/** Typed targets that are not saved yet, also while this person looks at another page. */
+export const hasUnsavedTargets = (userId: string, date: string) => kept?.key === keyOf(userId, date) && kept.unsaved;
 
 const without = <T,>(all: Record<string, T>, gone: (key: string) => boolean) => Object.fromEntries(Object.entries(all).filter(([k]) => !gone(k))) as Record<string, T>;
 
@@ -79,11 +82,10 @@ export const TargetPage: React.FC<Props> = ({ onlyFloor = null, startFloor = 'Se
   const root = useRef<HTMLDivElement>(null);
   // The buyers' demo has made-up records only, so there they are the ones to show.
   const [targets, productions] = useMemo(() => [allTargets, allProductions].map(list => (readOnly ? list.map(r => ({ ...r, isDemo: false })) : list)) as [LineTargetConfig[], ProductionEntryRecord[]], [allTargets, allProductions, readOnly]);
-  const key = `${userId} ${date}`;
+  const key = keyOf(userId, date);
   const [typed, setTyped] = useState<Typed>(() => (kept?.key === key ? kept.typed : NOTHING));
   const [floor, setFloor] = useState<PhysicalFloor>(() => onlyFloor || (kept?.key === key ? kept.floor : startFloor));
   const [part, setPart] = useState<Part>('lines');
-  useEffect(() => { kept = { key, typed, floor }; }, [key, typed, floor]);
   const { drafts, nexts, units, people, added } = typed;
   const change = (what: (t: Typed) => Partial<Typed>) => { setMessage(null); setProblem(null); setTyped(t => ({ ...t, ...what(t) })); };
   const [addingLine, setAddingLine] = useState(false);
@@ -266,13 +268,7 @@ export const TargetPage: React.FC<Props> = ({ onlyFloor = null, startFloor = 'Se
   };
   const unsaved = unsavedOn(floor);
   const unsavedAnywhere = FLOORS.some(f => unsavedOn(f) > 0);
-  // Closing the browser tab would lose what is typed, so the browser asks first.
-  useEffect(() => {
-    if (!unsavedAnywhere || readOnly) return;
-    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', ask);
-    return () => window.removeEventListener('beforeunload', ask);
-  }, [unsavedAnywhere, readOnly]);
+  useEffect(() => { kept = { key, typed, floor, unsaved: unsavedAnywhere && !readOnly }; }, [key, typed, floor, unsavedAnywhere, readOnly]);
 
   const discard = () => {
     const before = typed;

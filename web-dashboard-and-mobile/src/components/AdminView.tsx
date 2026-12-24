@@ -94,7 +94,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   return (
     <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-        <div className="bg-[#002D62] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-nfl-bar text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
               Administrator Master Console & Data Reset
@@ -117,7 +117,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('SETTINGS')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'SETTINGS'
-                ? 'border-[#002D62] text-[#002D62]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -127,7 +127,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('DEMO')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'DEMO'
-                ? 'border-[#002D62] text-[#002D62]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -137,7 +137,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('LINES')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'LINES'
-                ? 'border-[#002D62] text-[#002D62]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -147,20 +147,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('USERS')}
             className={`pb-2.5 px-4 border-b-2 transition flex items-center gap-1.5 ${
               adminTab === 'USERS'
-                ? 'border-[#002D62] text-[#002D62]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
             <span>Users, TV &amp; Device Approvals ({users.length})</span>
             {totalPendingRequests > 0 && (
-              <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
+              <span className="bg-nfl-weak-fill text-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
                 {totalPendingRequests} Pending
               </span>
             )}
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-nfl-bg">
           {actionMessage && (
             <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold rounded-xl shadow-sm">
               {actionMessage}
@@ -387,7 +387,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {pendingDeviceOrTvUsers.length > 0 && (
                 <div className="bg-cyan-50 border border-cyan-300 rounded-xl p-4 space-y-2.5 shadow-sm">
                   <div className="text-xs font-black text-cyan-950">
-                    📺 Pending Smart TV &amp; Device Replacement Requests ({pendingDeviceOrTvUsers.length})
+                    Pending Smart TV &amp; Device Replacement Requests ({pendingDeviceOrTvUsers.length})
                   </div>
                   {pendingDeviceOrTvUsers.map(u => {
                     const parts = (u.rejectionReason || '').split(':');
@@ -402,7 +402,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       >
                         <div>
                           <div className="font-black text-slate-900">
-                            {isTv ? '📺 First-Time Smart TV Login Request' : `📱 Device Request: ${u.name} (${u.id})`}
+                            {isTv ? 'First-Time Smart TV Login Request' : `Device Request: ${u.name} (${u.id})`}
                           </div>
                           <div className="text-[11px] text-slate-600">
                             Device: <b>{devName}</b> ({devId.slice(-8)})

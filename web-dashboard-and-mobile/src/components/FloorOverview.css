@@ -3,6 +3,8 @@
 .fov .ltv-brand { height: calc(var(--u) * 2.2); }
 .fov .ltv-brand b { font-size: calc(var(--u) * 1.7); }
 .fov .ltv-brand em { font-size: calc(var(--u) * 1.35); }
+.fov .ltv-tile .ltv-icon { top: 50%; right: calc(var(--u) * .7); width: calc(var(--u) * 1.9); height: calc(var(--u) * 1.9); transform: translateY(-50%); }
+.fov .ltv-six .ltv-tile .ltv-icon { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); }
 .fov .ltv-tile small { overflow: hidden; text-overflow: ellipsis; }
 .ltv-fit { font-weight: inherit; }
 .fov .ltv-fit { font-size: calc(1em * var(--fit)); }
@@ -13,42 +15,44 @@
 .fov .ltv-progress { bottom: calc(var(--u) * .4); height: calc(var(--u) * .35); }
 
 .fov-focus ol { grid-gap: calc(var(--u) * .25); margin-top: calc(var(--u) * .35); }
-.fov-focus button { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); color: inherit; font-size: calc(var(--u) * 1.2); font-weight: 650; text-align: left; }
+.fov-focus button { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); color: inherit; font-size: calc(var(--u) * 1.2); font-weight: 600; text-align: left; }
 .fov:not(.fov-phone) .fov-focus button { font-size: calc(var(--u) * 1.08); }
 .fov-focus button:hover, .fov-bars button:hover { background: var(--ltv-now); }
 .fov button:focus-visible { outline: 3px solid var(--ltv-txt); outline-offset: -2px; }
-.fov-focus strong { flex: none; min-width: calc(var(--u) * 3); margin-right: calc(var(--u) * .4); padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); text-align: center; font-weight: 800; }
+.fov-focus strong { flex: none; min-width: calc(var(--u) * 3); margin-right: calc(var(--u) * .4); padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); text-align: center; font-weight: 700; }
 .fov-focus em { flex: 1; min-width: 0; overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.fov-focus b { flex: none; font-weight: 800; }
+.fov-focus b { flex: none; font-weight: 700; }
 .fov-focus .fov-longer { font-size: calc(var(--u) * 1.05); line-height: 1.15; }
 
 .fov-lines { flex-shrink: 1; }
 .fov-lines > p { margin: auto; color: var(--ltv-soft); }
-.fov-bars { flex: 1; display: flex; min-height: 0; margin-top: calc(var(--u) * .2); }
+.fov-bars { flex: 1; display: flex; min-height: 0; margin-top: calc(var(--u) * 1.1); }
 .fov-bars button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 0 calc(var(--u) * .15); border-radius: calc(var(--u) * .3); color: inherit; }
 .fov-plot { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 0; border-bottom: 1px solid var(--ltv-soft); }
 .fov-plot .ltv-bar { display: block; width: 66%; }
 .fov-plot .ltv-bar b { white-space: nowrap; }
-.fov-bars strong { margin-top: calc(var(--u) * .2); font-size: calc(var(--u) * 1.15); font-weight: 800; line-height: 1.15; }
-.fov-bars .ltv-pill { min-width: 86%; padding: 0; font-size: calc(var(--u) * 1.05); font-weight: 750; text-align: center; }
+.fov-bars strong { margin-top: calc(var(--u) * .2); font-size: calc(var(--u) * 1.15); font-weight: 700; line-height: 1.15; }
+.fov-bars .ltv-pill { min-width: 86%; padding: 0; font-size: calc(var(--u) * 1.05); font-weight: 700; text-align: center; }
 /* A whole factory of lines: names stand upright so all of them fit without scrolling */
 .fov-many .fov-bars strong { height: calc(var(--u) * 3.2); font-size: calc(var(--u) * .95); writing-mode: vertical-rl; }
 .fov-many .fov-bars .ltv-pill { min-width: 100%; font-size: calc(var(--u) * .68); }
 
 .fov-flow > div { flex: 1; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr); min-height: 0; margin-top: calc(var(--u) * .4); }
 .fov-step { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .5); box-shadow: var(--ltv-raise); text-align: center; }
+.fov .fov-step { background: var(--ltv-card); color: var(--ltv-txt); box-shadow: inset 0 0 0 1px var(--ltv-edge), inset 0 calc(var(--u) * .3) 0 var(--c); }
+.fov-step b { color: var(--ink, var(--ltv-txt)); }
+.fov-step small { color: var(--ltv-soft); }
 .fov-step span { font-size: calc(var(--u) * 1.2); font-weight: 700; }
-.fov-step b { font-size: calc(var(--u) * 2); font-weight: 800; line-height: 1.1; }
-.fov-step small { font-size: calc(var(--u) * .95); font-weight: 650; }
+.fov-step b { font-size: calc(var(--u) * 2); font-weight: 700; line-height: 1.1; }
+.fov-step small { font-size: calc(var(--u) * .95); font-weight: 600; }
 .fov-gap { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; text-align: center; }
-.fov-gap b { font-size: calc(var(--u) * 1.5); font-weight: 800; line-height: 1.1; }
+.fov-gap b { font-size: calc(var(--u) * 1.5); font-weight: 700; line-height: 1.1; }
 .fov-gap small { color: var(--ltv-soft); font-size: calc(var(--u) * .92); font-weight: 600; line-height: 1.15; }
 .fov-gap i { position: relative; width: 78%; height: calc(var(--u) * .3); margin-top: calc(var(--u) * .5); background: var(--ltv-soft); }
 .fov-gap i::after { content: ''; position: absolute; top: 50%; right: calc(var(--u) * -.5); border: calc(var(--u) * .55) solid transparent; border-right: 0; border-left-color: var(--ltv-soft); transform: translateY(-50%); }
 
-/* Hour figures may be wider than their column, so they are centred over it. */
-.fov .ltv-col .ltv-bar b { margin: 0 -50%; font-size: calc(var(--u) * 1); }
-.fov .ltv-dense .ltv-bar b { font-size: calc(var(--u) * .8); letter-spacing: -.02em; }
+.fov .ltv-bar b { font-size: calc(var(--u) * 1.15); }
+.fov .ltv-dense .ltv-bar b { padding: 0; font-size: calc(var(--u) * .95); letter-spacing: -.02em; }
 .fov .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 7.6); }
 
 /* Phone: the same cards one under another */
@@ -76,10 +80,10 @@
 .fov-key { display: flex; flex: none; flex-wrap: wrap; gap: 0 calc(var(--u) * 1); margin-top: calc(var(--u) * .3); font-size: calc(var(--u) * 1); font-weight: 700; }
 .fov-key span { display: flex; align-items: center; white-space: nowrap; }
 .fov-key i { width: calc(var(--u) * .9); height: calc(var(--u) * .9); margin-right: calc(var(--u) * .3); border-radius: calc(var(--u) * .2); }
-.fov-key .fov-dash { width: calc(var(--u) * 1.6); height: 0; border-top: calc(var(--u) * .2) dashed var(--ltv-txt); border-radius: 0; }
+.fov-key .fov-dash { width: calc(var(--u) * 1.6); height: 0; border-top: calc(var(--u) * .2) dashed var(--nfl-target-line); border-radius: 0; }
 .fov-weekly .ltv-col { gap: calc(var(--u) * .15); }
 .fov-weekly .ltv-col > span { position: relative; flex: 0 1 calc(var(--u) * 2.4); min-width: 0; border-radius: calc(var(--u) * .2) calc(var(--u) * .2) 0 0; }
-.fov-weekly .ltv-col b { position: absolute; right: -50%; bottom: 100%; left: -50%; font-size: calc(var(--u) * .95); font-weight: 800; line-height: 1.1; text-align: center; text-shadow: 0 0 3px var(--ltv-panel), 0 0 3px var(--ltv-panel), 0 0 3px var(--ltv-panel); z-index: 2; }
+.fov-weekly .ltv-col b { position: absolute; right: -50%; bottom: 100%; left: -50%; font-size: calc(var(--u) * .95); font-weight: 700; line-height: 1.1; text-align: center; text-shadow: 0 0 3px var(--ltv-panel), 0 0 3px var(--ltv-panel), 0 0 3px var(--ltv-panel); z-index: 2; }
 .fov-phone .fov-weekly { grid-column: 1 / -1; height: calc(var(--u) * 22) !important; }
 .fov-phone .fov-weekly button { padding: calc(var(--u) * .6) calc(var(--u) * 1); font-size: calc(var(--u) * 1.3); }
 .fov-phone .fov-key, .fov-phone .fov-weekly .ltv-col b { font-size: calc(var(--u) * 1.3); }
@@ -109,15 +113,15 @@
 .fov .ltv-brand > span { padding-left: calc(var(--u) * 1); color: var(--ltv-txt); font-size: calc(var(--u) * 1.4); }
 .fov-entered { display: flex; flex: none; align-items: center; margin-left: calc(var(--u) * 1.2); gap: calc(var(--u) * .5); font-size: calc(var(--u) * 1.3); }
 .fov-entered i { color: var(--ltv-soft); font-style: normal; font-weight: 600; }
-.fov-entered strong { padding: calc(var(--u) * .2) calc(var(--u) * .7); border-radius: calc(var(--u) * .4); background: var(--ltv-sign); color: var(--ltv-sign-txt); font-weight: 750; }
+.fov-entered strong { padding: calc(var(--u) * .2) calc(var(--u) * .7); border-radius: calc(var(--u) * .4); background: var(--ltv-sign); color: var(--ltv-sign-txt); font-weight: 700; }
 
 /* Several figures under every bar, with their names at the left end */
 .fov-names { display: flex; flex: 0 0 calc(var(--u) * 7.5); flex-direction: column; min-width: 0; }
 .fov-names .fov-plot { border-color: transparent; }
-.fov-names span:not(.fov-plot) { overflow: hidden; color: var(--ltv-soft); font-size: calc(var(--u) * 1.05); font-weight: 650; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.fov-names span:not(.fov-plot) { overflow: hidden; color: var(--ltv-soft); font-size: calc(var(--u) * 1.05); font-weight: 600; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .fov-bars .ltv-pill + .ltv-pill, .fov-names span + span { margin-top: calc(var(--u) * .22); }
 .fov-many .fov-names span:not(.fov-plot) { height: calc(var(--u) * .74 * 1.15); font-size: calc(var(--u) * .8); line-height: calc(var(--u) * .74 * 1.15); overflow: visible; }
-.fov-mark { position: absolute; right: calc(var(--u) * -.15); left: calc(var(--u) * -.15); z-index: 1; border-top: calc(var(--u) * .18) dashed var(--ltv-txt); }
+.fov-mark { position: absolute; right: calc(var(--u) * -.15); left: calc(var(--u) * -.15); z-index: 1; border-top: calc(var(--u) * .18) dashed var(--nfl-target-line); }
 /* A few tables or machines: their bars stay slim instead of filling the whole width */
 .fov-bars button { max-width: calc(var(--u) * 14); }
 .fov-bars { justify-content: space-around; }
@@ -140,19 +144,20 @@
 .fov-table > div { overflow: auto; border-radius: calc(var(--u) * .4); }
 .fov-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: calc(var(--u) * 1.15); }
 .fov-table th, .fov-table td { padding: calc(var(--u) * .32) calc(var(--u) * .3); text-align: center; white-space: nowrap; }
-.fov-table td, .fov-table tbody th { border-bottom: 1px solid var(--ltv-line); font-weight: 650; }
-.fov-table thead th { background: #30465f; color: #fff; font-size: calc(var(--u) * 1); font-weight: 650; line-height: 1.1; white-space: normal; }
-.fov-table thead .fov-made { background: #3d3a8c; } .fov-table thead .fov-quality { background: #6b35c2; } .fov-table thead .fov-repair { background: #8d2878; }
+.fov-table td, .fov-table tbody th { border-bottom: 1px solid var(--ltv-line); font-weight: 600; }
+.fov-table thead th { background: var(--nfl-table-head); color: var(--ltv-soft); box-shadow: inset 0 2px 0 var(--ltv-line); font-size: calc(var(--u) * 1); font-weight: 600; line-height: 1.1; white-space: normal; }
+.fov-table thead .fov-made { box-shadow: inset 0 2px 0 var(--nfl-chart-production); } .fov-table thead .fov-quality { box-shadow: inset 0 2px 0 var(--nfl-chart-quality); } .fov-table thead .fov-repair { box-shadow: inset 0 2px 0 var(--nfl-chart-warning); }
 .fov-table th:first-child { position: sticky; left: 0; z-index: 1; padding-left: calc(var(--u) * .8); text-align: left; }
-.fov-table tbody th { background: var(--ltv-panel); font-weight: 800; }
+.fov-table tbody th { background: var(--nfl-table-row); font-weight: 700; }
+.fov-table tbody tr:nth-child(even) > * { background: var(--nfl-table-alt); }
 .fov-table tbody tr[class], .fov-free .fov-table tbody tr { cursor: pointer; }
-.fov-free .fov-table tbody tr:hover > * { background: var(--ltv-now); }
+.fov-free .fov-table tbody tr:hover > * { background: var(--nfl-table-hover); }
 .fov-table th button { min-height: 0; color: inherit; font: inherit; }
-.fov-table tfoot > tr > * { background: var(--ltv-total); font-weight: 800; }
+.fov-table tfoot > tr > * { background: var(--ltv-total); font-weight: 700; }
 .fov-table .fov-item { text-align: left; }
 .fov-unit { align-items: center; justify-content: center; background: rgba(3, 10, 24, .72) !important; }
 .fov-unit > .fov-table { flex: 0 1 auto; width: min(100%, 60em); max-height: 100%; padding: calc(var(--u) * 1.2); overflow: auto; }
-.fov-unit .fov-table h2 button { min-height: 44px; padding: 0 18px; border-radius: 8px; background: #1a62d6; color: #fff; font-size: 15px; font-weight: 800; }
+.fov-unit .fov-table h2 button { min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--ltv-accent); color: #fff; font-size: 15px; font-weight: 700; }
 .fov-unit .fov-table > div { flex: none; margin: calc(var(--u) * .8) 0; }
 .fov-unit .fov-table p { margin: calc(var(--u) * .3) 0; line-height: 1.5; }
 .fov-unit .fov-table p .ltv-pill { min-width: 0; padding: 0 .5em; }
