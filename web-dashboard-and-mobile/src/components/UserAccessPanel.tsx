@@ -58,11 +58,12 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
     setShowResetPw(false);
     setResetNotice(null);
   };
-  const floorLines = (u: UserAccount) =>
-    lines.filter(l => l.isActive && !isFinishingUnit(l.id) && (!u.floor || u.floor === 'Factory' || u.floor === 'All Sewing' || l.floor === u.floor));
-  const lineButtons = (u: UserAccount, chosen: string[], choose: (ids: string[]) => void) => (
+  /** Iron and packing can be opened for entry like a line, but they raise no line alerts. */
+  const floorLines = (u: UserAccount, withUnits: boolean) =>
+    lines.filter(l => l.isActive && (withUnits || !isFinishingUnit(l.id)) && (!u.floor || u.floor === 'Factory' || u.floor === 'All Sewing' || l.floor === u.floor));
+  const lineButtons = (u: UserAccount, chosen: string[], choose: (ids: string[]) => void, withUnits = false) => (
     <div className="mt-2 flex flex-wrap gap-1.5">
-      {floorLines(u).map(l => {
+      {floorLines(u, withUnits).map(l => {
         const on = chosen.includes(l.id);
         return (
           <button key={l.id} type="button" aria-pressed={on} onClick={() => choose(on ? chosen.filter(x => x !== l.id) : [...chosen, l.id])}
@@ -228,7 +229,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                       <input type="checkbox" checked={lineSel === null} onChange={e => setLineSel(e.target.checked ? null : [])} />
                       All lines of their floor
                     </label>
-                    {lineSel !== null && lineButtons(u, lineSel, setLineSel)}
+                    {lineSel !== null && lineButtons(u, lineSel, setLineSel, true)}
                   </div>
                   <div>
                     <div className="text-xs font-black text-slate-800">
