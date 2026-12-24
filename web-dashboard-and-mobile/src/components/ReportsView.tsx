@@ -19,7 +19,7 @@ import {
   lineDisplayName
 } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
-import { WeeklyBsOqlChart } from './TvDesktopDashboard';
+import { WeeklyBsOqlChart } from './WeeklyBsOqlChart';
 import { ExportPanel } from './ExportPanel';
 import { ExportRecords } from '../services/exportData';
 import { downloadFile } from '../services/excelFile';

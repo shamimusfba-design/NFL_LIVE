@@ -1,5 +1,6 @@
 import React from 'react';
 import type { FloorId, PeriodId } from '../types';
+import { SlideControl, useSlides } from './SlideControl';
 
 const PERIODS: PeriodId[] = ['Today', 'Yesterday', 'Week', 'Month'];
 
@@ -16,6 +17,8 @@ interface Props<Page extends string> {
   /** How many lines are in each state. Empty when the period is not today. */
   counts: Array<{ label: string; count: number; color: string; text: string }>;
   live: boolean;
+  /** The pages can change by themselves, once somebody starts it */
+  slides: ReturnType<typeof useSlides>;
 }
 
 const box = { backgroundColor: 'var(--wb-bg)', borderColor: 'var(--wb-line)', color: 'var(--wb-txt)' };
@@ -33,7 +36,7 @@ function Choice<T extends string>({ label, value, options, onPick }: { label: st
 }
 
 /** The dashboard's filters on a phone: floor and period, then the page, then how the lines are doing. */
-export function PhoneFilters<Page extends string>({ floors, floor, onFloor, period, onPeriod, pages, page, onPage, counts, live }: Props<Page>) {
+export function PhoneFilters<Page extends string>({ floors, floor, onFloor, period, onPeriod, pages, page, onPage, counts, live, slides }: Props<Page>) {
   return (
     <div className="space-y-2 rounded-xl border p-2" style={{ backgroundColor: 'var(--wb-panel)', borderColor: 'var(--wb-line)' }}>
       <div className="flex items-center gap-2">
@@ -41,9 +44,6 @@ export function PhoneFilters<Page extends string>({ floors, floor, onFloor, peri
           ? <Choice label="Floor" value={floor} options={floors} onPick={onFloor} />
           : <span className="flex h-11 min-w-0 flex-1 items-center rounded-lg border px-3 text-base font-black" style={box}>{floors[0]?.label}</span>}
         <Choice label="Period" value={period} options={PERIODS.map(p => ({ id: p, label: p }))} onPick={onPeriod} />
-        <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs font-black" style={{ color: live ? 'var(--wb-green)' : 'var(--wb-amber)' }}>
-          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'currentColor' }} />{live ? 'Live' : 'Not live'}
-        </span>
       </div>
       {pages.length > 0 && (
         <div className="flex rounded-lg border p-0.5" style={box}>
@@ -54,6 +54,12 @@ export function PhoneFilters<Page extends string>({ floors, floor, onFloor, peri
           ))}
         </div>
       )}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex shrink-0 items-center gap-1.5 px-1 text-sm font-black" style={{ color: live ? 'var(--wb-green)' : 'var(--wb-amber)' }}>
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'currentColor' }} />{live ? 'Live' : 'Not live'}
+        </span>
+        <SlideControl slides={slides} tall />
+      </div>
       {counts.length > 0 && (
         <div className="flex gap-1.5">
           {counts.map(c => (

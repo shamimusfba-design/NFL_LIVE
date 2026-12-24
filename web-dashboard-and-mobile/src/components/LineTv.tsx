@@ -9,6 +9,7 @@ import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT
 import { LineTvTicker } from './LineTvTicker';
 import { Count, Donut, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
 import { NflLogo } from './NflLogo';
+import { PauseButton } from './SlideControl';
 import './LineTv.css';
 
 export type LineTvMode = 'BOTH' | 'PRODUCTION' | 'QUALITY';
@@ -149,7 +150,7 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
           <div key={r.no} className="ltv-col">
             {ghost && (r.target ?? mark) !== null && <div className="ltv-ghost" style={{ height: `${((r.target ?? mark)! / top) * 100}%` }} />}
             {r.value !== null && (
-              <div className={`ltv-bar ltv-${r.tone || 'slate'}`} style={{ height: `${(r.value / top) * 100}%`, animationDelay: `${0.25 + i * 0.07}s` }}>
+              <div className={`ltv-bar ltv-${r.tone || 'slate'}${r.value / top < 0.16 ? ' ltv-low' : ''}`} style={{ height: `${(r.value / top) * 100}%`, animationDelay: `${0.25 + i * 0.07}s` }}>
                 {rows.length <= 10 && <b>{format(r.value)}</b>}
               </div>
             )}
@@ -427,8 +428,18 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   );
 };
 
+/** The last hour entered today by production, quality and audit. Steps without an entry are left out. */
+const lastHours = (s: LineTvStats) => ([
+  ['Output', h => h.reported],
+  ['QC', h => h.checkedIn || h.dhuPct.INLINE !== null],
+  ['Audit', h => h.audit !== null]
+] as Array<[string, (h: LineHourRow) => boolean]>).flatMap(([what, has]) => {
+  const last = s.hours.filter(has).pop();
+  return last ? [{ what, hour: last.label }] : [];
+});
+
 /** Factory name, the line, its job and today's plan. The factory name is left out of client demos. */
-export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec }) => (
+export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number; /** Stops or starts the change of slides */ onPause?: () => void }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec, onPause }) => (
   <>
     <div className="ltv-brand">
       <NflLogo size={30} demoMode={demo} />
@@ -436,6 +447,7 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
       {!demo && <em>Clothing the World in Style</em>}
       {notice && <span className="ltv-offline" role="status">{notice}</span>}
       <span>{place}</span>
+      {onPause && <PauseButton className={`ltv-pause${slideSec > 0 ? '' : ' ltv-paused'}`} running={slideSec > 0} note={slideSec > 0 ? `${slideSec} s` : undefined} onClick={onPause} />}
       <b className="ltv-clock">{clock}</b>
     </div>
     <header className="ltv-head">
@@ -446,13 +458,19 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
         {stats?.item && <div className="ltv-fact"><span>Item</span><b>{stats.item}</b></div>}
         {stats?.jobSmv && <div className="ltv-fact ltv-firm"><span>SMV</span><b>{stats.jobSmv}</b></div>}
         {stats?.manpower && <div className="ltv-fact ltv-firm"><span>Manpower</span><b>{stats.manpower}</b></div>}
-        {stats && (
+        {stats && !stats.nextJob && <div className="ltv-fact ltv-firm ltv-next"><span>Next job</span><b>Not set</b></div>}
+        {stats?.nextJob && (
           <div className="ltv-next">
-            <div><span>Next job</span><b>{stats.nextJob?.jobNo || 'Not set'}</b></div>
-            {stats.nextJob && <div><b className="ltv-next-item">{stats.nextJob.item || 'Item not set'}</b><b>{stats.nextJob.orderQty ? `${num(stats.nextJob.orderQty)} pcs` : 'Qty not set'}</b></div>}
+            <div><span>Next job</span><b>{stats.nextJob.jobNo || 'Not set'}</b></div>
+            <div><b className="ltv-next-item">{stats.nextJob.item || 'Item not set'}</b><b>{stats.nextJob.orderQty ? `${num(stats.nextJob.orderQty)} pcs` : 'Qty not set'}</b></div>
           </div>
         )}
-        {stats && <div className="ltv-fact ltv-firm ltv-plan"><span>Planned today</span><b>{stats.hasTargetToday ? `${stats.plannedHours} hours` : 'Not set'}</b></div>}
+        {stats && (
+          <div className="ltv-fact ltv-firm ltv-plan ltv-upto">
+            <span>{stats.hasTargetToday ? `Entered up to, of ${stats.plannedHours} hours planned` : 'Entered up to, plan not set'}</span>
+            <div>{lastHours(stats).length === 0 ? <b>No entry yet</b> : lastHours(stats).map(h => <b key={h.what}>{h.what} {h.hour.replace(' hr', '')}</b>)}</div>
+          </div>
+        )}
       </div>
       {/* A seam that is sewn across the screen while the slide is up */}
       <div className="ltv-seam" key={seamKey}>
@@ -501,6 +519,11 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     }, slideSec * 1000);
     return () => window.clearTimeout(timer);
   }, [mode, slideSec]);
+
+  // Pause keeps the slide on screen; starting again goes on with the time chosen before.
+  const lastSec = useRef<LineTvSlide>(slideSec || 30);
+  if (slideSec) lastSec.current = slideSec;
+  const togglePause = () => onViewChange(mode, slideSec ? 0 : lastSec.current);
 
   const [data, setData] = useState<LineLiveData | null>(null);
   const [cloud, setCloud] = useState<CloudState>('connecting');
@@ -592,7 +615,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     : offline ? 'No answer from the cloud. This page fills in by itself when the connection is back.' : `Loading line ${line.id}…`;
 
   const header = (
-    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec}
+    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause}
       clock={dhaka({ hour: 'numeric', minute: '2-digit', hour12: true })}
       place={`${line.floor}, ${dhaka({ weekday: 'short', day: 'numeric', month: 'short' })}`} />
   );

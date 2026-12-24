@@ -1,0 +1,313 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { LinePerformanceSummary } from '../types';
+import { nptName, ordinalHr } from '../data/masterData';
+import { isClientDemoSession } from '../data/clientDemo';
+import type { HourlyWallboardBucket } from '../services/calculationEngine';
+import { enteredUpTo } from '../services/enteredHours';
+import { BoardData, FloorFigures, passTone, share, weekName } from '../services/floorFigures';
+import { HourChart, Row, Tile } from './LineTv';
+import { Donut, Gauge, TrendChart } from './LineTvCharts';
+import { News, NewsTicker } from './LineTvTicker';
+import { NflLogo } from './NflLogo';
+import { DHU_LIMIT, OQL_LIMIT, Tone, dhuTone, dhuZones, effVerdict, effZones, itemTone, nptItemTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
+import './LineTv.css';
+import './FloorOverview.css';
+
+/** The parts every page of the dashboard is built from, in the look of the line TV. */
+
+const PARTS = ['ltv-part-1', 'ltv-part-2', 'ltv-part-3', 'ltv-part-4', 'ltv-part-5'];
+
+/** How a page lays out its rows on the screen it is on */
+export interface Layout {
+  phone: boolean;
+  /** Columns side by side on a computer or TV, one under another on a phone */
+  columns: (wide: string) => string;
+  /** Equal tiles, two in a row on a phone */
+  tiles: (count: number) => string;
+}
+const layoutOf = (phone: boolean): Layout => ({
+  phone,
+  columns: wide => (phone ? 'minmax(0, 1fr)' : wide),
+  tiles: count => `repeat(${phone ? 2 : count}, minmax(0, 1fr))`
+});
+
+interface BoardProps {
+  data: BoardData;
+  word: string;
+  /** What has been entered up to which hour. Pages name their own steps, such as Iron and Packing. */
+  entered: Array<{ label: string; hour: string | null }>;
+  news: News[];
+  /** Height of the page in letter units. More rows make smaller letters. */
+  rows?: number;
+  /** The page is as long as its content, for tables */
+  free?: boolean;
+  children: (at: Layout) => React.ReactNode;
+}
+
+/** One page: factory name, how far the entries have come, the content, and the running news. It fills the screen it is on. */
+export const Board: React.FC<BoardProps> = ({ data, word, entered, news, rows = 55, free, children }) => {
+  const { zoom, factory, place } = data;
+  const height = rows + (factory ? 6 : 0);
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ u: 12, height: 600, phone: false });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      // A last call can come in while the page is being closed.
+      if (!el.parentElement) return;
+      const width = el.parentElement.clientWidth;
+      const phone = width < 700;
+      const room = (window.innerHeight - window.scrollY - el.getBoundingClientRect().top) / zoom - 10;
+      // Letters keep a readable size; on a low screen the page scrolls a little instead.
+      const u = phone ? width / 41 : Math.max(10, Math.min(width / 100, room / height));
+      setSize({ u, height: Math.max(room, u * height), phone });
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement!);
+    // A banner that opens above moves this page down.
+    watch.observe(document.body);
+    window.addEventListener('resize', fit);
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit); };
+  }, [zoom, height]);
+
+  const demo = isClientDemoSession();
+  const known = entered.filter(e => e.hour !== null);
+  return (
+    <div ref={box} className={`ltv fov${size.phone ? ' fov-phone' : ''}${free ? ' fov-free' : ''}`} style={{ ['--u' as any]: `${size.u}px`, ...(size.phone || free ? {} : { height: size.height }) }}>
+      <div className="ltv-brand">
+        <NflLogo size={30} demoMode={demo} />
+        <b>{demo ? 'Demo Garments Limited' : 'Northern Fashions Limited'}</b>
+        {!demo && <em>Clothing the World in Style</em>}
+        <span>{place}, {word.toLowerCase()}</span>
+        {data.entered.size > 0 || data.period === 'Today' ? (
+          <div className={`fov-entered${known.map(e => e.label + e.hour).join('').length > 45 ? ' fov-tight' : ''}`}>
+            {known.length === 0 ? <i>Nothing entered yet</i> : <><i>Entered up to</i>{known.map(e => <strong key={e.label}>{e.label} {e.hour}</strong>)}</>}
+          </div>
+        ) : null}
+      </div>
+      {factory && <FactoryRow factory={factory} at={layoutOf(size.phone)} />}
+      {children(layoutOf(size.phone))}
+      <NewsTicker news={news} />
+    </div>
+  );
+};
+
+/** Factory view only: the departments beside sewing, and quality counted over every floor. */
+const FactoryRow: React.FC<{ factory: NonNullable<BoardData['factory']>; at: Layout }> = ({ factory: f, at }) => {
+  const pass = share(f.passed, f.checked);
+  const dhu = share(f.defects, f.checked);
+  const oql = share(f.auditDefective, f.auditChecked);
+  return (
+    <Row size={1} columns={at.tiles(6)} className="ltv-narrow">
+      {f.departments.map(d => (
+        <Tile key={d.name} label={d.name} value={d.units > 0 ? d.output : null} tone={d.output > 0 ? outputTone(d.output, d.target) : ''} onOpen={d.onOpen}
+          note={d.units > 0 ? `of ${num(d.target)}, ${pc(0)(share(d.output, d.target))}` : 'No target set'} />
+      ))}
+      <Tile label="Factory QC pass" value={pass} format={pc1} tone={passTone(pass)} note={f.checked > 0 ? `${num(f.passed)} of ${num(f.checked)}` : 'No entry yet'} />
+      <Tile label="Factory DHU" value={dhu} format={pc2} tone={dhuTone(dhu)} note={f.checked > 0 ? `${num(f.defects)} defects` : 'No entry yet'} />
+      <Tile label="Factory OQL" value={oql} format={pc2} tone={oqlTone(oql)} note={f.auditChecked > 0 ? `${num(f.auditDefective)} of ${num(f.auditChecked)} audited` : 'No audit yet'} />
+    </Row>
+  );
+};
+
+/** The steps a sewing page tells the entry hour of */
+export const enteredInSewing = (d: BoardData) => {
+  const ids = d.lines.map(l => l.lineId);
+  return [
+    { label: 'Output', hour: enteredUpTo(d.entered, ids, 'output') },
+    { label: 'Quality', hour: enteredUpTo(d.entered, ids, 'check') },
+    { label: 'Audit', hour: enteredUpTo(d.entered, ids, 'audit') }
+  ];
+};
+
+export interface Bar {
+  id: string;
+  name: string;
+  value: number | null;
+  /** Drawn as a pale column behind the bar */
+  ghost?: number;
+  tone: Tone;
+  label?: string;
+  /** One figure under the bar for every entry of `rows` */
+  figures: Array<{ text: string; tone: Tone }>;
+  title: string;
+  onOpen: () => void;
+}
+
+/** One bar for every line, and under it the line's other figures as coloured labels. A line opens its own page. */
+export const LineBars: React.FC<{
+  title: string; hint?: string; bars: Bar[]; size: number;
+  /** Names of the figures under the bars. Left out when there is only one, which the title explains. */
+  rows?: string[];
+  mark?: number; markLabel?: string; empty: string;
+}> = ({ title, hint = 'Choose a line to open its page', bars, size, rows, mark, markLabel, empty }) => {
+  const top = Math.max(mark || 0, ...bars.map(b => Math.max(b.ghost || 0, b.value || 0))) * 1.12 || 1;
+  const many = bars.length > 30;
+  const longNames = bars.some(b => b.name.length > 5);
+  return (
+    <div className={`ltv-chart fov-lines${many ? ' fov-many' : ''}${longNames ? ' fov-long' : ''}`} style={{ flex: `${size} 1 0`, ['--figures' as any]: rows?.length ?? 1 }}>
+      <h2>{title}{mark !== undefined ? <span><i />{markLabel}</span> : <span className="fov-hint">{hint}</span>}</h2>
+      {bars.length === 0 ? <p>{empty}</p> : (
+        <div className="fov-bars">
+          {rows && <div className="fov-names"><span className="fov-plot" /><strong>&nbsp;</strong>{rows.map(r => <span key={r}>{r}</span>)}</div>}
+          {bars.map(b => (
+            <button key={b.id} type="button" onClick={b.onOpen} title={b.title}>
+              <span className="fov-plot">
+                {mark !== undefined && <span className="fov-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
+                {b.ghost !== undefined && <span className="ltv-ghost" style={{ height: `${(b.ghost / top) * 100}%` }} />}
+                {b.value !== null && <span className={`ltv-bar ltv-${b.tone || 'slate'}${b.value / top < 0.16 ? ' ltv-low' : ''}`} style={{ height: `${(b.value / top) * 100}%` }}>{!many && b.label && <b>{b.label}</b>}</span>}
+              </span>
+              <strong>{b.name}</strong>
+              {b.figures.map((f, i) => <span key={i} className={`ltv-pill ltv-${f.tone || 'slate'}`}>{many ? f.text.replace('%', '') : f.text}</span>)}
+            </button>
+          ))}
+        </div>
+      )}
+      {bars.length > 6 && <p className="fov-swipe">Swipe the chart to see all {bars.length}</p>}
+    </div>
+  );
+};
+
+/** A line's output before its target, with the share of the target it reached */
+export const outputBar = (l: LinePerformanceSummary, open: (l: LinePerformanceSummary) => void, name = l.lineId): Bar => {
+  const tone = perfTone(l.output === null ? null : l.achievementPct);
+  return {
+    id: l.lineId, name, value: l.output, ghost: l.target, tone, label: num(l.output),
+    figures: [{ text: l.output === null ? '—' : pc(0)(l.achievementPct), tone }],
+    title: `${name}: ${l.output === null ? 'no output entered' : `${num(l.output)} of ${num(l.target)}`}`,
+    onOpen: () => open(l)
+  };
+};
+
+const month = (v: number | null, format: (v: number | null) => string, tone: Tone) => (v === null ? undefined : <span className={`ltv-pill ltv-${tone}`}>Month {format(v)}</span>);
+
+export const EfficiencyGauge: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { kpis: k }, f }) => (
+  <Gauge title={`Efficiency ${f.word.toLowerCase()}`} value={f.efficiency} format={pc1} zones={effZones(f.smv, k.targetEfficiencyPct)} mark={k.targetEfficiencyPct} markLabel={`Target ${pc(0)(k.targetEfficiencyPct)}`}
+    tone={f.effTone(f.efficiency)} verdict={effVerdict(f.smv, f.effTone(f.efficiency))} foot={month(k.monthlyEfficiencyPct, pc1, f.effTone(k.monthlyEfficiencyPct))} />
+);
+export const PerformanceGauge: React.FC<{ title: string; value: number | null }> = ({ title, value }) => (
+  <Gauge title={title} value={value} format={pc1} zones={perfZones} mark={100} markLabel="Target 100%" tone={perfTone(value)} verdict={verdictOf(perfTone(value))} />
+);
+export const DhuGauge: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { kpis: k }, f }) => (
+  <Gauge title={`DHU ${f.word.toLowerCase()}`} value={f.dhu} format={pc2} zones={dhuZones} mark={DHU_LIMIT} markLabel={`Limit ${DHU_LIMIT}%`} tone={dhuTone(f.dhu)} foot={month(k.monthlyDhuPct, pc2, dhuTone(k.monthlyDhuPct))} />
+);
+export const OqlGauge: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { kpis: k }, f }) => (
+  <Gauge title={`OQL ${f.word.toLowerCase()}`} value={k.todayOqlPct} format={pc2} zones={oqlZones} mark={OQL_LIMIT} markLabel={`Limit ${OQL_LIMIT}%`} tone={oqlTone(k.todayOqlPct)} foot={month(k.monthlyOqlPct, pc2, oqlTone(k.monthlyOqlPct))} />
+);
+
+export const NptTile: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { incidents }, f: { lost, stopped, workMinutes } }) => (
+  <Tile label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'}
+    note={stopped.length > 0 ? `${stopped.length} stopped now` : lost === 0 ? 'None entered' : `${incidents.length} ${incidents.length === 1 ? 'stoppage' : 'stoppages'}`} />
+);
+
+/** Causes of lost time, with their part of the whole as a ring. */
+export const NptPanel: React.FC<{ f: FloorFigures }> = ({ f: { causes, lost } }) => (
+  <div className="ltv-panel ltv-npt-ring">
+    {causes.length > 0 && <Donut big={num(lost)} small="min" parts={causes.map((c, i) => ({ name: c.category, value: c.minutes, className: PARTS[i] }))} />}
+    <div className="ltv-list ltv-npt">
+      <h2>Top NPT causes</h2>
+      {causes.length === 0 ? <p>No NPT entered.</p> : (
+        <ol>{causes.map((c, i) => <li key={c.category} className="ltv-line"><i className={PARTS[i]}>{i + 1}</i><em>{nptName(c.category)}</em><b>{num(c.minutes)}</b><b>{pc(0)(share(c.minutes, lost))}</b></li>)}</ol>
+      )}
+    </div>
+  </div>
+);
+
+export const DefectList: React.FC<{ defects: BoardData['topDefects'] }> = ({ defects }) => {
+  const most = Math.max(1, ...defects.map(d => d.count));
+  return (
+    <div className="ltv-list">
+      <h2>Top 5 defects</h2>
+      <div className="ltv-line ltv-line-head"><i /><em>Defect</em><b>Defects</b><b>DHU</b></div>
+      {defects.length === 0 ? <p>No defects entered yet.</p> : (
+        <ol>{defects.slice(0, 5).map((d, i) => (
+          <li key={d.defect} className="ltv-line">
+            <u className={`ltv-${itemTone(d.dhu)}`} style={{ width: `${(d.count / most) * 100}%` }} />
+            <i className={`ltv-${itemTone(d.dhu)}`}>{i + 1}</i><em>{d.defect}</em><b>{num(d.count)}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhu)}`}>{pc2(d.dhu)}</span></b>
+          </li>
+        ))}</ol>
+      )}
+    </div>
+  );
+};
+
+/** Up to five lines worth going to, with the reason. Choosing one opens it. */
+export const FocusList: React.FC<{ title: string; empty: string; items: Array<{ id: string; name: string; what: string; value: string; tone: Tone; onOpen: () => void }> }> = ({ title, empty, items }) => (
+  <div className="ltv-list fov-focus">
+    <h2>{title}</h2>
+    {items.length === 0 ? <p>{empty}</p> : (
+      <ol>{items.slice(0, 5).map(x => (
+        <li key={x.id}><button type="button" onClick={x.onOpen}><strong className={`ltv-${x.tone || 'slate'}`}>{x.name}</strong><em>{x.what}</em><b>{x.value}</b></button></li>
+      ))}</ol>
+    )}
+  </div>
+);
+
+export interface Step { name: string; output: number; target: number }
+
+/** Sewing, iron, packing: what each step made and how many pieces wait between two steps. */
+export const Flow: React.FC<{ title: string; steps: Step[] }> = ({ title, steps }) => (
+  <div className="ltv-panel fov-flow">
+    <h2>{title}</h2>
+    <div>
+      {steps.map((s, i) => {
+        const before = i > 0 ? steps[i - 1] : null;
+        const waiting = before ? before.output - s.output : 0;
+        const tone = s.output > 0 && s.target > 0 ? outputTone(s.output, s.target) : 'slate';
+        return (
+          <React.Fragment key={s.name}>
+            {before && <div className="fov-gap"><b>{num(Math.abs(waiting))}</b><small>{waiting >= 0 ? `waiting for ${s.name.toLowerCase()}` : `more than ${before.name.toLowerCase()}`}</small><i /></div>}
+            <div className={`fov-step ltv-${tone}`}><span>{s.name}</span><b>{num(s.output)}</b><small>{s.target > 0 ? `of ${num(s.target)}, ${pc(0)(share(s.output, s.target))}` : 'No target set'}</small></div>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  </div>
+);
+
+const hourFigure = (count: number) => (v: number | null) => (v !== null && count > 8 && v >= 1000 ? `${(v / 1000).toFixed(1)}k` : num(v));
+
+/** Pieces of every hour. Several days are added together, so their hours are shown without one day's target. */
+export const OutputByHour: React.FC<{ title: string; hours: HourlyWallboardBucket[]; oneDay: boolean }> = ({ title, hours, oneDay }) => (
+  <HourChart ghost={oneDay} title={oneDay ? title : `${title}, all days`} lineLabel="" mark={null} format={hourFigure(hours.length)}
+    rows={hours.map((h, i) => ({ no: i + 1, value: h.output || null, target: oneDay ? h.target : 0, tone: oneDay && h.target > 0 ? outputTone(h.output, h.target) : '' }))} />
+);
+
+/** Pieces that passed the check in every hour, before all pieces checked. */
+export const PassByHour: React.FC<{ hours: HourlyWallboardBucket[] }> = ({ hours }) => (
+  <HourChart ghost title="QC pass by hour, of all checked" lineLabel="" mark={null} format={hourFigure(hours.length)}
+    rows={hours.map((h, i) => ({ no: i + 1, value: h.checked > 0 ? Math.max(0, h.checked - h.defective) : null, target: h.checked, tone: passTone(share(h.checked - h.defective, h.checked)) }))} />
+);
+
+export const QcRing: React.FC<{ title: string; checked: number; passed: number }> = ({ title, checked, passed }) => (
+  <div className="ltv-panel ltv-qc">
+    <h2>{title}</h2>
+    <Donut big={pc1(share(passed, checked))} small="passed" parts={[{ name: 'Passed', value: passed, className: 'ltv-draw-good' }, { name: 'Defective', value: checked - passed, className: 'ltv-draw-bad' }]} />
+    <p><span><i className="ltv-good" />Checked {num(checked)}</span><span><i className="ltv-bad" />Failed {num(checked - passed)}</span></p>
+  </div>
+);
+
+/** The buyer's and our own weekly inspection. OQL and pass rate share one place. */
+export const WeeklyPanel: React.FC<{ weekly: NonNullable<BoardData['weekly']> }> = ({ weekly }) => {
+  const [metric, setMetric] = useState<'OQL' | 'Pass rate'>('OQL');
+  const weeks = weekly.slice(-6);
+  const last = weeks[weeks.length - 1];
+  const oql = metric === 'OQL';
+  return (
+    <div className="fov-weekly">
+      <TrendChart title={`Weekly ${oql ? 'OQL' : 'pass rate'}${last ? ` up to ${weekName(last)}` : ''}`} days={weeks.map(weekName)} mark={oql ? OQL_LIMIT : null} markLabel={oql ? `${OQL_LIMIT}%` : ''} format={pc1} empty="No weekly record yet."
+        series={[
+          { name: 'BS', color: 1, values: weeks.map(w => (oql ? w.bsOqlPct : w.bsPassRatePct ?? null)) },
+          { name: 'AQC', color: 2, values: weeks.map(w => (oql ? w.nflAqcPct : w.nflAqcPassRatePct ?? null)) }
+        ]} />
+      <div role="group" aria-label="Weekly figure">
+        {(['OQL', 'Pass rate'] as const).map(m => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}>{m}</button>)}
+      </div>
+    </div>
+  );
+};
+
+/** "7th", or a dash when the line has nothing entered */
+export const hourWord = (no: number | undefined) => (no ? ordinalHr(no) : '—');

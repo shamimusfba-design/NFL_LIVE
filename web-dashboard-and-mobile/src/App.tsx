@@ -287,7 +287,7 @@ export default function App() {
   const [dismissedCommentId, setDismissedCommentId] = useState<string | null>(null);
   const demoSwitchRef = useRef<(on: boolean) => void>(() => {});
   const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => { try { return localStorage.getItem('nfl_sidebar_hidden') === '1'; } catch { return false; } });
-  const [pageRequest, setPageRequest] = useState<{ page: 'PRODUCTION' | 'QUALITY' | 'ALL' | 'TABLE'; n: number } | undefined>(undefined);
+  const [pageRequest, setPageRequest] = useState<{ page: 'PRODUCTION' | 'QUALITY' | 'FINISHING' | 'ALL' | 'TABLE'; n: number } | undefined>(undefined);
   const [adminStart, setAdminStart] = useState<'DEMO' | 'LINES' | 'USERS' | undefined>(undefined);
   const [showReportsModal, setShowReportsModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
