@@ -142,7 +142,7 @@ export const TrendChart: React.FC<{ title: string; days: string[]; series: Trend
             </div>
             {!single && <div className="ltv-ends">{ends.map(e => <span key={e.s.name} style={{ top: `${e.at - overflow}%` }}><i className={`ltv-fill-${e.s.color}`} />{e.s.name} <b>{format(e.v)}</b></span>)}</div>}
           </div>
-          <div className={`ltv-axis${single ? '' : ' ltv-axis-short'}`}>{days.map(d => <span key={d}>{d}</span>)}</div>
+          <div className={`ltv-axis${single ? '' : ' ltv-axis-short'}`}>{days.map((d, i) => <span key={i}>{d}</span>)}</div>
         </>
       )}
     </div>

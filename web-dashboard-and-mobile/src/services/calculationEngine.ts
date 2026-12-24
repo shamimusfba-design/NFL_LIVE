@@ -500,8 +500,10 @@ export class CalculationEngine {
       const hourlyTarget = tg.length ? tg[0].hourlyTargetPcs : 0;
       const prods = productions.filter(p => p.lineId === unitId && ok(p.isDemo) && inPeriod(p.date));
       const output = prods.reduce((a, p) => a + (p.outputQty || 0), 0);
-      const reportedHours = new Set(prods.map(p => p.hourSlot)).size;
-      const target = reportedHours > 0 ? hourlyTarget * reportedHours : (hourlyTarget > 0 ? hourlyTarget : 0);
+      // Every hour entered counts with the target of its own day, so a week is not measured against one day's hours.
+      const hourlyOn = (date: string) => (tg.find(t => t.date <= date) || tg[tg.length - 1])?.hourlyTargetPcs ?? 0;
+      const reported = Array.from(new Map(prods.map(p => [`${p.date}|${p.hourSlot}`, p.date])).values());
+      const target = reported.length > 0 ? reported.reduce((a, date) => a + hourlyOn(date), 0) : hourlyTarget;
       const maxHour = Math.max(1, ...prods.map(p => hourNoOfSlot(unitId, p.hourSlot) ?? 0));
       const buckets: HourlyWallboardBucket[] = [];
       for (let k = 1; k <= Math.min(15, maxHour); k++) {

@@ -35,7 +35,7 @@ interface MobileDashboardProps {
   onOpenIncidentPanel: () => void;
   onNavigateToReports: () => void;
   onOpenLine: (lineId: string) => void;
-  pageRequest?: { page: 'PRODUCTION' | 'QUALITY' | 'ALL' | 'TABLE'; n: number };
+  pageRequest?: { page: 'PRODUCTION' | 'QUALITY' | 'FINISHING' | 'ALL' | 'TABLE'; n: number };
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
   finishing?: import('../services/calculationEngine').FinishingFloorSummary[];
