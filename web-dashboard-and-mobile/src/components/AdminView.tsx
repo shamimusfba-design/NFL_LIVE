@@ -286,7 +286,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <div className="text-xs font-black text-blue-900 bg-blue-50 px-2 py-1 rounded">
                       {floor}
                     </div>
-                    <div className="grid grid-cols-4 gap-2 p-1">
+                    <div className="grid grid-cols-2 gap-2 p-1 sm:grid-cols-4">
                       {lines
                         .filter(l => l.floor === floor)
                         .map(l => (

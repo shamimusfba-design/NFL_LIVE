@@ -45,6 +45,8 @@
 /* Beside the clock there is room for the notice or the date, not both. */
 .ltv-brand .ltv-offline + span { display: none; }
 .ltv-offline { color: var(--ltv-bad-txt) !important; font-weight: 700; }
+/* The notice needs the slogan's room; the clock stays in sight. */
+.ltv-noticed em { display: none; }
 
 .ltv-firm { flex: none; }
 .ltv-seam { position: absolute; right: 0; bottom: calc(var(--u) * -.42); left: 0; height: calc(var(--u) * .26); overflow: hidden;
@@ -123,10 +125,13 @@
 .ltv-stack { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ltv-stack > * { flex: 1 1 0; }
 .ltv-stack > .ltv-npt { flex-grow: 1.35; }
+.ltv-stack > .ltv-audit-chart { flex-grow: 1.15; }
 .ltv-npt .ltv-line { font-size: calc(var(--u) * 1.2); line-height: 1.1; }
+.ltv-stack > .ltv-npt .ltv-line { font-size: calc(var(--u) * 1.1); line-height: 1; }
+.ltv-line em { line-height: 1.25; }
 .ltv-stack > * + * { margin-top: calc(var(--u) * .6); }
 .ltv-stack .ltv-audits small { display: none; }
-.ltv-stack .ltv-audits b { font-size: calc(var(--u) * 1.2); }
+.ltv-stack .ltv-audits b, .ltv-stack .ltv-audits span { font-size: calc(var(--u) * 1.02); line-height: 1; }
 .ltv-list h2 { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
 .ltv-switch { display: flex; flex: none; background: var(--ltv-line); }
 .ltv-switch button { min-height: 0; padding: calc(var(--u) * .25) calc(var(--u) * .7); border: 0; background: transparent; color: var(--ltv-txt); font: inherit; font-size: calc(var(--u) * 1.05); font-weight: 700; cursor: pointer; }
@@ -155,7 +160,7 @@
 .ltv-gauge { align-items: center; padding-bottom: calc(var(--u) * .45); }
 .ltv-gauge h2 { align-self: stretch; text-align: center; white-space: nowrap; }
 .ltv-gauge svg { flex: 1; min-height: 0; width: 100%; overflow: visible; }
-.ltv-gauge > b { position: relative; margin-top: calc(var(--u) * -2.3); font-size: calc(var(--u) * 2.4); font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.ltv-gauge > b { position: relative; margin-top: calc(var(--u) * -.1); font-size: calc(var(--u) * 2); font-weight: 800; line-height: 1; letter-spacing: -.02em; }
 .ltv-zone, .ltv-dial-back { fill: none; stroke-width: 20; }
 .ltv-dial-back { stroke: var(--ltv-line); stroke-width: 27; }
 .ltv-draw-best { stroke: var(--ltv-best-draw); } .ltv-draw-good { stroke: var(--ltv-good-draw); } .ltv-draw-fair { stroke: var(--ltv-fair-draw); } .ltv-draw-warn { stroke: var(--ltv-warn-draw); } .ltv-draw-bad { stroke: var(--ltv-bad-draw); }
@@ -202,10 +207,10 @@
 .ltv-ends b { margin-left: calc(var(--u) * .4); font-weight: 800; }
 .ltv-ends i { width: calc(var(--u) * .8); height: calc(var(--u) * .8); margin-right: calc(var(--u) * .3); border-radius: 50%; }
 .ltv-axis-short { padding-right: calc(var(--u) * 9.4); }
-.ltv-trend > p { margin: auto; color: var(--ltv-soft); }
+.ltv-trend > p, .ltv-chart > p { margin: auto; color: var(--ltv-soft); }
 .ltv-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-gap: calc(var(--u) * .6); min-height: 0; }
 .ltv-pair > * { min-height: 0; }
-.ltv-dials .ltv-gauge > b { margin-top: calc(var(--u) * -1.9); font-size: calc(var(--u) * 2); }
+.ltv-dials .ltv-gauge > b { margin-top: calc(var(--u) * -.1); font-size: calc(var(--u) * 2); }
 .ltv-dials .ltv-axis { font-size: calc(var(--u) * .95); }
 .ltv-lists .ltv-line { font-size: calc(var(--u) * 1.25); line-height: 1.1; }
 /* The busiest row: gauge, rates and both lists side by side */
@@ -217,8 +222,9 @@
 .ltv-tight .ltv-list h2 { font-size: calc(var(--u) * 1.1); }
 .ltv-tight .ltv-switch button { padding: calc(var(--u) * .25) calc(var(--u) * .4); font-size: calc(var(--u) * .95); }
 .ltv-tight .ltv-line { font-size: calc(var(--u) * 1.15); }
+.ltv-line .ltv-long, .ltv-stop .ltv-long { overflow: visible; font-size: .72em; line-height: .98; white-space: normal; }
 .ltv-tight .ltv-line b { width: calc(var(--u) * 3.4); }
-.ltv-tight .ltv-line b:last-child { width: calc(var(--u) * 4.7); }
+.ltv-tight .ltv-line b:last-child { width: calc(var(--u) * 5.2); }
 .ltv-tight .ltv-line i { width: calc(var(--u) * 1.5); margin-right: calc(var(--u) * .4); }
 .ltv-has-bar .ltv-words { padding-bottom: calc(var(--u) * .8); }
 .ltv-narrow .ltv-has-bar b { font-size: calc(var(--u) * 2.6); }
@@ -247,11 +253,12 @@
 .ltv-table .ltv-idle { color: var(--ltv-soft); font-weight: 500; }
 .ltv-pill { display: inline-block; min-width: 72%; padding: 0 .2em; border-radius: .25em; box-shadow: inset 0 .06em 0 rgba(255, 255, 255, .35), inset 0 -.09em 0 rgba(0, 0, 0, .24); }
 
-.ltv-stop { flex: none; display: flex; align-items: center; padding: calc(var(--u) * .45) calc(var(--u) * 1.1); background: #c92a2a; color: #fff; font-size: calc(var(--u) * 1.7); animation: ltv-alarm 1.4s ease-in-out infinite alternate; }
+.ltv-stop { flex: none; display: flex; align-items: center; height: calc(var(--u) * 2.8); padding: 0 calc(var(--u) * 1.1); background: #c92a2a; color: #fff; font-size: calc(var(--u) * 1.7); animation: ltv-alarm 1.4s ease-in-out infinite alternate; }
 .ltv-stop span { flex: 1; min-width: 0; margin: 0 calc(var(--u) * 1.2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ltv-stop b { font-weight: 800; }
+.ltv-stop b { flex: none; font-weight: 800; }
+.ltv-stop .ltv-long { font-size: calc(var(--u) * 1.2); line-height: 1.1; }
 @keyframes ltv-alarm { to { background: #8f1515; } }
-/* News runs from left to right along the foot of the screen. */
+/* News runs from right to left along the foot of the screen, the way it is read. */
 .ltv-ticker { flex: none; display: flex; align-items: stretch; height: calc(var(--u) * 2.7); background: var(--ltv-panel); border-radius: calc(var(--u) * .55); overflow: hidden; }
 .ltv-key { flex: none; display: flex; align-items: center; padding: 0 calc(var(--u) * .9); background: #30465f; color: #fff; font-size: calc(var(--u) * 1.05); font-weight: 650; }
 .ltv-key span { display: flex; align-items: center; }
@@ -261,28 +268,26 @@
 .ltv-track { position: absolute; top: 0; bottom: 0; left: 0; display: flex; width: max-content; will-change: transform; animation: ltv-news linear infinite; }
 .ltv-track div { display: flex; align-items: center; }
 .ltv-track span { display: flex; align-items: center; margin-right: calc(var(--u) * 3.5); font-size: calc(var(--u) * 1.6); font-weight: 700; white-space: nowrap; }
-@keyframes ltv-news { from { transform: translateX(-50%); } to { transform: translateX(0); } }
+@keyframes ltv-news { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
-.ltv-audits { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-gap: calc(var(--u) * .3); min-height: 0; margin-top: calc(var(--u) * .4); }
+.ltv-audits { flex: 1; display: grid; grid-auto-flow: column; grid-gap: calc(var(--u) * .3); min-height: 0; margin-top: calc(var(--u) * .4); }
 .ltv-audits div { display: flex; align-items: center; flex-wrap: wrap; align-content: center; min-width: 0; min-height: 0; padding: 0 calc(var(--u) * .6); overflow: hidden; border: 1px solid var(--ltv-line); border-radius: calc(var(--u) * .3); }
 .ltv-audits span { font-size: calc(var(--u) * 1.05); font-weight: 650; }
 .ltv-audits b { margin-left: auto; line-height: 1; font-size: calc(var(--u) * 1.35); font-weight: 800; }
 .ltv-audits small { flex-basis: 100%; font-size: calc(var(--u) * .95); font-weight: 600; white-space: nowrap; }
 
-.ltv-note { flex: none; border-radius: calc(var(--u) * .4); padding: calc(var(--u) * .5) calc(var(--u) * 1.1); background: var(--ltv-warn); color: #fff; font-weight: 700; }
+.ltv-note { flex: none; display: flex; align-items: center; height: calc(var(--u) * 2.8); border-radius: calc(var(--u) * .4); padding: 0 calc(var(--u) * 1.1); background: var(--ltv-warn); color: #fff; font-weight: 700; }
 .ltv-wait { margin: auto !important; font-size: calc(var(--u) * 2.4); font-weight: 700; }
 
-/* Controls appear when the remote or mouse is used, then get out of the way. */
-.ltv-controls {
-  position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: 96%; transform: translateX(-50%);
-  background: #0a1a2f; border: 2px solid #ffffff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
-  opacity: 0; pointer-events: none; transition: opacity .2s;
-}
-.ltv-controls.ltv-show { opacity: 1; pointer-events: auto; }
-.ltv-controls button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: #fff; font-size: max(14px, calc(var(--u) * 1.1)); font-weight: 700; cursor: pointer; white-space: nowrap; }
-.ltv-controls button[aria-pressed="true"] { background: #ffffff; color: #0a1a2f; }
+/* The buttons have a row of their own under the news. The page above gets smaller for it, so nothing is ever covered. */
+.ltv-controls { flex: none; display: none; align-items: stretch; justify-content: center; height: var(--bar); overflow-x: auto; overflow-y: hidden; border-radius: calc(var(--u) * .55); background: #0a1a2f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+.ltv-controls.ltv-show { display: flex; }
+.ltv-controls button { flex: none; min-height: 0; padding: 0 .75em; border: 0; background: transparent; color: #fff; font-size: calc(var(--bar) * .4); font-weight: 650; cursor: pointer; white-space: nowrap; }
+.ltv-controls button:hover { background: rgba(255, 255, 255, .16); }
+.ltv-controls button[aria-pressed="true"] { background: #1a62d6; color: #fff; }
 .ltv-controls button:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
-.ltv-gap { width: 2px; margin: 8px 6px; background: rgba(255, 255, 255, .35); }
+.ltv-controls > span:not(.ltv-gap) { flex: none; align-self: center; padding: 0 .3em 0 .5em; color: #b4c6da; font-size: calc(var(--bar) * .36); }
+.ltv-gap { flex: none; width: 1px; margin: calc(var(--bar) * .2) .3em; background: rgba(255, 255, 255, .35); }
 .ltv-quiet { cursor: none; }
 @media (prefers-reduced-motion: reduce) { .ltv *, .ltv-stop { animation: none !important; transition: none !important; } .ltv-sheen { display: none; } }
 
@@ -295,6 +300,7 @@
   .ltv-brand .ltv-clock { margin-left: auto; }
   .ltv-brand .ltv-offline { order: 1; flex-basis: 100%; margin: 4px 0 6px; white-space: normal; line-height: 1.3; }
   .ltv-brand .ltv-offline + span { display: inline; }
+  .ltv-noticed em { display: block; }
   .ltv-wait { margin: 32px 8px !important; font-size: 20px; line-height: 1.4; text-align: center; }
   .ltv-stack { display: block; grid-column: 1 / -1; }
   .ltv-gauge, .ltv-qc { height: 200px; }
@@ -317,17 +323,27 @@
   .ltv-seam { bottom: -5px; }
   .ltv-list { grid-column: 1 / -1; }
   .ltv-tile { min-height: 84px; }
+  .ltv-stop, .ltv-note { height: auto; min-height: 44px; padding: 8px 12px; font-size: 16px; }
+  .ltv-stop { flex-wrap: wrap; border-radius: 8px; }
+  .ltv-stop .ltv-long { font-size: 15px; line-height: 1.25; }
+  .ltv-line .ltv-long { font-size: .88em; }
+  .ltv-stop span { flex-basis: 100%; order: 1; margin: 2px 0 0; white-space: normal; }
+  .ltv-slim .ltv-words { flex-direction: column; align-items: flex-start; }
+  .ltv-slim .ltv-tile b { padding-left: 0; }
   .ltv-row > .ltv-panel { grid-column: 1 / -1; }
-  .ltv-list li { min-height: 34px; }
+  .ltv-list li { min-height: 34px; padding: 3px 0; }
+  .ltv-list ol { grid-template-rows: none; }
+  .ltv-list h2 { flex-wrap: wrap; gap: 6px; }
   .ltv-list li em { white-space: normal; line-height: 1.15; }
   .ltv-table { overflow-x: auto; }
   .ltv-table table { min-width: 860px; }
   .ltv-table tr { height: 36px; }
-  /* One row to swipe, with the way back first, so it never covers the figures */
-  .ltv-controls { position: fixed; left: 8px; right: 8px; bottom: 8px; flex-wrap: nowrap; justify-content: flex-start; width: auto; max-width: none; transform: none; overflow-x: auto; }
-  .ltv-controls button { flex: none; }
+  /* One row to swipe, with the way back first. The end of the page stays free for it. */
+  .ltv { padding-bottom: 60px; }
+  .ltv-controls { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; height: 44px; justify-content: flex-start; border-radius: 0; }
+  .ltv-controls button { font-size: 14px; padding: 0 12px; }
+  .ltv-controls > span:not(.ltv-gap) { font-size: 13px; }
   .ltv-controls button:last-child { order: -1; background: #1a62d6; }
-  .ltv-gap { flex: none; }
 }
 
 /* A tile that opens something, and the day's target of one line */
@@ -349,6 +365,8 @@ button.ltv-tile:focus-visible { outline: 3px solid var(--ltv-txt); outline-offse
 
 /* Pause, always in sight beside the clock */
 .ltv-brand .ltv-pause { display: flex; flex: none; align-items: center; gap: calc(var(--u) * .5); min-height: 0; height: calc(var(--u) * 2.5); margin-left: calc(var(--u) * 1.2); padding: 0 calc(var(--u) * 1); border: 0; border-radius: calc(var(--u) * .5); background: #1a62d6; color: #fff; font-size: calc(var(--u) * 1.4); font-weight: 750; cursor: pointer; }
+.ltv-brand .ltv-back { margin: 0 calc(var(--u) * .9) 0 0; background: #0a1a2f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); }
+.ltv-brand .ltv-back:hover { background: #1a62d6; }
 .ltv-brand .ltv-pause.ltv-paused { background: #ffb020; color: #1c1300; }
 .ltv-brand .ltv-pause svg { width: 1em; height: 1em; border-radius: 0; }
 .ltv-brand .ltv-pause small { font-size: .85em; font-weight: 650; }
@@ -361,7 +379,10 @@ button.ltv-tile:focus-visible { outline: 3px solid var(--ltv-txt); outline-offse
 .ltv-fact:not(.ltv-firm) { min-width: calc(var(--u) * 6); }
 @media (max-width: 767px) and (orientation: portrait) {
   .ltv-brand .ltv-pause { height: 44px; margin: 6px 0 6px auto; padding: 0 16px; font-size: 16px; border-radius: 10px; }
-  .ltv-brand .ltv-clock { margin-left: 12px; }
+  .ltv-brand .ltv-pause { order: -1; }
+  .ltv-brand .ltv-back { order: -2; margin: 6px 0; }
+  /* The two buttons keep a row of their own above the name. */
+  .ltv-brand::after { content: ""; order: -1; flex-basis: 100%; }
   .ltv-upto { flex-basis: 100%; margin-left: 0; padding: 8px 12px; border-left: 0 !important; }
   .ltv-upto div { gap: 14px; }
   .ltv-upto b { font-size: 18px; }

@@ -56,7 +56,7 @@ const SPEED = 6;
 /** Rough width of a letter at the ticker's text size */
 const LETTER = 0.95;
 
-/** News that moves from the left edge to the right. It stays through slide changes, so every item gets its turn. */
+/** News that moves from the right edge to the left, so it reads in order. It stays through slide changes, so every item gets its turn. */
 export const LineTvTicker: React.FC<{ stats: LineTvStats }> = ({ stats }) => <NewsTicker news={useMemo(() => lineNews(stats), [stats])} />;
 
 export const NewsTicker: React.FC<{ news: News[] }> = ({ news }) => {
@@ -64,8 +64,7 @@ export const NewsTicker: React.FC<{ news: News[] }> = ({ news }) => {
   const width = news.reduce((a, n) => a + n.text.length * LETTER + 5, 0);
   // Two equal halves make the loop seamless, so one half must be wider than the screen.
   const copies = Math.max(1, Math.ceil(110 / width));
-  // The right end leads, so the list is turned round to bring the most urgent item in first.
-  const half = Array.from({ length: copies }, () => [...news].reverse()).flat();
+  const half = Array.from({ length: copies }, () => news).flat();
   // Rounded, so a changed digit does not make the text jump.
   const seconds = Math.round((width * copies) / SPEED / 10) * 10 || 10;
   return (

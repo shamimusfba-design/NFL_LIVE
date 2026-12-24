@@ -79,8 +79,8 @@
 .tgs-panel { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
 .tgs-panel > h3 { padding: 7px 12px; background: var(--c); color: #fff; font-size: 14px; font-weight: 900; }
 .tgs-panel > div { padding: 12px; background: var(--tint); }
-.tgs-field { display: block; min-width: 0; }
-.tgs-field span { display: block; overflow: hidden; margin-bottom: 2px; font-size: 11px; font-weight: 700; color: #40506d; text-overflow: ellipsis; white-space: nowrap; }
+.tgs-field { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.tgs-field span { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; line-height: 1.25; color: #40506d; }
 .tgs-field input { width: 100%; height: 40px; padding: 0 8px; border: 1px solid #9fb0cc; border-radius: 8px; background: #fff; font-size: 15px; font-weight: 800; color: #0f1b33; }
 .tgs-card { overflow: hidden; border: 1px solid #b9c4d8; border-radius: 12px; background: #fff; box-shadow: 0 3px 10px rgb(15 27 51 / .08); }
 .tgs-card > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--s); color: #fff; }
