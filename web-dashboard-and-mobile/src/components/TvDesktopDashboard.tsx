@@ -46,8 +46,9 @@ const WB_THEME = {
   DIM: 'var(--wb-dim)'
 };
 
-/** How the lines are doing: strong colours that white text can be read on, by day and by night */
-const STATUS = { GREEN: '#0b7252', AMBER: '#c25518', RED: '#c12535', GREY: '#5e6d80' };
+/** How the lines are doing: by day white on a strong colour, by night the colour itself on a dark ground */
+const state = (name: 'good' | 'warn' | 'bad' | 'none') => ({ backgroundColor: `var(--wb-state-${name})`, color: `var(--wb-state-${name}-txt)` });
+const STATUS = { GREEN: state('good'), AMBER: state('warn'), RED: state('bad'), GREY: state('none') };
 
 interface TvDesktopDashboardProps {
   /** The cloud is answering, so the numbers are up to date */
@@ -289,10 +290,10 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           page={page}
           onPage={setPage}
           counts={selectedPeriod === 'Today' ? [
-            { label: 'On target', count: onTargetCount, color: STATUS.GREEN, text: '#fff' },
-            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER, text: '#fff' },
-            { label: 'Critical', count: farBehindCount, color: STATUS.RED, text: '#fff' },
-            { label: 'No output', count: noOutputCount, color: STATUS.GREY, text: '#fff' }
+            { label: 'On target', count: onTargetCount, color: STATUS.GREEN.backgroundColor, text: STATUS.GREEN.color },
+            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER.backgroundColor, text: STATUS.AMBER.color },
+            { label: 'Critical', count: farBehindCount, color: STATUS.RED.backgroundColor, text: STATUS.RED.color },
+            { label: 'No output', count: noOutputCount, color: STATUS.GREY.backgroundColor, text: STATUS.GREY.color }
           ] : []}
           live={live}
         />
@@ -455,28 +456,28 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           {selectedPeriod === 'Today' ? (
             <>
               <span
-                style={{ backgroundColor: STATUS.GREEN, color: '#fff' }}
+                style={STATUS.GREEN}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{onTargetCount} On Target (≥95%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.AMBER, color: '#fff' }}
+                style={STATUS.AMBER}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{slightBehindCount} Behind (80-95%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.RED, color: '#fff' }}
+                style={STATUS.RED}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{farBehindCount} Critical (&lt;80%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.GREY, color: '#fff' }}
+                style={STATUS.GREY}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>

@@ -392,3 +392,38 @@ button.ltv-tile:focus-visible { outline: 3px solid var(--ltv-txt); outline-offse
   .ltv-upto div { gap: 14px; }
   .ltv-upto b { font-size: 18px; }
 }
+
+/* Night, in the manner of the leading companies' own dark themes: near-black surfaces without a colour cast, one step
+   lighter for what lies on top, and colour only in the figures, never spread over a card. */
+[data-theme="dark"] .ltv {
+  --ltv-bg: #0f1012; --ltv-panel: #1a1b1e; --ltv-raised: #25262a; --ltv-next: #25262a; --ltv-line: #2e3034; --ltv-edge: #26282c; --ltv-txt: #f3f4f6; --ltv-soft: #a4a8b0;
+  --ltv-accent: #2368c9; --ltv-accent-ink: #6ea6ff; --ltv-s1: #5b96f5; --ltv-s2: #22aeaa; --ltv-s3: #9587ef;
+  --ltv-sign: #25262a; --ltv-now: #2a2c31; --ltv-total: #25262a; --ltv-bar-tint: .07; --ltv-column: #434751; --ltv-ghost: rgba(255, 255, 255, .045); --ltv-bad-txt: #ff6f69;
+  --ltv-best-ink: #6ea6ff; --ltv-good-ink: #3dd598; --ltv-fair-ink: #b5e05c; --ltv-warn-ink: #ffaa47; --ltv-bad-ink: #ff6f69;
+  --ltv-best-tint: #283344; --ltv-good-tint: #203b33; --ltv-fair-tint: #343c29; --ltv-warn-tint: #413325; --ltv-bad-tint: #41292b;
+  --ltv-best-draw: #6ea6ff; --ltv-good-draw: #3dd598; --ltv-fair-draw: #b5e05c; --ltv-warn-draw: #ffaa47; --ltv-bad-draw: #ff6f69;
+}
+[data-theme="dark"] .ltv .ltv-best { background: var(--ltv-best-tint); color: var(--ltv-best-ink); }
+[data-theme="dark"] .ltv .ltv-good { background: var(--ltv-good-tint); color: var(--ltv-good-ink); }
+[data-theme="dark"] .ltv .ltv-fair { background: var(--ltv-fair-tint); color: var(--ltv-fair-ink); }
+[data-theme="dark"] .ltv .ltv-warn { background: var(--ltv-warn-tint); color: var(--ltv-warn-ink); }
+[data-theme="dark"] .ltv .ltv-bad { background: var(--ltv-bad-tint); color: var(--ltv-bad-ink); }
+[data-theme="dark"] .ltv .ltv-tile, [data-theme="dark"] .ltv .fov-step { background: var(--ltv-panel); color: var(--ltv-txt); }
+[data-theme="dark"] .ltv .fov-step { background: var(--ltv-raised); }
+[data-theme="dark"] .ltv .ltv-tile::before { display: none; }
+[data-theme="dark"] .ltv .ltv-tile .ltv-icon { color: var(--ltv-soft); opacity: .7; }
+[data-theme="dark"] .ltv .ltv-slate { background: var(--ltv-raised); color: var(--ltv-txt); }
+[data-theme="dark"] .ltv .ltv-tile.ltv-slate { background: var(--ltv-panel); }
+/* A dark orange is brown and a dark red is maroon. So a column is graphite with its status as a bright cap, and a figure in a table wears only the bright letters. */
+[data-theme="dark"] .ltv .ltv-bar { background: var(--ltv-column); color: var(--ltv-txt); border-radius: calc(var(--u) * .15) calc(var(--u) * .15) 0 0; box-shadow: inset 0 calc(var(--u) * .34) 0 var(--ink); }
+[data-theme="dark"] .ltv .ltv-bar b { padding-top: calc(var(--u) * .5); }
+[data-theme="dark"] .ltv .ltv-low b { padding-top: 0; }
+[data-theme="dark"] .ltv .ltv-line u { background: var(--ltv-txt); }
+[data-theme="dark"] .ltv .ltv-line .ltv-pill, [data-theme="dark"] .ltv td .ltv-pill, [data-theme="dark"] .ltv .fov-bars .ltv-pill { background: none; }
+[data-theme="dark"] .ltv .ltv-line i:not([class*="ltv-part-"]), [data-theme="dark"] .ltv .fov-focus strong { background: var(--ltv-column); color: var(--ltv-txt); }
+[data-theme="dark"] .ltv .ltv-key i, [data-theme="dark"] .ltv .ltv-news i, [data-theme="dark"] .ltv .ltv-qc p i { background: var(--ink); }
+[data-theme="dark"] .ltv .ltv-table thead th, [data-theme="dark"] .ltv .fov-table thead th { background: var(--ltv-panel); }
+[data-theme="dark"] .ltv .ltv-switch { background: var(--ltv-raised); border-radius: calc(var(--u) * .3); overflow: hidden; }
+/* Light letters on black look heavier than dark ones on white, so the figures are one weight lighter. */
+[data-theme="dark"] .ltv .ltv-tile b, [data-theme="dark"] .ltv .ltv-gauge > b, [data-theme="dark"] .ltv .fov-step b, [data-theme="dark"] .ltv .ltv-fact b, [data-theme="dark"] .ltv .ltv-table td, [data-theme="dark"] .ltv .ltv-pill, [data-theme="dark"] .ltv .ltv-line b { font-weight: 600; }
+/* end of night */
