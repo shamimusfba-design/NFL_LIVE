@@ -29,6 +29,8 @@ export interface BoardData {
   onOpenLine: (line: LinePerformanceSummary) => void;
   /** The dashboard's own magnification, taken back out of the measured size */
   zoom: number;
+  /** TV fit: the whole page must stay inside the window */
+  fits: boolean;
 }
 
 export interface FactoryStrip {

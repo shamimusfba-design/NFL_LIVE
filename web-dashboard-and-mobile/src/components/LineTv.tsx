@@ -17,14 +17,14 @@ export type LineTvMode = 'BOTH' | 'PRODUCTION' | 'QUALITY';
 const MODES: Array<{ id: LineTvMode; label: string }> = [
   { id: 'PRODUCTION', label: 'Production' },
   { id: 'QUALITY', label: 'Quality' },
-  { id: 'BOTH', label: 'Production and quality' }
+  { id: 'BOTH', label: 'Both' }
 ];
 
 /** Seconds each slide stays up. 0 = the chosen slide stays. */
 export type LineTvSlide = 0 | 30 | 60;
 const SLIDES: Array<{ sec: LineTvSlide; label: string }> = [
-  { sec: 30, label: 'Change every 30 sec' },
-  { sec: 60, label: 'Every 60 sec' },
+  { sec: 30, label: '30 sec' },
+  { sec: 60, label: '60 sec' },
   { sec: 0, label: 'Fixed' }
 ];
 
@@ -141,6 +141,8 @@ const HourTable: React.FC<{ stats: LineTvStats; mode: LineTvMode; height: number
 /** One column per hour, coloured by result, with the target or limit drawn across it. The table beside it holds the same numbers. */
 export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array<{ no: number; value: number | null; tone: Tone; /** This hour's own target, when the hours differ */ target?: number }>; mark: number | null; format: (v: number | null) => string; /** Shows the target as a pale column behind every hour */ ghost?: boolean }> = ({ title, lineLabel, rows, mark, format, ghost }) => {
   const top = Math.max(mark || 0, ...rows.map(r => Math.max(r.value || 0, r.target || 0))) * 1.15 || 1;
+  // Nothing to draw: words say so instead of an empty frame. A chart that has its hours planned keeps them.
+  if (rows.length < 2 && rows.every(r => r.value === null && !r.target)) return <div className="ltv-chart"><h2>{title}</h2><p>No entry yet.</p></div>;
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
@@ -439,9 +441,15 @@ const lastHours = (s: LineTvStats) => ([
 });
 
 /** Factory name, the line, its job and today's plan. The factory name is left out of client demos. */
-export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number; /** Stops or starts the change of slides */ onPause?: () => void }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec, onPause }) => (
+export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number; /** Stops or starts the change of slides */ onPause?: () => void; /** Back to the main page */ onBack?: () => void }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec, onPause, onBack }) => (
   <>
     <div className="ltv-brand">
+      {onBack && (
+        <button type="button" className="ltv-pause ltv-back" onClick={onBack}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5l-7 7 7 7M4 12h16" /></svg>
+          Main page
+        </button>
+      )}
       <NflLogo size={30} demoMode={demo} />
       <b>{demo ? 'Demo Garments Limited' : 'Northern Fashions Limited'}</b>
       {!demo && <em>Clothing the World in Style</em>}
@@ -480,7 +488,13 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
   </>
 );
 
-const unit = () => (typeof window === 'undefined' ? 19.2 : window.innerWidth < 768 && window.innerHeight > window.innerWidth ? 11 : Math.min(window.innerWidth / 100, window.innerHeight / 56.25));
+const isPhone = () => window.innerWidth < 768 && window.innerHeight > window.innerWidth;
+/** Height of the row of buttons: slim for a mouse or remote, a finger wide on a touch screen */
+const barHeight = () => Math.max(window.matchMedia?.('(pointer: coarse)').matches ? 44 : 30, window.innerWidth * 0.02);
+/** Letter size that fits the page into the window, beside the row of buttons when that is shown */
+const unit = (bar: number) => (isPhone() ? 11 : Math.min(window.innerWidth / 100, (window.innerHeight - bar) / 56.25));
+/** Full screen by button, by F11 or on a TV that has no window around the page */
+const fillsScreen = () => Boolean(document.fullscreenElement) || window.innerHeight >= window.screen.height - 4;
 
 export const goFullScreen = () => {
   try {
@@ -528,9 +542,13 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   const [data, setData] = useState<LineLiveData | null>(null);
   const [cloud, setCloud] = useState<CloudState>('connecting');
   const [now, setNow] = useState(() => new Date());
-  const [u, setU] = useState(unit);
   const [isFull, setIsFull] = useState(() => Boolean(document.fullscreenElement));
   const [controls, setControls] = useState(true);
+  // On a phone and in a window the buttons stay in sight. On a full screen they leave after a few seconds and the page takes their place.
+  const [, setWindowSize] = useState('');
+  const showBar = controls || isPhone() || !fillsScreen();
+  const bar = showBar && !isPhone() ? barHeight() : 0;
+  const u = unit(bar);
   const [showTarget, setShowTarget] = useState(false);
   const hideTimer = useRef<number>();
   const todayIso = useMemo(() => getBangladeshTodayIso(), [Math.floor(now.getTime() / 1000)]);
@@ -544,7 +562,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
-    const resize = () => setU(unit());
+    const resize = () => setWindowSize(`${window.innerWidth}x${window.innerHeight}`);
     const full = () => { setIsFull(Boolean(document.fullscreenElement)); resize(); };
     window.addEventListener('resize', resize);
     document.addEventListener('fullscreenchange', full);
@@ -614,14 +632,15 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     ? `Today's free cloud limit is used up. Your internet is fine. This page fills in by itself after ${limitResetText(now.getTime())}.`
     : offline ? 'No answer from the cloud. This page fills in by itself when the connection is back.' : `Loading line ${line.id}…`;
 
+  const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); };
   const header = (
-    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause}
+    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause} onBack={leave}
       clock={dhaka({ hour: 'numeric', minute: '2-digit', hour12: true })}
       place={`${line.floor}, ${dhaka({ weekday: 'short', day: 'numeric', month: 'short' })}`} />
   );
 
   return (
-    <div className={`ltv${controls ? '' : ' ltv-quiet'}`} style={{ ['--u' as any]: `${u}px` }}>
+    <div className={`ltv${showBar ? '' : ' ltv-quiet'}`} style={{ ['--u' as any]: `${u}px`, ['--bar' as any]: `${barHeight()}px` }}>
       {stats ? (
         <LineTvBoard onTarget={() => setShowTarget(true)} stats={stats} mode={mode} station={station} onStation={onStationChange} currentHour={currentHour} header={header} />
       ) : (
@@ -631,9 +650,10 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
         <LineTargetPanel lineId={line.id} setup={source.setups.find(t => t.lineId === line.id && t.date === todayIso && t.dailyTargetPcs > 0)}
           productions={source.productions.filter(p => p.lineId === line.id && p.date === todayIso)} onClose={() => setShowTarget(false)} />
       )}
-      <div className={`ltv-controls${controls ? ' ltv-show' : ''}`}>
+      <div className={`ltv-controls${showBar ? ' ltv-show' : ''}`}>
         {MODES.map(m => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => { setMode(m.id); onViewChange(m.id, slideSec); }}>{m.label}</button>)}
         <span className="ltv-gap" />
+        <span>Change every</span>
         {SLIDES.map(x => <button key={x.sec} type="button" aria-pressed={slideSec === x.sec} onClick={() => onViewChange(mode, x.sec)}>{x.label}</button>)}
         <span className="ltv-gap" />
         <button type="button" onClick={() => setShowTarget(true)}>Target</button>
@@ -642,7 +662,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
         <button type="button" onClick={() => onStep(-1)}>Previous line</button>
         <button type="button" onClick={() => onStep(1)}>Next line</button>
         <button type="button" onClick={onChangeLine}>Choose line</button>
-        <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); }}>Back to dashboard</button>
+        <button type="button" onClick={leave}>Main page</button>
       </div>
     </div>
   );
