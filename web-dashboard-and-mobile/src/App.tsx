@@ -84,6 +84,7 @@ import { TargetPage } from './components/TargetPage';
 import { LineAlertPopups, MyAlerts } from './components/LineAlerts';
 import { alertsFor, dutiesOf, isCentral, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
 import { unlockAlarmOnTouch } from './services/alarmSound';
+import { IN_ERP, MAIN_ENTRY, NOT_IN_ERP, erpAsksSignOut, erpSignOutDone, useErpFrame } from './services/erpFrame';
 import { applySavedLines, withAddedLines } from './services/lineList';
 import { ENTRY_MODULES, canUseEntryModule, EntryModuleId } from './data/entryModules';
 import { accountFromRecord, saveSessionCache, readSessionCache, clearSessionCache } from './services/sessionUser';
@@ -475,6 +476,7 @@ export default function App() {
 
   // The browser remembers the sign-in: bring the person back instead of asking again and again.
   useEffect(() => {
+    if (erpAsksSignOut()) clearSessionCache();
     if (DEMO_MODE) {
       // The cloud is not asked who this is: only an Admin who was signed in on this device can have turned the mode on.
       const admin = readSessionCache()?.account;
@@ -486,6 +488,10 @@ export default function App() {
     }
     let cancelled = false;
     (async () => {
+      if (erpAsksSignOut()) {
+        await signOutWebCloudSession();
+        erpSignOutDone();
+      }
       const res = await restoreWebSession();
       if (cancelled) return;
       if (res.status === 'ok') {
@@ -1260,7 +1266,21 @@ export default function App() {
     incidentsCount: incidents.filter(i => !i.isDemo).length
   };
 
-  const closeMenu = () => setMenuOpen(false);
+  const closeMenu = () => {
+    setMenuOpen(false);
+    if (!IN_ERP) return;
+    // The ERP's menu stays in reach while one of these is open, so the next page must take its place, not hide behind it.
+    setShowQuickEntry(false);
+    setShowEntryModal(false);
+    setEntryModule(undefined);
+    setShowIncidentModal(false);
+    setNptEntry(false);
+    setShowMyAlerts(false);
+    setShowReportsModal(false);
+    setShowAdminModal(false);
+    setAdminStart(undefined);
+    setShowLinePicker(false);
+  };
   const toggleMenu = () => {
     if (window.matchMedia('(min-width: 768px)').matches) {
       setSidebarHidden(v => {
@@ -1307,6 +1327,13 @@ export default function App() {
     }
     return 'Notification';
   };
+
+  useErpFrame({
+    ready: !authChecking,
+    userName: currentUser?.name,
+    leaveFullPage: () => setLineTv(prev => ({ ...prev, lineId: null })),
+    onTheme: setTheme
+  });
 
   if (authChecking) {
     return <LoadingScreen />;
@@ -1372,7 +1399,7 @@ export default function App() {
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setMenuOpen(false)} />}
       <aside
         className={`fixed md:sticky top-0 z-40 h-screen w-64 shrink-0 flex-col border-r border-[var(--shell-line)] bg-[var(--shell-side)] text-[var(--shell-side-txt)] transition-transform duration-200 ${
-          menuOpen ? 'flex translate-x-0' : `hidden -translate-x-full ${sidebarHidden ? '' : 'md:flex md:translate-x-0'}`
+          IN_ERP ? 'hidden' : menuOpen ? 'flex translate-x-0' : `hidden -translate-x-full ${sidebarHidden ? '' : 'md:flex md:translate-x-0'}`
         }`}
       >
         <div className="flex items-center gap-3 px-4 py-4">
@@ -1385,7 +1412,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+        <nav data-main-menu className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Dashboard</div>
           <button
             onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
@@ -1431,6 +1458,7 @@ export default function App() {
           </button>
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Data entry</div>
           <button
+            {...MAIN_ENTRY}
             onClick={() => { closeMenu(); setShowQuickEntry(true); }}
             className="flex w-full items-center gap-3 rounded-lg bg-[#1A62D6] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1550b5]"
           >
@@ -1511,6 +1539,7 @@ export default function App() {
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">More</div>
       
           <button
+            {...NOT_IN_ERP}
             onClick={() => { closeMenu(); handleTriggerInstallDesktop() }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
           >
@@ -1555,7 +1584,7 @@ export default function App() {
       <div className={`flex min-w-0 flex-1 flex-col ${onTargets ? 'md:h-[100dvh]' : ''}`} style={DEMO_MODE ? { overflowAnchor: 'none' } : undefined}>
         {/* ---------- Slim top bar ---------- */}
         <div className="sticky top-0 z-20">
-        <header className="flex items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur">
+        <header className={`${IN_ERP ? 'hidden' : 'flex'} items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur`}>
           <button
             onClick={toggleMenu}
             aria-label="Open menu"
@@ -1815,7 +1844,7 @@ export default function App() {
           <TvDesktopDashboard
             live={cloudConnected}
             theme={theme}
-            onToggleTheme={() => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
+            onToggleTheme={IN_ERP ? undefined : () => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
             pageRequest={pageRequest}
             selectedFloor={selectedFloor}
             lockedFloor={lockedFloor}
