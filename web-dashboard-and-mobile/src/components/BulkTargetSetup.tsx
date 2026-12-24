@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { LineMasterItem, LineTargetConfig, FloorManpowerRecord, PhysicalFloor, ProductionEntryRecord } from '../types';
-import { isDepartmentFloor, lineDisplayName, unitWord, isFinishingUnit, finishingUnitId, floorMatches } from '../data/masterData';
+import { isDepartmentFloor, lineDisplayName, unitWord, isFinishingUnit, finishingUnitId, floorMatches, leastHours, normalHours } from '../data/masterData';
 import { LineDrafts, SewingTargetSheet, isStarted, problemWithLine, setupOfLine, startingDrafts, toDraft } from './SewingTargetSheet';
 import { jobsOf, setupFromJobs } from '../services/lineJobs';
 import { problemWithNewLine, withAddedLines } from '../services/lineList';
@@ -89,7 +89,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
   const unitDraft = (id: string): UnitDraft => {
     if (units[id]) return units[id];
     const last = real.filter(t => t.lineId === id && t.date <= date && t.dailyTargetPcs > 0).sort(newest)[0];
-    return { hourly: last?.date === date ? String(last.hourlyTargetPcs) : '', hours: String(last?.totalShiftHours || 8) };
+    return { hourly: last?.date === date ? String(last.hourlyTargetPcs) : '', hours: String(last?.date === date ? last.totalShiftHours : normalHours(id, date)) };
   };
   const setUnit = (id: string, change: Partial<UnitDraft>) => { setMessage(null); setUnits(prev => ({ ...prev, [id]: { ...unitDraft(id), ...change } })); };
   const digits = (v: string) => v.replace(/\D/g, '');
@@ -113,8 +113,8 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
         const last = onDay(l.id);
         if (!last || savedToday(l.id) || (drafts[l.id] && isStarted(drafts[l.id]))) return;
         const jobs = jobsOf(last);
-        // The job that ended the day goes on in the morning, for the whole day.
-        next[l.id] = [toDraft({ ...jobs[jobs.length - 1], hours: jobs.reduce((a, j) => a + j.hours, 0) })];
+        // The job that ended the day goes on in the morning, for a normal day.
+        next[l.id] = [toDraft({ ...jobs[jobs.length - 1], hours: normalHours(l.id, date) })];
         filled += 1;
       });
       setDrafts(prev => ({ ...prev, ...next }));
@@ -123,7 +123,7 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
     unitIds.forEach(id => {
       const last = onDay(id);
       if (!last || savedToday(id) || units[id]?.hourly) return;
-      nextUnits[id] = { hourly: String(last.hourlyTargetPcs), hours: String(last.totalShiftHours || 8) };
+      nextUnits[id] = { hourly: String(last.hourlyTargetPcs), hours: String(normalHours(id, date)) };
       if (dept) filled += 1;
     });
     setUnits(prev => ({ ...prev, ...nextUnits }));
@@ -141,7 +141,8 @@ export const BulkTargetSetup: React.FC<Props> = ({ onlyFloor = null, lines: save
     for (const id of unitsToSave) {
       const u = units[id];
       if (!(Number(u.hourly) > 0)) return fail(`${lineDisplayName(id)}: the hourly target must be more than 0.`);
-      if (!(Number(u.hours) >= 1 && Number(u.hours) <= 15)) return fail(`${lineDisplayName(id)}: hours must be from 1 to 15.`);
+      const least = dept ? 1 : leastHours(id);
+      if (!(Number(u.hours) >= least && Number(u.hours) <= 15)) return fail(`${lineDisplayName(id)}: hours must be from ${least} to 15.`);
     }
     if (peopleTouched) {
       if (PEOPLE.some(([k]) => peopleBox(k) === '')) return fail('Machines and people: fill all five boxes (0 if none).');

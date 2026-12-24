@@ -1,10 +1,9 @@
 import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
 import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, sameJob } from './lineJobs';
 import { alertKeyOf, lineAlerts } from './lineAlerts';
-import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
+import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, normalHours, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** The day's plan when no target is set. */
-const NORMAL_HOURS = 8;
 
 export interface LineHourRow {
   no: number;
@@ -228,7 +227,7 @@ export function computeLineTvStats(
     return entry ? jobInHour(todayJobs, no, entry) : expectedJobAt(todayJobs, no, entryAt(no - 1));
   };
 
-  const plannedHours = today?.totalShiftHours || NORMAL_HOURS;
+  const plannedHours = today?.totalShiftHours || normalHours(lineId, todayIso);
 
   const options = hourOptionsForLine(lineId);
   const lastWorked = Math.max(0, ...[...prods, ...checks, ...inline, ...audits].map(r => hourNoOfSlot(lineId, r.hourSlot) ?? 0));

@@ -754,6 +754,15 @@ const CLOCK_HOURS: Record<LineShiftType, number[]> = {
   SHIFT_B: [15, 16, 17, 18, 19, 20, 21, 22]
 };
 
+/** The fewest hours a line works in a day. Only a shift line can have 7. */
+export const leastHours = (lineId: string): number => (lineShiftType(lineId) === 'GENERAL' ? 8 : 7);
+
+/** The hours of a normal day: 8, and 7 for the first shift on a Friday. Longer days are chosen by hand. */
+export function normalHours(lineId: string, dateIso: string): number {
+  const friday = new Date(`${dateIso}T00:00:00Z`).getUTCDay() === 5;
+  return friday && lineShiftType(lineId) === 'SHIFT_A' ? 7 : 8;
+}
+
 export function ordinalHr(n: number): string {
   const v = n % 100;
   const suffix = v >= 11 && v <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';

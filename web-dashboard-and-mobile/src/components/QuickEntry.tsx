@@ -5,7 +5,7 @@ import {
 } from '../types';
 import {
   HourOption, QualityKind, STANDARD_DEFECT_TYPES, aqlAcceptNumber, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine,
-  isDepartmentFloor, isFinishingUnit, lineDisplayName, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
+  isDepartmentFloor, isFinishingUnit, leastHours, lineDisplayName, lineShiftType, normalHours, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
 } from '../data/masterData';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
@@ -30,7 +30,6 @@ const usualJob = (u: UserAccount): Job | undefined =>
 
 const MEMORY_KEY = 'nfl_quick_entry';
 const HOURS_KEY = 'nfl_quick_hours';
-const NORMAL_HOURS = 8;
 const AUDIT_SAMPLES = [32, 50, 80, 125];
 const COMMON_DEFECTS = 8;
 
@@ -74,8 +73,8 @@ const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 const chip = (on: boolean) => `min-h-[44px] rounded-xl border-2 px-3 text-sm font-black ${on ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-blue-500'}`;
 const saveButton = 'h-14 w-full rounded-xl bg-blue-700 text-lg font-black text-white hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-600';
 
-/** How many hours each floor works on `date`, as chosen on this device. `last` is the newest choice, for a day without a target. */
-interface HoursChoice { date: string; floors: Record<string, number>; last?: number }
+/** How many hours are worked on `date`, as chosen on this device: one number for a floor and one for each of its shifts */
+interface HoursChoice { date: string; floors: Record<string, number> }
 
 /** null when the box is empty or is not a whole number of pieces */
 const whole = (v: string): number | null => (/^\d+$/.test(v.trim()) ? Number(v) : null);
@@ -431,11 +430,12 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const seen = (r: { isDemo?: boolean }) => readOnlyDemo || !r.isDemo;
   const setupOf = (id: string) => targets.find(t => t.lineId === id && t.date === today && seen(t));
   const setup = setupOf(lineId);
-  // Today's own choice comes first, then the hours IE planned for the line, then the last choice.
-  const hoursOf = (id: string) => Math.min(hourOptionsForLine(id).length, Math.ceil(
-    (hoursChoice.date === today && floor ? hoursChoice.floors[floor] : 0) || setupOf(id)?.totalShiftHours || hoursChoice.last || NORMAL_HOURS));
+  const hoursKey = (id: string) => (lineShiftType(id) === 'GENERAL' ? `${floor}` : `${floor} ${lineShiftType(id)}`);
+  // Today's own choice comes first, then the hours IE planned for the line, then a normal day.
+  const hoursOf = (id: string) => Math.min(hourOptionsForLine(id).length, Math.max(leastHours(id), Math.ceil(
+    (hoursChoice.date === today && hoursChoice.floors[hoursKey(id)]) || setupOf(id)?.totalShiftHours || normalHours(id, today))));
   const chooseHours = (n: number) => {
-    const next: HoursChoice = { date: today, floors: { ...(hoursChoice.date === today ? hoursChoice.floors : {}), [floor!]: n }, last: n };
+    const next: HoursChoice = { date: today, floors: { ...(hoursChoice.date === today ? hoursChoice.floors : {}), [hoursKey(longest)]: n } };
     setHoursChoice(next);
     try { localStorage.setItem(HOURS_KEY, JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
   };
@@ -450,7 +450,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const hasTarget = (id: string) => (setupOf(id)?.hourlyTargetPcs || 0) > 0;
   /** The lines that should have a number: those with a target today, or all when nobody set targets */
   const working = floorLines.some(l => hasTarget(l.id)) ? floorLines.filter(l => hasTarget(l.id)) : floorLines;
-  const planned = wholeFloor ? Math.max(...working.map(l => hoursOf(l.id))) : lineId ? hoursOf(lineId) : NORMAL_HOURS;
+  const planned = wholeFloor ? Math.max(...working.map(l => hoursOf(l.id))) : lineId ? hoursOf(lineId) : 0;
 
   // An hour is typed in after it ends, so the page opens on the first finished hour that is still empty.
   const clockHour = Math.floor((now + 6 * 3600000) / 3600000) % 24;
@@ -603,7 +603,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <label htmlFor="qe-hours" className="text-base font-black">Working hours today</label>
                   <select id="qe-hours" value={planned} onChange={e => { chooseHours(Number(e.target.value)); setPickedHour(null); }} className="h-11 rounded-xl border-2 border-slate-300 bg-white px-3 text-lg font-black text-slate-900">
-                    {options.map(o => <option key={o.no} value={o.no}>{o.no} {o.no === 1 ? 'hour' : 'hours'}</option>)}
+                    {options.filter(o => o.no >= leastHours(longest)).map(o => <option key={o.no} value={o.no}>{o.no} hours</option>)}
                   </select>
                 </div>
                 <div className={`grid gap-2 sm:grid-cols-5 ${shownHours.length > 8 ? 'grid-cols-4 min-[350px]:grid-cols-5' : 'grid-cols-4'}`} role="group" aria-label="Hour">

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { LineJob, LineMasterItem, LineTargetConfig, ProductionEntryRecord } from '../types';
-import { GARMENT_ITEMS } from '../data/masterData';
+import { GARMENT_ITEMS, leastHours, normalHours } from '../data/masterData';
 import { effToneFor } from './lineTvTones';
 import './TargetSheet.css';
 import { PlannedJob, crewOf, dayActuals, jobsOf, planJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
@@ -88,7 +88,8 @@ export function problemWithLine(id: string, drafts: JobDraft[]): string | null {
     if (drafts.slice(0, i).some(o => o.jobNo.trim() === j.jobNo && (!o.styleNo.trim() || !j.styleNo || o.styleNo.trim() === j.styleNo))) return `Line ${id}: job ${j.jobNo} is there twice. Give each its own Style No, or keep one.`;
   }
   const hours = drafts.reduce((a, d) => a + num(d.hours), 0);
-  return hours > 15 ? `Line ${id}: all jobs together have ${hours} hours. The most is 15.` : null;
+  if (hours > 15) return `Line ${id}: all jobs together have ${hours} hours. The most is 15.`;
+  return hours < leastHours(id) ? `Line ${id}: all jobs together have ${hours} hours. The least is ${leastHours(id)}.` : null;
 }
 
 export const setupOfLine = (line: LineMasterItem, date: string, drafts: JobDraft[]): LineTargetConfig =>
@@ -100,8 +101,8 @@ export function startingDrafts(lineId: string, date: string, targets: LineTarget
   if (own[0]?.date === date) return jobsOf(own[0]).map(toDraft);
   const jobs = own[0] ? jobsOf(own[0]) : [];
   const last = jobs[jobs.length - 1];
-  const blank: LineJob = { jobNo: '', buyer: '', styleNo: '', item: '', smv: 0, hours: 8, targetPct: 0, operators: 0, helpers: 0, finishing: 0, reqOperators: 0, reqHelpers: 0, orderQty: 0, inputQty: 0, earlierOutputQty: 0 };
-  return [toDraft(last ? { ...last, operators: 0, helpers: 0, finishing: 0, hours: jobs.reduce((a, j) => a + j.hours, 0) } : blank)];
+  const blank: LineJob = { jobNo: '', buyer: '', styleNo: '', item: '', smv: 0, hours: normalHours(lineId, date), targetPct: 0, operators: 0, helpers: 0, finishing: 0, reqOperators: 0, reqHelpers: 0, orderQty: 0, inputQty: 0, earlierOutputQty: 0 };
+  return [toDraft(last ? { ...last, operators: 0, helpers: 0, finishing: 0, hours: normalHours(lineId, date) } : blank)];
 }
 
 interface Props {
