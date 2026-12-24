@@ -1185,11 +1185,11 @@ function followIncidents(db: Firestore, onList: (list: IncidentRecord[]) => void
 
 export interface EntryNeeds { production: boolean; quality: boolean; npt: boolean }
 
-/** The entry page of a phone follows only the line that is being typed in, not the whole factory. */
+/** The entry page of a phone follows only the lines that are being typed in, not the whole factory. */
 export function startEntryLineListeners(
-  lineId: string,
+  lineIds: string[],
   needs: EntryNeeds,
-  on: { production: (list: ProductionEntryRecord[]) => void; quality: (list: QualityEntryRecord[]) => void; incidents: (list: IncidentRecord[]) => void; ready: () => void },
+  on: { production: (list: ProductionEntryRecord[], lineId: string) => void; quality: (list: QualityEntryRecord[], lineId: string) => void; incidents: (list: IncidentRecord[]) => void; ready: () => void },
   onState: (state: CloudState) => void
 ): () => void {
   const db = getDb();
@@ -1198,26 +1198,28 @@ export function startEntryLineListeners(
     return () => {};
   }
   const today = bangladeshIsoDaysAgo(0);
-  const waiting = new Set((['production', 'quality'] as const).filter(k => needs[k]));
+  const waiting = new Set((['production', 'quality'] as const).filter(k => needs[k]).flatMap(k => lineIds.map(id => `${k} ${id}`)));
   return watchCloud(report => {
     const stops: Array<() => void> = [];
-    const listen = <T,>(key: 'production' | 'quality', name: string, prefix: string, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[]) => void) => {
+    const listen = <T,>(key: 'production' | 'quality', lineId: string, name: string, prefix: string, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[], lineId: string) => void) => {
       const start = `${prefix}_${idPart(lineId)}_${today}`;
       stops.push(onSnapshot(
         query(collection(db, name), where(documentId(), '>=', start), where(documentId(), '<=', `${start}~`)),
         { includeMetadataChanges: true },
         snap => {
           if (snap.metadata.fromCache) return report.cached();
-          give(snap.docs.map(toRecord).filter((r): r is Awaited<T> & T => r !== null));
+          give(snap.docs.map(toRecord).filter((r): r is Awaited<T> & T => r !== null), lineId);
           report.live();
-          waiting.delete(key);
+          waiting.delete(`${key} ${lineId}`);
           if (waiting.size === 0) on.ready();
         },
         report.stopped
       ));
     };
-    if (needs.production) listen('production', 'production_entries', 'PROD', productionFromDoc, on.production);
-    if (needs.quality) listen('quality', 'quality_entries', 'QA', qualityFromDoc, on.quality);
+    lineIds.forEach(id => {
+      if (needs.production) listen('production', id, 'production_entries', 'PROD', productionFromDoc, on.production);
+      if (needs.quality) listen('quality', id, 'quality_entries', 'QA', qualityFromDoc, on.quality);
+    });
     if (needs.npt) {
       stops.push(followIncidents(db, list => { on.incidents(list); report.live(); on.ready(); }, report));
     }
