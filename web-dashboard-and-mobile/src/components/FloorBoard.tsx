@@ -6,7 +6,7 @@ import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
 import { BoardData, FloorFigures, passTone, share, weekName } from '../services/floorFigures';
 import { HourChart, Row, Tile } from './LineTv';
-import { Donut, Gauge, TrendChart } from './LineTvCharts';
+import { Donut, Gauge } from './LineTvCharts';
 import { News, NewsTicker } from './LineTvTicker';
 import { NflLogo } from './NflLogo';
 import { DHU_LIMIT, OQL_LIMIT, Tone, dhuTone, dhuZones, effVerdict, effZones, itemTone, nptItemTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
@@ -45,11 +45,11 @@ interface BoardProps {
 }
 
 /** One page: factory name, how far the entries have come, the content, and the running news. It fills the screen it is on. */
-export const Board: React.FC<BoardProps> = ({ data, word, entered, news, rows = 55, free, children }) => {
-  const { zoom, factory, place } = data;
-  const height = rows + (factory ? 6 : 0);
+export const Board: React.FC<BoardProps> = ({ data, word, entered, news, rows = 57, free, children }) => {
+  const { zoom, factory, place, fits } = data;
+  const height = rows + (factory ? 7.5 : 0);
   const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ u: 12, height: 600, phone: false });
+  const [size, setSize] = useState({ u: 12, height: 600, phone: false, wide: 100 });
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -59,9 +59,9 @@ export const Board: React.FC<BoardProps> = ({ data, word, entered, news, rows = 
       const width = el.parentElement.clientWidth;
       const phone = width < 700;
       const room = (window.innerHeight - window.scrollY - el.getBoundingClientRect().top) / zoom - 10;
-      // Letters keep a readable size; on a low screen the page scrolls a little instead.
-      const u = phone ? width / 41 : Math.max(10, Math.min(width / 100, room / height));
-      setSize({ u, height: Math.max(room, u * height), phone });
+      // Letters keep a readable size; on a low screen the page scrolls a little instead. TV fit never scrolls.
+      const u = phone ? width / 41 : Math.max(fits ? 6 : Math.max(10, Math.min(width / 100, 11)), Math.min(width / 100, room / height));
+      setSize({ u, height: Math.max(room, u * height), phone, wide: width / u });
     };
     fit();
     const watch = new ResizeObserver(fit);
@@ -70,20 +70,21 @@ export const Board: React.FC<BoardProps> = ({ data, word, entered, news, rows = 
     watch.observe(document.body);
     window.addEventListener('resize', fit);
     return () => { watch.disconnect(); window.removeEventListener('resize', fit); };
-  }, [zoom, height]);
+  }, [zoom, height, fits]);
 
   const demo = isClientDemoSession();
   const known = entered.filter(e => e.hour !== null);
+  const crowded = known.map(e => e.label + e.hour).join('').length > 45;
   return (
     <div ref={box} className={`ltv fov${size.phone ? ' fov-phone' : ''}${free ? ' fov-free' : ''}`} style={{ ['--u' as any]: `${size.u}px`, ...(size.phone || free ? {} : { height: size.height }) }}>
       <div className="ltv-brand">
         <NflLogo size={30} demoMode={demo} />
         <b>{demo ? 'Demo Garments Limited' : 'Northern Fashions Limited'}</b>
-        {!demo && <em>Clothing the World in Style</em>}
+        {!demo && !(crowded && !size.phone && size.wide < 115) && <em>Clothing the World in Style</em>}
         <span>{place}, {word.toLowerCase()}</span>
         {data.entered.size > 0 || data.period === 'Today' ? (
-          <div className={`fov-entered${known.map(e => e.label + e.hour).join('').length > 45 ? ' fov-tight' : ''}`}>
-            {known.length === 0 ? <i>Nothing entered yet</i> : <><i>Entered up to</i>{known.map(e => <strong key={e.label}>{e.label} {e.hour}</strong>)}</>}
+          <div className={`fov-entered${crowded ? ' fov-tight' : ''}`}>
+            {known.length === 0 ? <i>{data.period === 'Today' ? 'Nothing entered yet' : 'Nothing entered'}</i> : <><i>Entered up to</i>{known.map(e => <strong key={e.label}>{e.label} {e.hour}</strong>)}</>}
           </div>
         ) : null}
       </div>
@@ -289,22 +290,36 @@ export const QcRing: React.FC<{ title: string; checked: number; passed: number }
   </div>
 );
 
-/** The buyer's and our own weekly inspection. OQL and pass rate share one place. */
+/** The buyer's and our own weekly inspection, two columns a week with the figure on each. OQL and pass rate share one place. */
 export const WeeklyPanel: React.FC<{ weekly: NonNullable<BoardData['weekly']> }> = ({ weekly }) => {
   const [metric, setMetric] = useState<'OQL' | 'Pass rate'>('OQL');
-  const weeks = weekly.slice(-6);
-  const last = weeks[weeks.length - 1];
+  const weeks = weekly.slice(-5);
   const oql = metric === 'OQL';
+  const inspections = [
+    { name: 'BS', color: 1, of: (w: typeof weeks[number]) => (oql ? w.bsOqlPct : w.bsPassRatePct) ?? null },
+    { name: 'AQC', color: 2, of: (w: typeof weeks[number]) => (oql ? w.nflAqcPct : w.nflAqcPassRatePct) ?? null }
+  ];
+  const values = weeks.flatMap(w => inspections.map(x => x.of(w) ?? 0));
+  const top = Math.max(oql ? OQL_LIMIT : 0, ...values) * 1.25 || 1;
   return (
-    <div className="fov-weekly">
-      <TrendChart title={`Weekly ${oql ? 'OQL' : 'pass rate'}${last ? ` up to ${weekName(last)}` : ''}`} days={weeks.map(weekName)} mark={oql ? OQL_LIMIT : null} markLabel={oql ? `${OQL_LIMIT}%` : ''} format={pc1} empty="No weekly record yet."
-        series={[
-          { name: 'BS', color: 1, values: weeks.map(w => (oql ? w.bsOqlPct : w.bsPassRatePct ?? null)) },
-          { name: 'AQC', color: 2, values: weeks.map(w => (oql ? w.nflAqcPct : w.nflAqcPassRatePct ?? null)) }
-        ]} />
-      <div role="group" aria-label="Weekly figure">
-        {(['OQL', 'Pass rate'] as const).map(m => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}>{m}</button>)}
-      </div>
+    <div className="ltv-chart fov-weekly">
+      <h2>Weekly {oql ? 'OQL' : 'pass rate'}
+        <div role="group" aria-label="Weekly figure">
+          {(['OQL', 'Pass rate'] as const).map(m => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}>{m}</button>)}
+        </div>
+      </h2>
+      {values.every(v => v === 0) ? <p>No weekly record yet.</p> : (<>
+        <div className="fov-key">{inspections.map(x => <span key={x.name}><i className={`ltv-fill-${x.color}`} />{x.name}, %</span>)}{oql && <span><i className="fov-dash" />Limit {OQL_LIMIT}%</span>}</div>
+        <div className="ltv-plot">
+          {oql && <div className="ltv-mark" style={{ bottom: `${(OQL_LIMIT / top) * 100}%` }} />}
+          {weeks.map(w => (
+            <div key={w.weekKey} className="ltv-col">
+              {inspections.map(x => { const v = x.of(w); return v === null ? <span key={x.name} /> : <span key={x.name} className={`ltv-fill-${x.color}`} style={{ height: `${(v / top) * 100}%` }}><b>{v.toFixed(v < 99.95 ? 1 : 0)}</b></span>; })}
+            </div>
+          ))}
+        </div>
+        <div className="ltv-axis">{weeks.map(w => <span key={w.weekKey}>{weekName(w)}</span>)}</div>
+      </>)}
     </div>
   );
 };

@@ -38,8 +38,8 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
         {today
           ? <Tile label="Expected today" value={expected} tone={expected !== null && plan > 0 ? outputTone(expected, plan) : ''} hue="slate" note="At today's pace" />
           : <Tile label="Pieces checked" value={kpis.checkedGarments || null} hue="slate" note="By quality" />}
-        <Tile label="Lines with output" value={working} text={`${working}/${Math.max(planned.length, reported.length)}`} hue="violet" note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
-        <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} op. + ${num(kpis.helpersCount)} helper`} />
+        <Tile label="Lines with output" value={working} text={`${working}/${Math.max(planned.length, reported.length) || data.lines.length}`} hue="violet" note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
+        <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
         <NptTile data={data} f={f} />
         <Tile label="Waiting for repair" value={repairSent > 0 ? kpis.defectsPending : null} tone={repairSent > 0 ? balanceTone(kpis.defectsPending, repairSent) : ''} note={repairSent > 0 ? `of ${num(repairSent)} sent` : 'No entry yet'} />
       </Row>
@@ -50,8 +50,8 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
           <Tile label="DHU" note={word} value={dhu} format={pc2} tone={dhuTone(dhu)} />
           <Tile label="OQL" note={kpis.todayOqlPct === null ? 'No audit yet' : word} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
           <Tile label="Audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
-          <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'No month entry' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
-          <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'No month entry' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
+          <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'This month' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
+          <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'This month' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
           <Tile label="Audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
         </div>
         <DefectList defects={topDefects} />
@@ -59,7 +59,7 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
           items={focus.map(x => ({ id: x.line.lineId, name: x.line.lineId, what: x.what, value: x.value, tone: x.tone, onOpen: () => onOpenLine(x.line) }))} />
       </Row>
 
-      <LineBars size={2.5} title="Output of every line against its target so far" empty="No target or output entered yet." bars={running.map(l => outputBar(l, onOpenLine))} />
+      <LineBars size={2.5} title="Output of every line against its target so far" empty="No target or output entered yet." bars={(running.length > 0 ? running : data.lines).map(l => outputBar(l, onOpenLine))} />
 
       <Row size={2.15} columns={at.columns(`minmax(0, 2.1fr) minmax(0, 1.45fr) minmax(0, 1.4fr)${weekly ? ' minmax(0, 1.4fr)' : ''}`)}>
         <Flow title="Finishing balance" steps={[{ name: 'Sewing', output: made || 0, target: due }, { name: 'Iron', ...f.iron }, { name: 'Packing', ...f.packing }]} />

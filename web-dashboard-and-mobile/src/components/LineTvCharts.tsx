@@ -71,7 +71,7 @@ export const Gauge: React.FC<{
         {zones.map((z, i) => <path key={z.tone} className={`ltv-zone ltv-draw-${z.tone}`} d={arc(i === 0 ? 0 : place(zones[i - 1].to), place(z.to), 82)} />)}
         {mark !== null && <path className="ltv-dial-mark" d={`M${onDial(place(mark), 66)} L${onDial(place(mark), 97)}`} />}
         {value !== null && (
-          <g className="ltv-pointer" style={{ transform: `rotate(${place(value) * 180 - 90}deg)` }}><g className="ltv-swing"><path d="M94 58 L100 22 L106 58z" /></g></g>
+          <g className="ltv-pointer" style={{ transform: `rotate(${Math.max(0.08, Math.min(0.92, place(value))) * 180 - 90}deg)` }}><g className="ltv-swing"><path d="M94 58 L100 22 L106 58z" /></g></g>
         )}
       </svg>
       <b><Count value={value} format={format} /></b>
@@ -109,7 +109,7 @@ export interface TrendSeries { name: string; color: 1 | 2 | 3; values: Array<num
 
 /** Lines over the last days. Dots and texts are placed over the drawing, so they keep their shape on every screen. */
 export const TrendChart: React.FC<{ title: string; days: string[]; series: TrendSeries[]; mark: number | null; markLabel: string; format: (v: number | null) => string; empty?: string }> = ({ title, days, series, mark, markLabel, format, empty = 'No entries in the last 7 days.' }) => {
-  const top = Math.max(mark || 0, ...series.flatMap(s => s.values.map(v => v || 0))) * 1.2 || 1;
+  const top = Math.max(mark || 0, ...series.flatMap(s => s.values.map(v => v || 0))) * (series.length === 1 ? 1.4 : 1.2) || 1;
   const x = (i: number) => ((i + 0.5) / days.length) * 100;
   const y = (v: number) => 100 - (v / top) * 100;
   const ends = series

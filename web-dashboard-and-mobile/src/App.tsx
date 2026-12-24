@@ -258,6 +258,8 @@ export default function App() {
   }, []);
 
   const [showIncidentModal, setShowIncidentModal] = useState(false);
+  // The side menu's NPT entry opens the entry form of the same window.
+  const [nptEntry, setNptEntry] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
   // ?entry in the address opens the entry page straight away, so a phone can keep it as a shortcut.
   const [showQuickEntry, setShowQuickEntry] = useState(() => new URLSearchParams(window.location.search).has('entry'));
@@ -1418,7 +1420,7 @@ export default function App() {
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
-              onClick={() => { closeMenu(); setEntryModule(m.id); setShowEntryModal(true); }}
+              onClick={() => { closeMenu(); if (m.id === 'NPT') { setNptEntry(true); setShowIncidentModal(true); return; } setEntryModule(m.id); setShowEntryModal(true); }}
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={m.icon} /></svg>
@@ -1723,7 +1725,7 @@ export default function App() {
               <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                 {describeCommentTarget(latestBannerComment.targetId)}
               </span>
-              <span className="min-w-[160px] flex-1 truncate font-bold text-amber-200">
+              <span className="min-w-[160px] flex-1 basis-full whitespace-normal font-bold text-amber-200 sm:basis-0 sm:truncate">
                 “{latestBannerComment.text}”
               </span>
               <span className="text-[10px] text-blue-200">
@@ -1869,7 +1871,8 @@ export default function App() {
           myAlertKeys={alertsFor(alerts, currentUser, Date.now()).map(a => a.key)}
           onTake={handleTakeAlert}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
-          onClose={() => setShowIncidentModal(false)}
+          initialTab={nptEntry ? 'REPORT' : 'ACTIVE'}
+          onClose={() => { setShowIncidentModal(false); setNptEntry(false); }}
         />
       )}
 

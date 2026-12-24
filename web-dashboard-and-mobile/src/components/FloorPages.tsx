@@ -10,7 +10,7 @@ import { DHU_LIMIT, OQL_LIMIT, auditsTone, balanceTone, dhuTone, effToneFor, nee
 
 /** Output, efficiency and lost time of every line of the floor. */
 export const ProductionPage: React.FC<{ data: BoardData }> = ({ data }) => {
-  const { kpis, hours, entered, onOpenLine } = data;
+  const { kpis, hours, lines, entered, onOpenLine } = data;
   const f = floorFigures(data);
   const { today, made, due, plan } = f;
   const news = useMemo(() => floorNews(data, f, 'Line'), [data]);
@@ -24,15 +24,15 @@ export const ProductionPage: React.FC<{ data: BoardData }> = ({ data }) => {
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
           <Tile label="Total output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
           <Tile label={today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} hue="indigo" note={plan > 0 ? `${f.planned.length} lines` : 'Not set yet'} />
-          <Tile label={gap !== null && gap >= 0 ? 'Ahead of target' : 'Behind target'} value={gap === null ? null : Math.abs(gap)} tone={made === null ? '' : outputTone(made, due)} note="Up to last entry" />
+          <Tile label={gap === null ? 'Against target' : gap >= 0 ? 'Ahead of target' : 'Behind target'} value={gap === null ? null : Math.abs(gap)} tone={made === null ? '' : outputTone(made, due)} note={gap === null ? 'No entry yet' : 'Up to last entry'} />
           {today
             ? <Tile label="Expected today" value={f.expected} tone={f.expected !== null && plan > 0 ? outputTone(f.expected, plan) : ''} note="At today's pace" />
             : <Tile label="Month efficiency" value={kpis.monthlyEfficiencyPct} format={pc1} tone={f.effTone(kpis.monthlyEfficiencyPct)} note={kpis.monthlyEfficiencyPct === null ? 'No month entry' : 'Typed for the month'} />}
           {today
             ? <Tile label="Needed per hour" value={f.needed} hue="violet" tone={neededTone(f.needed, f.neededNormal)} note={f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
             : <Tile label="Average SMV" value={f.smv} format={v => (v === null ? '—' : v.toFixed(1))} hue="violet" note="By pieces made" />}
-          <Tile label="Lines with output" value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length)}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.behind.length > 0 ? `${f.behind.length} behind target` : undefined} />
-          <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} op. + ${num(kpis.helpersCount)} helper`} />
+          <Tile label="Lines with output" value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.behind.length > 0 ? `${f.behind.length} behind target` : undefined} />
+          <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
           <NptTile data={data} f={f} />
         </Row>
 
@@ -44,7 +44,7 @@ export const ProductionPage: React.FC<{ data: BoardData }> = ({ data }) => {
 
         <LineBars size={3} title="Output of every line against its target so far" empty="No target or output entered yet."
           rows={f.oneDay ? ['Of target', 'Efficiency', 'Up to hour'] : ['Of target', 'Efficiency']}
-          bars={f.running.map(l => {
+          bars={(f.running.length > 0 ? f.running : lines).map(l => {
             const bar = outputBar(l, onOpenLine);
             return { ...bar, figures: [...bar.figures, { text: pc(0)(l.efficiencyPct), tone: effOf(l) }, ...(f.oneDay ? [{ text: hourWord(entered.get(l.lineId)?.output), tone: '' as const }] : [])] };
           })} />
@@ -186,9 +186,13 @@ export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
 
 /** Cutting, print and embroidery: tables or machines instead of lines, and QC where the department enters it. */
 export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */ unit: string; hasQc: boolean; stoppages: IncidentRecord[]; onOpenStoppages: () => void }> = ({ data, unit, hasQc, stoppages, onOpenStoppages }) => {
-  const { kpis: k, hours, topDefects, weekly, place, entered, onOpenLine } = data;
+  const { kpis: k, hours, lines, topDefects, weekly, place, entered, onOpenLine } = data;
   const f = floorFigures(data);
   const { made, due, plan } = f;
+  const gap = made === null || due === 0 ? null : made - due;
+  const best = f.reported.filter(l => l.achievementPct !== null).sort((a, b) => b.achievementPct! - a.achievementPct!)[0];
+  // Without any target or entry the names still stand there, so everyone sees what is missing.
+  const shown = f.running.length > 0 ? f.running : lines;
   const units = `${unit.toLowerCase()}s`;
   const name = (id: string) => unitName(id, place);
   const news = useMemo(() => floorNews(data, f, unit), [data]);
@@ -197,7 +201,7 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
   const ids = f.running.map(l => l.lineId);
   const now = <FocusList title="Stopped now" empty="Nothing is stopped." items={stoppages.map(i => ({ id: i.id, name: name(i.lineId), what: nptName(i.category), value: `${num(minutesOf(i))} min`, tone: 'bad' as const, onOpen: onOpenStoppages }))} />;
   return (
-    <Board data={data} word={f.word} news={news} rows={50} entered={[
+    <Board data={data} word={f.word} news={news} rows={f.running.length === 0 ? 57 : 53.5} entered={[
       { label: 'Output', hour: enteredUpTo(entered, ids, 'output') },
       ...(hasQc ? [{ label: 'QC', hour: enteredUpTo(entered, ids, 'check') }] : [])
     ]}>
@@ -206,13 +210,18 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
           <Tile label="Total output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
           <Tile label={f.today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} hue="indigo" note={plan > 0 ? `${f.planned.length} ${units}` : 'Not set yet'} />
-          <Tile label={made !== null && made >= due ? 'Ahead of target' : 'Behind target'} value={made === null || due === 0 ? null : Math.abs(made - due)} tone={made === null ? '' : outputTone(made, due)} note="Up to last entry" />
-          <Tile label="Expected today" value={f.expected} tone={f.expected !== null && plan > 0 ? outputTone(f.expected, plan) : ''} note={f.today ? "At today's pace" : 'Only for today'} />
-          <Tile label="Needed per hour" value={f.needed} hue="violet" tone={neededTone(f.needed, f.neededNormal)} note={!f.today ? 'Only for today' : f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
-          <Tile label={`${unit}s working`} value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length)}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : undefined} />
+          <Tile label={gap === null ? 'Against target' : gap >= 0 ? 'Ahead of target' : 'Behind target'} value={gap === null ? null : Math.abs(gap)} tone={made === null ? '' : outputTone(made, due)} note={gap === null ? 'No entry yet' : 'Up to last entry'} />
+          {f.today ? (<>
+            <Tile label="Expected today" value={f.expected} tone={f.expected !== null && plan > 0 ? outputTone(f.expected, plan) : ''} note={f.expected === null ? 'No entry yet' : "At today's pace"} />
+            <Tile label="Needed per hour" value={f.needed} hue="violet" tone={neededTone(f.needed, f.neededNormal)} note={plan === 0 ? 'No target set' : f.needed === null ? 'No hours left' : `Normal ${num(f.neededNormal)}`} />
+          </>) : (<>
+            <Tile label={`Best ${unit.toLowerCase()}`} value={best ? best.achievementPct : null} format={pc(0)} tone={best ? perfTone(best.achievementPct) : ''} note={best ? name(best.lineId) : 'No entry yet'} />
+            <Tile label={`Average ${unit.toLowerCase()}`} value={made !== null && f.working > 0 ? made / f.working : null} hue="violet" note="Pieces made" />
+          </>)}
+          <Tile label={`${unit}s working`} value={f.working} text={`${f.working}/${Math.max(f.planned.length, f.reported.length) || lines.length}`} hue="violet" note={f.silent.length > 0 ? `${f.silent.length} not entered yet` : f.working === 0 ? 'No entry yet' : 'With output'} />
           {hasQc
             ? <Tile label="QC pass" value={pass} format={pc1} tone={passTone(pass)} note={k.checkedGarments > 0 ? `${num(passed)} of ${num(k.checkedGarments)}` : 'No entry yet'} />
-            : <Tile label="Manpower" value={k.operatorsCount + k.helpersCount || null} hue="plum" note={`${num(k.operatorsCount)} op. + ${num(k.helpersCount)} helper`} />}
+            : <Tile label="Manpower" value={k.operatorsCount + k.helpersCount || null} hue="plum" note={`${num(k.operatorsCount)} + ${num(k.helpersCount)} helper`} />}
           <NptTile data={data} f={f} />
         </Row>
 
@@ -225,13 +234,13 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
 
         <LineBars size={2.6} title={`Output of every ${unit.toLowerCase()} against its target so far`} hint={`Choose a ${unit.toLowerCase()} to see its hours`} empty="No target or output entered yet."
           rows={['Of target', ...(hasQc ? ['QC pass'] : []), ...(f.oneDay ? ['Up to hour'] : [])]}
-          bars={f.running.map(l => {
+          bars={shown.map(l => {
             const bar = outputBar(l, onOpenLine, name(l.lineId));
             const good = share(l.checkedGarments - l.defectiveGarments, l.checkedGarments);
             return { ...bar, figures: [...bar.figures, ...(hasQc ? [{ text: pc1(good), tone: passTone(good) }] : []), ...(f.oneDay ? [{ text: hourWord(entered.get(l.lineId)?.output), tone: '' as const }] : [])] };
           })} />
 
-        <Row size={2} columns={at.columns(`repeat(${2 + (hasQc ? 1 : 0) + (weekly ? 1 : 0)}, minmax(0, 1fr))`)}>
+        <Row size={2} columns={at.columns(`minmax(0, 1.1fr) minmax(0, 1.1fr)${hasQc ? ' minmax(0, 1.25fr)' : ''}${weekly ? ' minmax(0, 1.15fr)' : ''}`)}>
           {now}
           <NptPanel f={f} />
           {hasQc && <DefectList defects={topDefects} />}
