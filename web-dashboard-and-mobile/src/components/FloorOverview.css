@@ -4,6 +4,9 @@
 .fov .ltv-brand b { font-size: calc(var(--u) * 1.7); }
 .fov .ltv-brand em { font-size: calc(var(--u) * 1.35); }
 .fov .ltv-tile small { overflow: hidden; text-overflow: ellipsis; }
+.ltv-fit { font-weight: inherit; }
+.fov .ltv-fit { font-size: calc(1em * var(--fit)); }
+.fov .fov-lead .ltv-fit, .fov .ltv-qc .ltv-fit { font-size: 1em; }
 
 .fov .ltv-has-bar .ltv-words { padding-bottom: calc(var(--u) * .7); }
 .fov .ltv-has-bar b { font-size: calc(var(--u) * 2.3); }
@@ -17,6 +20,7 @@
 .fov-focus strong { flex: none; min-width: calc(var(--u) * 3); margin-right: calc(var(--u) * .4); padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); text-align: center; font-weight: 800; }
 .fov-focus em { flex: 1; min-width: 0; overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .fov-focus b { flex: none; font-weight: 800; }
+.fov-focus .fov-longer { font-size: calc(var(--u) * 1.05); line-height: 1.15; }
 
 .fov-lines { flex-shrink: 1; }
 .fov-lines > p { margin: auto; color: var(--ltv-soft); }
@@ -44,6 +48,7 @@
 
 /* Hour figures may be wider than their column, so they are centred over it. */
 .fov .ltv-col .ltv-bar b { margin: 0 -50%; font-size: calc(var(--u) * 1); }
+.fov .ltv-dense .ltv-bar b { font-size: calc(var(--u) * .8); letter-spacing: -.02em; }
 .fov .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 7.6); }
 
 /* Phone: the same cards one under another */
@@ -82,20 +87,22 @@
 /* The cards keep the height of their three lines of text; the charts below share the rest. */
 .fov:not(.fov-phone) .ltv-row.ltv-narrow { min-height: calc(var(--u) * 6.9); }
 .fov .ltv-narrow .ltv-tile small { font-size: calc(var(--u) * 1); }
-.fov .ltv-npt .ltv-line b { width: auto; min-width: calc(var(--u) * 1.8); margin-left: calc(var(--u) * .5); }
-.fov .ltv-npt .ltv-line b:last-child { width: auto; min-width: calc(var(--u) * 3); padding-right: 0; }
+.fov .ltv-npt .ltv-line b { width: auto; min-width: calc(var(--u) * 1.8); margin-left: calc(var(--u) * .35); }
+.fov .ltv-npt .ltv-line i { width: calc(var(--u) * 1.4); margin-right: calc(var(--u) * .35); }
+.fov .ltv-npt .ltv-line b:last-child { width: auto; min-width: calc(var(--u) * 2.5); padding-right: 0; }
 .fov .ltv-list:not(.ltv-npt) .ltv-line { font-size: calc(var(--u) * 1.08); }
 .fov .ltv-list:not(.ltv-npt) .ltv-line i { width: calc(var(--u) * 1.4); margin-right: calc(var(--u) * .4); }
 .fov .ltv-list:not(.ltv-npt) .ltv-line em { padding-right: 0; }
-.fov .ltv-list:not(.ltv-npt) .ltv-line b { width: calc(var(--u) * 2); }
-.fov .ltv-list:not(.ltv-npt) .ltv-line-head b { width: calc(var(--u) * 4); }
-.fov .ltv-list:not(.ltv-npt) .ltv-line b:last-child { width: calc(var(--u) * 4.4); }
+.fov .fov-defects .ltv-line b { width: calc(1em * (var(--count) * .62 + .15)); }
+.fov .fov-defects .ltv-line-head b { width: calc(var(--u) * 4); }
+.fov .fov-defects .ltv-line b:last-child { width: calc(1em * (var(--rate) * .62 + 1)); padding-left: .3em; }
+.fov .fov-defects .ltv-long { font-size: .85em; }
 .fov-phone .ltv-list:not(.ltv-npt) .ltv-line:not(.ltv-line-head) { font-size: calc(var(--u) * 1.4); }
-.fov-phone .ltv-list:not(.ltv-npt) .ltv-line b:last-child { width: calc(var(--u) * 5.4); }
 .fov-phone .ltv-npt .ltv-line, .fov-phone .ltv-npt .ltv-line em { font-size: calc(var(--u) * 1.4); }
 .fov .ltv-six .ltv-tile small { font-size: calc(var(--u) * 1); }
 .fov .ltv-npt .ltv-line em { overflow: visible; text-overflow: clip; white-space: normal; line-height: 1.05; font-size: calc(var(--u) * .92); }
-.fov .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 5.8); }
+.fov .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 5); margin-right: calc(var(--u) * .6); }
+.fov .ltv-npt .ltv-line em { padding-right: 0; }
 
 /* Up to which hour the entries have come */
 .fov .ltv-brand em { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -197,3 +204,5 @@
 .fov-phone .fov-names { flex-basis: calc(var(--u) * 8.6); }
 .fov-phone .fov-lead .fov-step small, .fov-phone .fov-lead .fov-gap small, .fov-phone .fov-step small, .fov-phone .fov-gap small { font-size: calc(var(--u) * 1.1); }
 .fov-phone .ltv-donut small, .fov-phone .ltv-npt-ring .ltv-donut small { font-size: calc(var(--u) * 1.1) !important; }
+.fov-phone .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 9); }
+.fov-phone .ltv-npt .ltv-line b { margin-left: calc(var(--u) * .9); }

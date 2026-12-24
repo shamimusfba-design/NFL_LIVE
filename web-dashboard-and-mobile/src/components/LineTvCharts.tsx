@@ -25,6 +25,13 @@ export const Count: React.FC<{ value: number | null; format: (v: number | null) 
   return <>{format(now)}</>;
 };
 
+/** How wide a figure is, counted in digits: a comma or point is half of one, "min" and "%" are wider. */
+export const digitsWide = (text: string) => [...text].reduce((sum, c) => sum + (',.:/ '.includes(c) ? 0.5 : 'm%M'.includes(c) ? 1.5 : 1), 0);
+/** A figure that gets smaller when it is wider than `room` digits. Only the dashboard, with its small cards, uses it (FloorOverview.css). */
+export const Fit: React.FC<{ text: string; room: number; children?: React.ReactNode }> = ({ text, room, children }) => (
+  <strong className="ltv-fit" style={{ ['--fit' as any]: Math.min(1, room / digitsWide(text)) }}>{children ?? text}</strong>
+);
+
 const ICONS = {
   order: 'M3 4h3l2.5 11h10L21 7H7M9.5 20h.01M17.5 20h.01',
   input: 'M12 4h7v16h-7M3 12h11M10 8l4 4-4 4',
@@ -100,7 +107,7 @@ export const Donut: React.FC<{ parts: Array<{ name: string; value: number; class
           return <circle key={p.name} cx="50" cy="50" r="38" pathLength={100} className={`ltv-slice ${p.className}`} strokeDasharray={`${share === 100 ? 100 : Math.max(0.5, share - 1.5)} 200`} strokeDashoffset={-at} />;
         })}
       </svg>
-      <div><b>{big}</b><small>{small}</small></div>
+      <div><b><Fit text={big} room={3.6} /></b><small>{small}</small></div>
     </div>
   );
 };
