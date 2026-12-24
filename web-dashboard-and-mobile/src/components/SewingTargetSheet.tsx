@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { LineJob, LineMasterItem, LineTargetConfig, NextJob, ProductionEntryRecord } from '../types';
 import { GARMENT_ITEMS, leastHours, normalHours } from '../data/masterData';
 import { effToneFor } from './lineTvTones';
+import { deviceKey } from '../services/demoMode';
 import './TargetSheet.css';
 import { PlannedJob, crewOf, dayActuals, jobsOf, nextJobOf, planJob, sameJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
 
@@ -54,7 +55,7 @@ const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'next', label: 'Next job' },
   { id: 'minutes', label: 'Minutes' }
 ];
-const HIDDEN_KEY = 'nfl_target_hidden';
+const HIDDEN_KEY = deviceKey('nfl_target_hidden');
 const DETAILS: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'];
 /** What another line's record of the same job can fill in. Input and earlier output belong to one line only. */
 const SHARED: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'reqOperators', 'reqHelpers'];

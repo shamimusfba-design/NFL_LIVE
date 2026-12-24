@@ -5,26 +5,22 @@ import { LineMasterItem, UserAccount } from '../types';
 interface AdminViewProps {
   lines: LineMasterItem[];
   users: UserAccount[];
-  demoStats: {
-    targetsCount: number;
-    productionsCount: number;
-    qualitiesCount: number;
-    incidentsCount: number;
-  };
   liveStats?: {
     targetsCount: number;
     productionsCount: number;
     qualitiesCount: number;
     incidentsCount: number;
   };
-  onLoadDemoData: () => void;
-  onRemoveAllDemoData: () => void;
+  /** This device shows made-up figures now */
+  demoMode: boolean;
+  /** Loads the page again when it worked, otherwise says why not. Left out where the mode cannot be used. */
+  onSwitchDemoMode?: (on: boolean) => string | null;
   onFactoryResetAll?: () => Promise<number>;
   onToggleLineActive: (lineId: string) => void;
   onApproveRegistration?: (userId: string) => Promise<void>;
   onRejectRegistration?: (userId: string) => Promise<void>;
   onApproveDeviceOrTv?: (userId: string, deviceId: string, deviceName: string) => Promise<void>;
-  initialTab?: 'DEMO' | 'LINES' | 'USERS';
+  initialTab?: 'SETTINGS' | 'DEMO' | 'LINES' | 'USERS';
   onSaveAccess?: (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null, alertLines: string[] | null) => Promise<boolean>;
   onBlockUser?: (u: UserAccount, blocked: boolean) => Promise<boolean>;
   onDeleteUser?: (u: UserAccount) => Promise<boolean>;
@@ -36,10 +32,9 @@ interface AdminViewProps {
 export const AdminView: React.FC<AdminViewProps> = ({
   lines,
   users,
-  demoStats,
   liveStats,
-  onLoadDemoData,
-  onRemoveAllDemoData,
+  demoMode,
+  onSwitchDemoMode,
   onFactoryResetAll,
   onToggleLineActive,
   onApproveRegistration,
@@ -61,19 +56,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
   );
   const totalPendingRequests = pendingRegistrations.length + pendingDeviceOrTvUsers.length;
 
-  const [adminTab, setAdminTab] = useState<'DEMO' | 'LINES' | 'USERS'>(
-    initialTab ?? (totalPendingRequests > 0 ? 'USERS' : 'DEMO')
+  const [adminTab, setAdminTab] = useState<'SETTINGS' | 'DEMO' | 'LINES' | 'USERS'>(
+    initialTab ?? (totalPendingRequests > 0 ? 'USERS' : 'SETTINGS')
   );
-  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [confirmFactoryReset, setConfirmFactoryReset] = useState(false);
   const [isResettingCloud, setIsResettingCloud] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-
-  const totalDemoRecords =
-    demoStats.targetsCount +
-    demoStats.productionsCount +
-    demoStats.qualitiesCount +
-    demoStats.incidentsCount;
 
   const totalLiveRecords = liveStats
     ? liveStats.targetsCount +
@@ -82,18 +70,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       liveStats.incidentsCount
     : 0;
 
-  const handleLoadDemo = () => {
-    onLoadDemoData();
-    setActionMessage('✓ Synthetic demo dataset loaded idempotently across all floors!');
-    setTimeout(() => setActionMessage(null), 4000);
-  };
-
-  const handleRemoveDemo = () => {
-    onRemoveAllDemoData();
-    setConfirmRemoval(false);
-    setActionMessage('✓ All demo records purged and saved! Real records and line master safely preserved.');
-    setTimeout(() => setActionMessage(null), 4000);
-  };
+  const [demoProblem, setDemoProblem] = useState<string | null>(null);
 
   const handleFactoryReset = async () => {
     if (!onFactoryResetAll) return;
@@ -135,7 +112,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         {/* Tab switcher */}
-        <div className="flex border-b border-slate-200 bg-slate-50 px-5 pt-2 gap-2 text-xs font-bold">
+        <div className="flex border-b border-slate-200 bg-slate-50 shrink-0 px-5 pt-2 gap-2 overflow-x-auto whitespace-nowrap text-xs font-bold">
+          <button
+            onClick={() => setAdminTab('SETTINGS')}
+            className={`pb-2.5 px-4 border-b-2 transition ${
+              adminTab === 'SETTINGS'
+                ? 'border-[#002D62] text-[#002D62]'
+                : 'border-transparent text-slate-500'
+            }`}
+          >
+            Settings
+          </button>
           <button
             onClick={() => setAdminTab('DEMO')}
             className={`pb-2.5 px-4 border-b-2 transition ${
@@ -180,8 +167,41 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
 
+          {/* TAB 0: SETTINGS OF THIS DEVICE */}
+          {adminTab === 'SETTINGS' && (
+            <section className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-4" aria-label="Demo mode">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Demo mode</h3>
+                  <p className="text-sm font-bold text-slate-600">{demoMode ? 'On, on this device' : 'Off'}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={demoMode}
+                  aria-label="Demo mode"
+                  disabled={!onSwitchDemoMode}
+                  onClick={() => setDemoProblem(onSwitchDemoMode?.(!demoMode) ?? null)}
+                  className={`relative h-11 w-20 shrink-0 rounded-full transition disabled:opacity-50 ${demoMode ? 'bg-emerald-600' : 'bg-slate-400'}`}
+                >
+                  <span className={`absolute top-1 h-9 w-9 rounded-full bg-white shadow transition-all ${demoMode ? 'left-10' : 'left-1'}`} />
+                </button>
+              </div>
+              {demoProblem && <p role="alert" className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-bold text-red-800">{demoProblem}</p>}
+              <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-700">
+                <li>Every page fills with made-up figures: targets, production, quality, audits, NPT, iron, packing, reports and users.</li>
+                <li>Only this device shows them. Nothing is sent to the server, and no other person sees them.</li>
+                <li>Entries typed in demo mode are not real. They are gone when the page is loaded again or demo mode is turned off.</li>
+                <li>The factory's real records stay as they are and come back when demo mode is turned off.</li>
+              </ul>
+            </section>
+          )}
+
           {/* TAB 1: FACTORY DATA RESET */}
-          {adminTab === 'DEMO' && (
+          {adminTab === 'DEMO' && demoMode && (
+            <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-bold text-slate-700">Data reset cannot be used in demo mode.</p>
+          )}
+          {adminTab === 'DEMO' && !demoMode && (
             <div className="space-y-4">
               <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-3">
                 <h3 className="text-sm font-black text-slate-900">
@@ -235,7 +255,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       Factory Reset All Operational Records (Local + Cloud Firestore)
                     </div>
                     <div className="text-[11px] text-red-800 mt-0.5">
-                      Permanently wipes ALL Production, Quality, NPT Incidents, and Daily Line Setups ({totalLiveRecords + totalDemoRecords} records) from both this device and Cloud Firestore so Phones, TVs, and PCs start at 0. User accounts &amp; Line Master are preserved.
+                      Permanently wipes ALL Production, Quality, NPT Incidents, and Daily Line Setups ({totalLiveRecords} records) from both this device and Cloud Firestore so Phones, TVs, and PCs start at 0. User accounts &amp; Line Master are preserved.
                     </div>
                   </div>
                   {!confirmFactoryReset ? (

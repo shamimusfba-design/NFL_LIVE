@@ -504,11 +504,13 @@ interface LineTvProps {
   onClose: () => void;
   /** Demo screens show this data and never open the cloud. */
   demoData?: LineLiveData;
+  /** Demo mode: the factory's own name stays, and the header says that the figures are made up. */
+  sample?: boolean;
   /** Records the app already has on this device, shown until the cloud answers for this line */
   saved?: LineLiveData;
 }
 
-export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData, saved }) => {
+export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec, onViewChange, station, onStationChange, onToggleTheme, onChangeLine, onStep, onClose, demoData, sample = false, saved }) => {
   // The slide on screen. It moves by itself when a slide time is set, so it is kept apart from the chosen start mode.
   const [mode, setMode] = useState(startMode);
   useEffect(() => setMode(startMode), [startMode]);
@@ -609,13 +611,13 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   const currentHour = hourNoOfSlot(line.id, `${hour24}:00 - ${hour24 + 1}:00`);
   const limitUsedUp = !demoData && cloud === 'limit';
   const offline = !demoData && cloud === 'offline';
-  const notice = !stats ? undefined : limitUsedUp ? `Daily cloud limit used up until ${limitResetText(now.getTime())}.` : offline ? 'Offline. Numbers may be old.' : undefined;
+  const notice = sample ? 'Demo mode. Made-up figures.' : !stats ? undefined : limitUsedUp ? `Daily cloud limit used up until ${limitResetText(now.getTime())}.` : offline ? 'Offline. Numbers may be old.' : undefined;
   const waitText = limitUsedUp
     ? `Today's free cloud limit is used up. Your internet is fine. This page fills in by itself after ${limitResetText(now.getTime())}.`
     : offline ? 'No answer from the cloud. This page fills in by itself when the connection is back.' : `Loading line ${line.id}…`;
 
   const header = (
-    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData)} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause}
+    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData) && !sample} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause}
       clock={dhaka({ hour: 'numeric', minute: '2-digit', hour12: true })}
       place={`${line.floor}, ${dhaka({ weekday: 'short', day: 'numeric', month: 'short' })}`} />
   );
