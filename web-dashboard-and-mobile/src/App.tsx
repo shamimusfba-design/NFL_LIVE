@@ -1470,7 +1470,7 @@ export default function App() {
               key={m.id}
               onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); if (m.id === 'NPT') { setNptEntry(true); setShowIncidentModal(true); return; } setEntryModule(m.id); setShowEntryModal(true); }}
               aria-current={m.id === 'TARGET' && onTargets ? 'page' : undefined}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold hover:bg-[var(--shell-hover)] ${m.id === 'TARGET' && onTargets ? 'bg-[var(--shell-hover)] text-[var(--wb-blue)] shadow-[inset_3px_0_0_var(--wb-blue)]' : 'text-[var(--shell-side-txt)] hover:text-white'}`}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold ${m.id === 'TARGET' && onTargets ? 'bg-[var(--nfl-nav,#174a85)] text-white' : 'text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white'}`}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={m.icon} /></svg>
               <span className="flex-1">{isClientDemo ? m.label.replace(/NFL/g, 'DEMO') : m.label}</span>

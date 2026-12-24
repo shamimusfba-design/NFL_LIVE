@@ -1,22 +1,39 @@
 /* Target Setting: the IE's morning page. Every size is in em, so one font size makes it fit a laptop, a big desktop or a TV. */
-/* Every colour of this page is named in the next two blocks (NFL LIVE colour standard) and nowhere else. */
+/* The colours are those of theme.css (NFL LIVE colour standard). The code beside each name is the same colour, for as long as that file is missing. */
 .tgs {
-  --ink: #111a2b; --soft: #56637a; --head: #14284a; --panel: #fff; --card: #fff; --field: #fff; --rule: #dde3ec; --edge: #a6b1c0;
-  --bar: #edf1f6; --alt: #f8fafc; --hover: #f1f4f8; --chosen: #e3edfb; --tab: #fff; --tab-ink: #111a2b;
-  --accent: #2368c9; --press: #1c5cb8; --blue: #1c5cb8; --ok: #0b7252; --wait: #b34c12; --bad: #c12535; --idle: #64748b;
-  --actual: #3b82f6; --aim: #64748b; --bar-depth: 24%; --eff: #0f8f82; --lines: #0e8fa6; --crew: #7c5fd3; --caution: #d97706;
-  --best: #10b981; --good: #22c55e; --fair: #fbbf24; --weak: #f97316; --poor: #ef4444; --on-state: #080d18;
-  --ok-bg: #e7f6f0; --ok-ink: #065f46; --ok-edge: #8fd3ba; --bad-bg: #fdecec; --bad-ink: #991b1b; --bad-edge: #f0a9a9;
+  --ink: var(--nfl-text, #0f1a2e); --soft: var(--nfl-text-2, #40506a); --head: var(--nfl-heading, #14284a);
+  --panel: var(--nfl-panel, #fff); --card: var(--nfl-card, #fff); --field: var(--nfl-field, #fff); --rule: var(--nfl-border, #d6dee8); --edge: var(--nfl-field-line, #94a3b8);
+  --bar: var(--nfl-table-head, #e8edf4); --alt: var(--nfl-table-alt, #f6f8fb); --hover: var(--nfl-table-hover, #e8f0fb); --chosen: var(--nfl-table-selected, #dbe8fb); --tab: var(--nfl-nav, #174a85);
+  --accent: var(--nfl-action, #2563eb); --press: var(--nfl-action-hover, #1d4ed8); --blue: var(--nfl-action-ink, #1d4ed8);
+  --ok: var(--nfl-good-ink, #15803d); --wait: var(--nfl-weak-ink, #c2410c); --bad: var(--nfl-bad-ink, #c81e1e);
+  --ok-mark: var(--nfl-good, #22c55e); --wait-mark: var(--nfl-weak, #f97316); --bad-mark: var(--nfl-bad, #ef4444); --idle: var(--nfl-none, #64748b);
+  --actual: var(--nfl-chart-production, #3b82f6); --aim: var(--nfl-chart-target, #64748b); --eff: var(--nfl-chart-efficiency, #0d9488);
+  --lines: var(--nfl-chart-second, #0891b2); --crew: var(--nfl-chart-compare, #7c5ce0); --caution: var(--nfl-chart-warning, #f59e0b);
+  --excellent-fill: var(--nfl-excellent-fill, #1d4ed8); --excellent-on: var(--nfl-excellent-on, #fff); --good-fill: var(--nfl-good-fill, #15803d); --good-on: var(--nfl-good-on, #fff);
+  --fair-fill: var(--nfl-fair-fill, #fff7dc); --fair-on: var(--nfl-fair-on, #7a4f00); --weak-fill: var(--nfl-weak-fill, #c2410c); --weak-on: var(--nfl-weak-on, #fff); --fair-edge: var(--nfl-fair-edge, #e0a100);
+  --bad-fill: var(--nfl-bad-fill, #dc2626); --bad-on: var(--nfl-bad-on, #fff);
+  --ok-bg: var(--nfl-success-bg, #ecfdf5); --ok-ink: var(--nfl-success-text, #065f46); --ok-edge: var(--nfl-success-line, #6ee7b7);
+  --bad-bg: var(--nfl-critical-bg, #fef2f2); --bad-ink: var(--nfl-critical-text, #991b1b); --bad-edge: var(--nfl-critical-line, #fca5a5);
+  --bar-depth: 22%;
   display: flex; flex-direction: column; gap: .75em; padding: .9em 1.1em 1.1em; color: var(--ink); font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums;
 }
 [data-theme='dark'] .tgs {
-  --ink: #f1f5f9; --soft: #b6c4d6; --head: #f8fafc; --panel: #111c2d; --card: #172438; --field: #0b1220; --rule: #293b52; --edge: #41587a;
-  --bar: #1b2b40; --alt: #152238; --hover: #20344d; --chosen: #1b3b63; --tab: #174a85; --tab-ink: #f8fafc;
-  --accent: #2563eb; --press: #1d4ed8; --blue: #60a5fa; --ok: #10b981; --wait: #f59e0b; --bad: #ef4444; --idle: #64748b;
-  --bar-depth: 55%; --eff: #14b8a6; --lines: #22d3ee; --crew: #a78bfa; --caution: #f59e0b;
-  --ok-bg: #102c26; --ok-ink: #6ee7b7; --ok-edge: #065f46; --bad-bg: #351820; --bad-ink: #fca5a5; --bad-edge: #7f1d1d;
+  --ink: var(--nfl-text, #f1f5f9); --soft: var(--nfl-text-2, #b6c4d6); --head: var(--nfl-heading, #f1f5f9);
+  --panel: var(--nfl-panel, #111c2d); --card: var(--nfl-card, #172438); --field: var(--nfl-field, #0b1220); --rule: var(--nfl-border, #293b52); --edge: var(--nfl-field-line, #3b5170);
+  --bar: var(--nfl-table-head, #1b2b40); --alt: var(--nfl-table-alt, #152238); --hover: var(--nfl-table-hover, #20344d); --chosen: var(--nfl-table-selected, #1b3b63); --tab: var(--nfl-nav, #174a85);
+  --accent: var(--nfl-action, #2563eb); --press: var(--nfl-action-hover, #1d4ed8); --blue: var(--nfl-action-ink, #60a5fa);
+  --ok: var(--nfl-good-ink, #4ade80); --wait: var(--nfl-weak-ink, #fb923c); --bad: var(--nfl-bad-ink, #f87171);
+  --ok-mark: var(--nfl-good, #22c55e); --wait-mark: var(--nfl-weak, #f97316); --bad-mark: var(--nfl-bad, #ef4444); --idle: var(--nfl-none, #64748b);
+  --actual: var(--nfl-chart-production, #3b82f6); --aim: var(--nfl-chart-target, #64748b); --eff: var(--nfl-chart-efficiency, #14b8a6);
+  --lines: var(--nfl-chart-second, #22d3ee); --crew: var(--nfl-chart-compare, #a78bfa); --caution: var(--nfl-chart-warning, #f59e0b);
+  --excellent-fill: var(--nfl-excellent-fill, #1d4ed8); --excellent-on: var(--nfl-excellent-on, #fff); --good-fill: var(--nfl-good-fill, #15803d); --good-on: var(--nfl-good-on, #fff);
+  --fair-fill: var(--nfl-fair-fill, #33301f); --fair-on: var(--nfl-fair-on, #fcd34d); --weak-fill: var(--nfl-weak-fill, #c2410c); --weak-on: var(--nfl-weak-on, #fff); --fair-edge: var(--nfl-fair-edge, #fbbf24);
+  --bad-fill: var(--nfl-bad-fill, #dc2626); --bad-on: var(--nfl-bad-on, #fff);
+  --ok-bg: var(--nfl-success-bg, #102c26); --ok-ink: var(--nfl-success-text, #6ee7b7); --ok-edge: var(--nfl-success-line, #065f46);
+  --bad-bg: var(--nfl-critical-bg, #351820); --bad-ink: var(--nfl-critical-text, #fca5a5); --bad-edge: var(--nfl-critical-line, #7f1d1d);
+  --bar-depth: 55%;
 }
-.tgs-saved { --s: var(--ok); } .tgs-open { --s: var(--wait); } .tgs-wrong { --s: var(--bad); } .tgs-idle { --s: var(--idle); }
+.tgs-saved { --s: var(--ok); --m: var(--ok-mark); } .tgs-open { --s: var(--wait); --m: var(--wait-mark); } .tgs-wrong { --s: var(--bad); --m: var(--bad-mark); } .tgs-idle { --s: var(--soft); --m: var(--idle); }
 .tgs-icon { width: 1.25em; height: 1.25em; flex: none; }
 .tgs button { min-height: 0; }
 .tgs button:focus-visible, .tgs summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -52,7 +69,7 @@
 .tgs-floors em.open { color: var(--wait); }
 .tgs-floors small { overflow: hidden; font-size: 1em; font-weight: 600; color: var(--soft); text-overflow: ellipsis; }
 .tgs-floors i { display: block; height: .35em; border-radius: 9em; background: var(--rule); }
-.tgs-floors i b { display: block; height: 100%; border-radius: 9em; background: var(--ok); }
+.tgs-floors i b { display: block; height: 100%; border-radius: 9em; background: var(--ok-mark); }
 .tgs-floors [aria-pressed='true'] i { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
 
 /* ---- the work of one floor ---- */
@@ -83,7 +100,7 @@
 .tgs-switch { display: inline-flex; padding: .2em; border-radius: .6em; background: var(--bar); }
 .tgs-switch button { height: 2.25em; padding: 0 .8em; border-radius: .45em; font-weight: 700; color: var(--soft); white-space: nowrap; }
 .tgs-switch button:hover { color: var(--ink); }
-.tgs-switch button[aria-pressed='true'] { background: var(--tab); color: var(--tab-ink); box-shadow: 0 1px 2px rgb(17 26 43 / .2); }
+.tgs-switch button[aria-pressed='true'] { background: var(--tab); color: #fff; box-shadow: 0 1px 2px rgb(17 26 43 / .2); }
 .tgs-views { margin-left: auto; }
 .tgs-new-line, .tgs-new button { display: inline-flex; height: 2.65em; align-items: center; gap: .3em; padding: 0 .8em; border-radius: .55em; font-weight: 700; color: var(--blue); white-space: nowrap; }
 .tgs-new-line:hover, .tgs-new button:hover { background: var(--hover); }
@@ -104,10 +121,9 @@
 .tgs-grid .tgs-line { position: sticky; left: 0; z-index: 10; width: 10.8em; min-width: 10.8em; border-right: 1px solid var(--edge); vertical-align: top; }
 .tgs-grid tr:first-child > th.tgs-line { z-index: 30; padding-left: 1em; border-bottom: 1px solid var(--edge); background: var(--bar); color: var(--head); text-align: left; vertical-align: middle; }
 .tgs-line > div { display: flex; height: 2.7em; align-items: center; gap: .2em; padding: 0 .3em 0 1em; }
-.tgs-grid td.tgs-line { box-shadow: inset .3em 0 0 var(--s); }
+.tgs-grid td.tgs-line { box-shadow: inset .3em 0 0 var(--m); }
 .tgs-line b { min-width: 2.3em; font-size: 1.15em; font-weight: 700; }
 .tgs-tag { flex: 1; font-size: .93em; font-weight: 700; color: var(--s); white-space: nowrap; }
-.tgs-idle .tgs-tag { color: var(--soft); }
 .tgs-line button { display: grid; width: 1.9em; height: 1.9em; place-items: center; border-radius: .4em; color: var(--soft); }
 .tgs-line button:hover { background: var(--hover); color: var(--blue); }
 .tgs-cell { display: flex; height: 100%; }
@@ -125,8 +141,10 @@
 .tgs-share { position: relative; }
 .tgs-share i { position: absolute; inset: .35em auto .35em 0; border-radius: 0 .3em .3em 0; background: color-mix(in srgb, var(--actual) var(--bar-depth), transparent); }
 .tgs-share span { position: relative; }
-.tgs-pill { display: inline-block; min-width: 4em; padding: .1em .45em; border-radius: .4em; color: var(--on-state); text-align: center; font-weight: 700; }
-.tgs-best { background: var(--best); } .tgs-good { background: var(--good); } .tgs-fair { background: var(--fair); } .tgs-warn { background: var(--weak); } .tgs-bad { background: var(--poor); }
+.tgs-pill { display: inline-block; min-width: 4em; padding: .1em .45em; border-radius: .4em; text-align: center; font-weight: 700; }
+.tgs-best { background: var(--excellent-fill); color: var(--excellent-on); } .tgs-good { background: var(--good-fill); color: var(--good-on); }
+.tgs-fair { background: var(--fair-fill); color: var(--fair-on); box-shadow: inset 0 0 0 1px var(--fair-edge); }
+.tgs-warn { background: var(--weak-fill); color: var(--weak-on); } .tgs-bad { background: var(--bad-fill); color: var(--bad-on); }
 .tgs-meter { display: block; height: .3em; margin-top: .1em; border-radius: 9em; background: var(--rule); }
 .tgs-meter i { display: block; height: 100%; border-radius: 9em; background: var(--actual); }
 .tgs-none { padding: 2.4em 1em; color: var(--soft); font-weight: 600; text-align: center; }
@@ -136,7 +154,7 @@
 .tgs-units table { width: 100%; max-width: 74em; border-collapse: collapse; }
 .tgs-units th, .tgs-units td { padding: .55em .8em; border-bottom: 1px solid var(--rule); text-align: right; font-weight: 600; white-space: nowrap; }
 .tgs-units thead th { color: var(--soft); font-weight: 700; border-bottom: 1px solid var(--edge); }
-.tgs-units tbody th { width: 17em; text-align: left; box-shadow: inset .3em 0 0 var(--s); }
+.tgs-units tbody th { width: 17em; text-align: left; box-shadow: inset .3em 0 0 var(--m); }
 .tgs-units tbody th b { display: inline-block; min-width: 6em; font-size: 1.15em; font-weight: 700; }
 .tgs-units td strong { font-size: 1.25em; font-weight: 700; }
 .tgs-units input, .tgs-field input { width: 100%; height: 2.9em; padding: 0 .7em; border: 1px solid var(--edge); border-radius: .5em; font-size: 1.08em; font-weight: 700; }
@@ -207,7 +225,7 @@
 
 /* ---- phone: one line after another, opened with a tap ---- */
 .tgs-cards { display: grid; gap: .55em; padding: 0 .7em .8em; }
-.tgs-card { overflow: hidden; border: 1px solid var(--rule); border-left: .35em solid var(--s); border-radius: .7em; background: var(--panel); }
+.tgs-card { overflow: hidden; border: 1px solid var(--rule); border-left: .35em solid var(--m); border-radius: .7em; background: var(--panel); }
 .tgs-card summary { display: flex; min-height: 3.4em; align-items: center; gap: .6em; padding: 0 .8em; cursor: pointer; list-style: none; }
 .tgs-card summary::-webkit-details-marker { display: none; }
 .tgs-card summary > b { min-width: 2.2em; font-size: 1.35em; font-weight: 700; }
@@ -253,7 +271,7 @@
   .tgs-new-line, .tgs-new button { height: 3em; }
   .tgs-units { padding: .7em; }
   .tgs-units thead { display: none; }
-  .tgs-units tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; margin-bottom: .7em; padding: .7em .8em; border: 1px solid var(--rule); border-left: .35em solid var(--s); border-radius: .7em; }
+  .tgs-units tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; margin-bottom: .7em; padding: .7em .8em; border: 1px solid var(--rule); border-left: .35em solid var(--m); border-radius: .7em; }
   .tgs-units table, .tgs-units tbody { display: block; }
   .tgs-units tbody th { display: flex; width: auto; grid-column: 1 / -1; align-items: center; padding: 0; border: 0; box-shadow: none; }
   .tgs-units td { padding: 0; border: 0; text-align: left; }
