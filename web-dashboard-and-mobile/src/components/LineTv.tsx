@@ -166,9 +166,9 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
 
 /** Every hour's audit: passed or failed, on how many pieces, and how many defective ones AQL 1.5 allows. */
 const AuditByHour: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => (
-  <div className="ltv-chart">
+  <div className="ltv-chart ltv-audit-chart">
     <h2>Audit by hour<span>AQL 1.5: {s.auditPass} pass, {s.auditFail} fail</span></h2>
-    <div className="ltv-audits" style={{ gridTemplateRows: equal(Math.ceil(s.hours.length / 2)) }}>
+    <div className="ltv-audits" style={{ gridTemplateColumns: equal(s.hours.length > 8 ? 3 : 2), gridTemplateRows: equal(Math.ceil(s.hours.length / (s.hours.length > 8 ? 3 : 2))) }}>
       {s.hours.map(h => (
         <div key={h.no} className={h.audit ? `ltv-${auditTone(h.audit.result)}` : undefined}>
           <span>{h.label}</span>
@@ -190,6 +190,8 @@ interface ListProps {
   stats: LineTvStats;
   station: LineStation;
   onStation: (station: LineStation) => void;
+  /** The Quality page, where the lists have more width */
+  wide?: boolean;
 }
 
 /** Shown on both lists; either one switches both. */
@@ -199,7 +201,10 @@ const StationSwitch: React.FC<Omit<ListProps, 'stats'>> = ({ station, onStation 
   </div>
 );
 
-const TopDefects: React.FC<ListProps> = ({ stats, station, onStation }) => {
+/** A name in a list. One that is longer than its column goes on two smaller lines instead of losing its end. */
+const Name: React.FC<{ text: string; room: number; grow?: number }> = ({ text, room, grow }) => <em className={text.length > room ? 'ltv-long' : undefined} style={{ flexGrow: grow }}>{text}</em>;
+
+const TopDefects: React.FC<ListProps> = ({ stats, station, onStation, wide }) => {
   const s = stats.stations[station];
   const most = Math.max(1, ...s.topDefects.map(d => d.count));
   return (
@@ -210,7 +215,7 @@ const TopDefects: React.FC<ListProps> = ({ stats, station, onStation }) => {
         <ol key={station}>{s.topDefects.map((d, i) => (
           <li key={d.name} className="ltv-line">
             <u className={`ltv-${itemTone(d.dhuPct)}`} style={{ width: `${(d.count / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
-            <i className={`ltv-${itemTone(d.dhuPct)}`}>{i + 1}</i><em>{d.name}</em><b>{d.count}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhuPct)}`}>{pc2(d.dhuPct)}</span></b>
+            <i className={`ltv-${itemTone(d.dhuPct)}`}>{i + 1}</i><Name text={d.name} room={wide ? 36 : 19} /><b>{d.count}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhuPct)}`}>{pc2(d.dhuPct)}</span></b>
           </li>
         ))}</ol>
       )}
@@ -218,18 +223,22 @@ const TopDefects: React.FC<ListProps> = ({ stats, station, onStation }) => {
   );
 };
 
-const TopOperators: React.FC<ListProps> = ({ stats, station, onStation }) => {
+const TopOperators: React.FC<ListProps> = ({ stats, station, onStation, wide }) => {
   const s = stats.stations[station];
   const most = Math.max(1, ...s.topOperators.map(o => o.defects));
+  const rows = s.topOperators.map(o => ({ ...o, names: [o.name, o.process, o.made.length > 0 ? `${o.made[0]}${o.made.length > 1 ? ` +${o.made.length - 1}` : ''}` : '—'] }));
+  // Each column gets its part of the width by its longest text.
+  const grow = [0, 1, 2].map(i => Math.max(9, Math.min(20, Math.max(0, ...rows.map(o => o.names[i].length)))));
+  const room = grow.map(g => Math.floor(((wide ? 50 : 32) * g) / (grow[0] + grow[1] + grow[2])));
   return (
     <div className="ltv-list">
       <h2>Today top 5 defective operators<StationSwitch station={station} onStation={onStation} /></h2>
-      <div className="ltv-line ltv-line-head"><i /><em>Operator</em><em>Process</em><em>Defect</em><b>Defects</b><b>DHU</b></div>
+      <div className="ltv-line ltv-line-head"><i />{['Operator', 'Process', 'Defect'].map((label, i) => <em key={label} style={{ flexGrow: grow[i] }}>{label}</em>)}<b>Defects</b><b>DHU</b></div>
       {s.topOperators.length === 0 ? <p>No {nameOf(station)} operator entered yet today.</p> : (
-        <ol key={station}>{s.topOperators.map((o, i) => (
+        <ol key={station}>{rows.map((o, i) => (
           <li key={`${o.name}|${o.process}`} className="ltv-line">
             <u className={`ltv-${itemTone(o.dhuPct)}`} style={{ width: `${(o.defects / most) * 100}%`, animationDelay: `${0.3 + i * 0.09}s` }} />
-            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><em>{o.name}</em><em>{o.process}</em><em>{o.made.length > 0 ? `${o.made[0]}${o.made.length > 1 ? ` +${o.made.length - 1}` : ''}` : '—'}</em><b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
+            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i>{o.names.map((text, c) => <Name key={c} text={text} room={room[c]} grow={grow[c]} />)}<b>{o.defects}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
           </li>
         ))}</ol>
       )}
@@ -338,7 +347,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
       {redBand && (
         <div className="ltv-stop">
           <b>{redBand.title}</b>
-          <span>{redBand.detail}</span>
+          <span className={redBand.detail.length + redBand.end.length > 75 ? 'ltv-long' : undefined}>{redBand.detail}</span>
           <b>{redBand.end}</b>
         </div>
       )}
@@ -353,7 +362,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
               {gauge('Today efficiency', s.todayEfficiencyPct)}
               {gauge(s.upToDateScope === 'JOB' ? 'Up to date efficiency' : 'This month efficiency', s.upToDateEfficiencyPct)}
             </Row>
-            <Row size={7} columns={equal(5)} className="ltv-narrow">
+            <Row size={8} columns={equal(5)} className="ltv-narrow">
               {quantities}
               <Tile icon="layers" label="In line (input − output)" value={wip} hue="slate" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
               <Tile icon="balance" label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
@@ -395,7 +404,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
                 { name: 'OQL', color: 3, values: s.days.map(d => d.oql) }
               ]} />
             </Row>
-            <Row size={12.3} columns="minmax(0, 9fr) minmax(0, 11fr)" className="ltv-lists"><TopDefects stats={s} station={station} onStation={onStation} /><TopOperators stats={s} station={station} onStation={onStation} /></Row>
+            <Row size={12.3} columns="minmax(0, 9fr) minmax(0, 11fr)" className="ltv-lists"><TopDefects wide stats={s} station={station} onStation={onStation} /><TopOperators wide stats={s} station={station} onStation={onStation} /></Row>
             {repair(5.6)}
             <Row size={18.8} columns="minmax(0, 13fr) minmax(0, 7fr)">
               {table(18.4)}
@@ -407,14 +416,14 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
 
         {mode === 'BOTH' && (
           <>
-            <Row size={7} columns={equal(7)} className="ltv-narrow">
+            <Row size={8} columns={equal(7)} className="ltv-narrow">
               {quantities}
               {dueTarget}
               {achieved}
               <Tile icon="trend" label="Performance" value={s.todayPerformancePct} format={pc1} tone={perfTone(s.todayPerformancePct)} note="Today" />
               <Tile icon="layers" label="Up to date eff." value={s.upToDateEfficiencyPct} format={pc1} tone={effTone(s.upToDateEfficiencyPct)} note={upToDateNote} />
             </Row>
-            <Row size={12.5} columns="minmax(0, 3.3fr) minmax(0, 5.1fr) minmax(0, 5fr) minmax(0, 6.8fr)" className="ltv-tight">
+            <Row size={13.2} columns="minmax(0, 3.3fr) minmax(0, 5.1fr) minmax(0, 5fr) minmax(0, 6.8fr)" className="ltv-tight">
               {gauge('Today efficiency', s.todayEfficiencyPct)}
               <div className="ltv-six ltv-narrow">{rates}</div>
               <TopDefects stats={s} station={station} onStation={onStation} />
@@ -443,7 +452,7 @@ const lastHours = (s: LineTvStats) => ([
 /** Factory name, the line, its job and today's plan. The factory name is left out of client demos. */
 export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null; demo: boolean; clock: string; place: string; notice?: string; seamKey: string; slideSec: number; /** Stops or starts the change of slides */ onPause?: () => void; /** Back to the main page */ onBack?: () => void }> = ({ lineId, stats, demo, clock, place, notice, seamKey, slideSec, onPause, onBack }) => (
   <>
-    <div className="ltv-brand">
+    <div className={`ltv-brand${notice ? ' ltv-noticed' : ''}`}>
       {onBack && (
         <button type="button" className="ltv-pause ltv-back" onClick={onBack}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5l-7 7 7 7M4 12h16" /></svg>
@@ -491,8 +500,8 @@ export const LineTvHeader: React.FC<{ lineId: string; stats: LineTvStats | null;
 const isPhone = () => window.innerWidth < 768 && window.innerHeight > window.innerWidth;
 /** Height of the row of buttons: slim for a mouse or remote, a finger wide on a touch screen */
 const barHeight = () => Math.max(window.matchMedia?.('(pointer: coarse)').matches ? 44 : 30, window.innerWidth * 0.02);
-/** Letter size that fits the page into the window, beside the row of buttons when that is shown */
-const unit = (bar: number) => (isPhone() ? 11 : Math.min(window.innerWidth / 100, (window.innerHeight - bar) / 56.25));
+/** Letter size that fits the page into the window, with the row of buttons and the bands (red alert, no target) that are shown now, so none of them squeezes the cards */
+const unit = (bar: number, bands = 0) => (isPhone() ? 11 : Math.min(window.innerWidth / 100, (window.innerHeight - bar) / (56.25 + bands * 3.4)));
 /** Full screen by button, by F11 or on a TV that has no window around the page */
 const fillsScreen = () => Boolean(document.fullscreenElement) || window.innerHeight >= window.screen.height - 4;
 
@@ -548,7 +557,6 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
   const [, setWindowSize] = useState('');
   const showBar = controls || isPhone() || !fillsScreen();
   const bar = showBar && !isPhone() ? barHeight() : 0;
-  const u = unit(bar);
   const [showTarget, setShowTarget] = useState(false);
   const hideTimer = useRef<number>();
   const todayIso = useMemo(() => getBangladeshTodayIso(), [Math.floor(now.getTime() / 1000)]);
@@ -621,6 +629,9 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     () => (source ? computeLineTvStats(line.id, line.floor, todayIso, source.setups, source.productions, source.qualities, source.incidents, minute * 60000) : null),
     [source, line.id, line.floor, todayIso, minute]
   );
+
+  const bands = stats ? Number(!stats.hasTargetToday) + Number(stats.openStoppages.length > 0 || stats.qualityProblems.length > 0) : 0;
+  const u = unit(bar, bands);
 
   const dhaka = (opts: Intl.DateTimeFormatOptions) => now.toLocaleString('en-US', { timeZone: 'Asia/Dhaka', ...opts });
   const hour24 = (now.getUTCHours() + 6) % 24;
