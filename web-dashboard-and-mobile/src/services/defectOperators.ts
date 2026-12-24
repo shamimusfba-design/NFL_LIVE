@@ -24,7 +24,7 @@ export function problemWithOperators(list: OperatorDraft[], counts: Record<strin
     const left = defectsLeft(type, counts, own);
     const open = own.filter(o => o.defects === '').length;
     if (own.some(o => o.defects !== '' && Number(o.defects) === 0)) return `${type}: an operator's quantity must be more than 0.`;
-    if (left < 0) return `${type}: the operators have ${(counts[type] || 0) - left}, but the defect was tapped ${counts[type] || 0} times.`;
+    if (left < 0) return `${type}: the operators have ${(counts[type] || 0) - left}, but the defect was found ${counts[type] || 0} times.`;
     if (open > 1 || (open === 1 && left === 0)) return `${type}: enter how many each operator made.`;
   }
   return null;

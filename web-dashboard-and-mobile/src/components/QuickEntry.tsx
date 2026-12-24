@@ -176,7 +176,20 @@ const InputTotal: React.FC<{ lineJob: PlannedJob; onSave: (qty: number) => void 
   );
 };
 
+/** How a person likes the defect list. Kept on the device for each person, because phones are shared. */
+interface DefectView { columns: 1 | 2; typed: boolean }
+const defectViewKey = (userId: string) => `nfl_quick_defects_${userId}`;
+function readDefectView(userId: string): DefectView {
+  try {
+    const kept = JSON.parse(localStorage.getItem(defectViewKey(userId)) || '{}') || {};
+    return { columns: kept.columns === 1 ? 1 : 2, typed: kept.typed === true };
+  } catch {
+    return { columns: 2, typed: false };
+  }
+}
+
 interface QualityFormProps {
+  userId: string;
   kind: QualityKind;
   saved?: QualityEntryRecord;
   /** This hour's output, offered as the checked quantity of the end line */
@@ -190,12 +203,19 @@ interface QualityFormProps {
 const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
 const personKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
 
-const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNames, operators, onSave }) => {
+const QualityForm: React.FC<QualityFormProps> = ({ userId, kind, saved, output, defectNames, operators, onSave }) => {
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries((saved?.defects || []).map(d => [d.defectType, d.count])));
   const [showAll, setShowAll] = useState(false);
+  const [view, setView] = useState(() => readDefectView(userId));
+  const [showSettings, setShowSettings] = useState(false);
+  const changeView = (change: Partial<DefectView>) => {
+    const next = { ...view, ...change };
+    setView(next);
+    try { localStorage.setItem(defectViewKey(userId), JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
+  };
   const [people, setPeople] = useState<OperatorDraft[]>(() => operatorDrafts(saved?.defectiveOperators, (saved?.defects || []).filter(d => d.count > 0).map(d => d.defectType)));
   const [moves, setMoves] = useState({ defectSent: start(saved?.defectSent), defectReceived: start(saved?.defectReceived), spotSent: start(saved?.spotSent), spotReceived: start(saved?.spotReceived) });
   const pieces = whole(checked) ?? 0;
@@ -206,14 +226,27 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
   const [problem, setProblem] = useState<string | null>(null);
 
   const totalDefects = Object.values(counts).reduce((a, c) => a + c, 0);
-  const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || counts[d] > 0);
-  const add = (name: string, by: number) => {
+  const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || d in counts);
+  /** A defect that is taken away leaves its typed operators, and they ask for the right defect. */
+  const freeOperators = (name: string) => setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
+  const setCount = (name: string, count: number) => {
     setProblem(null);
-    const count = Math.max(0, (counts[name] || 0) + by);
     setCounts(prev => ({ ...prev, [name]: count }));
-    // A tapped defect brings a row for its operator. When it is taken away, a typed operator stays and asks for the right defect.
-    if (count === 0) setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
-    else if (!people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+    // Every defect brings a row for its operator.
+    if (count > 0 && !people.some(p => p.defectType === name)) setPeople(prev => [...prev, nobody(name)]);
+  };
+  const add = (name: string, by: number) => {
+    const count = Math.max(0, (counts[name] || 0) + by);
+    setCount(name, count);
+    if (count === 0) freeOperators(name);
+  };
+  /** Enter goes to the next defect, so the number keyboard can stay open. */
+  const nextDefect = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const boxes = Array.from(e.currentTarget.form!.querySelectorAll<HTMLInputElement>('input[data-defect]'));
+    const after = boxes[boxes.indexOf(e.currentTarget) + 1];
+    if (after) after.focus(); else e.currentTarget.blur();
   };
   const tapped = Object.keys(counts).filter(d => counts[d] > 0);
   /** People of this line's latest entries, to choose with one tap */
@@ -242,8 +275,8 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
       pieces <= 0 ? 'Enter how many pieces were checked.'
         : bad === null ? 'Enter how many pieces were defective. Use 0 if none.'
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
-        : totalDefects < bad ? 'Tap at least one defect for each defective piece.'
-        : bad === 0 && totalDefects > 0 ? 'Defects are tapped but defective pieces is 0. Correct one of them.'
+        : totalDefects < bad ? 'Enter at least one defect for each defective piece.'
+        : bad === 0 && totalDefects > 0 ? 'Defects are entered but defective pieces is 0. Correct one of them.'
         : problemWithOperators(people, counts);
     setProblem(wrong);
     if (wrong) return;
@@ -303,13 +336,41 @@ const QualityForm: React.FC<QualityFormProps> = ({ kind, saved, output, defectNa
 
       {bad !== 0 && (
         <div className={card}>
-          <p className={label}>Defects: tap once for each one found{totalDefects > 0 ? ` (${totalDefects})` : ''}</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm font-bold text-slate-700">{view.typed ? 'Defects: type how many of each' : 'Defects: tap once for each one found'}{totalDefects > 0 ? ` (${totalDefects})` : ''}</p>
+            <button type="button" aria-expanded={showSettings} onClick={() => setShowSettings(s => !s)} className="min-h-[44px] shrink-0 rounded-xl border-2 border-slate-300 bg-white px-3 text-sm font-black text-blue-700">Settings</button>
+          </div>
+          {showSettings && (
+            <div className="mb-3 space-y-3 rounded-xl bg-slate-100 p-3">
+              <div role="group" aria-label="Defect list">
+                <p className={label}>Defect list</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {([1, 2] as const).map(n => <button key={n} type="button" aria-pressed={view.columns === n} className={chip(view.columns === n)} onClick={() => changeView({ columns: n })}>{n === 1 ? '1 column' : '2 columns'}</button>)}
+                </div>
+              </div>
+              <div role="group" aria-label="Defect quantity">
+                <p className={label}>Defect quantity</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" aria-pressed={!view.typed} className={chip(!view.typed)} onClick={() => changeView({ typed: false })}>Tap to add</button>
+                  <button type="button" aria-pressed={view.typed} className={chip(view.typed)} onClick={() => changeView({ typed: true })}>Type the number</button>
+                </div>
+              </div>
+            </div>
+          )}
+          <div className={`grid gap-2 ${view.columns === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
             {shownDefects.map(d => {
               const c = counts[d] || 0;
+              if (view.typed) return (
+                <label key={d} className={`flex min-h-[56px] items-center justify-between gap-2 rounded-xl border-2 py-0.5 pl-2 pr-1 ${view.columns === 2 ? 'max-[380px]:flex-col max-[380px]:items-stretch max-[380px]:gap-1 max-[380px]:py-1' : ''} ${c > 0 ? 'border-red-600 bg-red-50' : 'border-slate-300 bg-white'}`}>
+                  <span className="min-w-0 break-words text-sm font-bold leading-tight text-slate-900">{d}</span>
+                  <input data-defect inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="0" maxLength={4} value={c > 0 ? String(c) : ''}
+                    onChange={e => setCount(d, Number(e.target.value.replace(/\D/g, '')))} onBlur={() => { if (d in counts && c === 0) freeOperators(d); }} onKeyDown={nextDefect}
+                    className={`h-11 w-14 shrink-0 rounded-lg border-2 border-slate-300 bg-white px-1 text-center text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none ${view.columns === 2 ? 'max-[380px]:w-full' : ''}`} />
+                </label>
+              );
               return (
                 <div key={d} className={`flex overflow-hidden rounded-xl border-2 ${c > 0 ? 'border-red-600 bg-red-50' : 'border-slate-300 bg-white'}`}>
-                  <button type="button" onClick={() => add(d, 1)} aria-label={`Add ${d}`} className="flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-1 px-2 text-left text-sm font-bold text-slate-900">
+                  <button type="button" onClick={() => add(d, 1)} aria-label={`Add ${d}`} className={`flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-1 px-2 text-left text-sm font-bold text-slate-900 ${c > 0 && view.columns === 2 ? 'max-[400px]:flex-col max-[400px]:items-start max-[400px]:justify-center max-[400px]:py-1' : ''}`}>
                     <span className="min-w-0 break-words leading-tight">{d}</span>
                     {c > 0 && <span className="rounded-lg bg-red-700 px-2 py-0.5 text-base font-black text-white">{c}</span>}
                   </button>
@@ -771,7 +832,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
             )}
 
             {!closedHour && (job === 'INLINE' || job === 'END' || job === 'AUDIT') && (
-              <QualityForm key={formKey} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
+              <QualityForm key={formKey} userId={user.id} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
                 onSave={v => {
                   const entry: NewQuality = { ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind };
                   void saveSafely({ qualities: record ? [] : [entry] }, () => {
