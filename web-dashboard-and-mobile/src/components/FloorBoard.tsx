@@ -106,9 +106,9 @@ const FactoryRow: React.FC<{ factory: NonNullable<BoardData['factory']>; at: Lay
         <Tile key={d.name} label={d.name} value={d.units > 0 ? d.output : null} tone={d.output > 0 ? outputTone(d.output, d.target) : ''} onOpen={d.onOpen}
           note={d.units > 0 ? `of ${num(d.target)}, ${pc(0)(share(d.output, d.target))}` : 'No target set'} />
       ))}
-      <Tile label="Factory QC pass" value={pass} format={pc1} tone={passTone(pass)} note={f.checked > 0 ? `${num(f.passed)} of ${num(f.checked)}` : 'No entry yet'} />
-      <Tile label="Factory DHU" value={dhu} format={pc2} tone={dhuTone(dhu)} note={f.checked > 0 ? `${num(f.defects)} defects` : 'No entry yet'} />
-      <Tile label="Factory OQL" value={oql} format={pc2} tone={oqlTone(oql)} note={f.auditChecked > 0 ? `${num(f.auditDefective)} of ${num(f.auditChecked)} audited` : 'No audit yet'} />
+      <Tile icon="check" label="Factory QC pass" value={pass} format={pc1} tone={passTone(pass)} note={f.checked > 0 ? `${num(f.passed)} of ${num(f.checked)}` : 'No entry yet'} />
+      <Tile icon="layers" label="Factory DHU" value={dhu} format={pc2} tone={dhuTone(dhu)} note={f.checked > 0 ? `${num(f.defects)} defects` : 'No entry yet'} />
+      <Tile icon="layers" label="Factory OQL" value={oql} format={pc2} tone={oqlTone(oql)} note={f.auditChecked > 0 ? `${num(f.auditDefective)} of ${num(f.auditChecked)} audited` : 'No audit yet'} />
     </Row>
   );
 };
@@ -199,7 +199,7 @@ export const OqlGauge: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data:
 );
 
 export const NptTile: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { incidents }, f: { lost, stopped, workMinutes } }) => (
-  <Tile label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'}
+  <Tile icon="clock" label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'}
     note={stopped.length > 0 ? `${stopped.length} stopped now` : lost === 0 ? 'None entered' : `${incidents.length} ${incidents.length === 1 ? 'stoppage' : 'stoppages'}`} />
 );
 

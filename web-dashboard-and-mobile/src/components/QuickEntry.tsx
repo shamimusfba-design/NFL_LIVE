@@ -170,7 +170,7 @@ const InputTotal: React.FC<{ lineJob: PlannedJob; onSave: (qty: number) => void 
       <label htmlFor="qe-input" className={label}>Total input so far, job {lineJob.jobNo}</label>
       <div className="flex gap-2">
         <input id="qe-input" inputMode="numeric" autoComplete="off" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} className={textInput} />
-        <button type="submit" disabled={n === null || n === lineJob.inputQty} className="h-12 shrink-0 rounded-xl bg-slate-800 px-4 text-sm font-black text-white disabled:bg-slate-300 disabled:text-slate-600">Save input</button>
+        <button type="submit" disabled={n === null || n === lineJob.inputQty} className="h-12 shrink-0 rounded-xl bg-nfl-nav px-4 text-sm font-black text-white disabled:bg-slate-300 disabled:text-slate-600">Save input</button>
       </div>
       <p className="mt-1 text-xs font-semibold text-slate-600">Change it only when new input goes into the line.</p>
     </form>
@@ -679,7 +679,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
       <div id="qe-top" className="mx-auto max-w-2xl px-3 pb-10 lg:max-w-4xl">
         <div className="flex items-center justify-between py-3">
           <h2 className="text-xl font-black">Quick entry</h2>
-          <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Close</button>
+          <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-nfl-nav px-4 text-sm font-black text-white">Close</button>
         </div>
 
         {leaving && notSavedYet > 0 && <p role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-black text-amber-950">{notSavedYet === 1 ? '1 typed number is' : `${notSavedYet} typed numbers are`} not saved. Save first, or tap Close again to leave without them.</p>}
@@ -765,7 +765,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 <p className="text-base font-black">Not saved yet. The cloud does not say if {hourName} is already saved.</p>
                 <p className="mt-1 text-sm font-semibold">If somebody saved it before, your numbers will replace theirs.</p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={saveAnyway} className="min-h-[48px] rounded-xl bg-slate-900 px-3 text-sm font-black text-white">Save anyway</button>
+                  <button type="button" onClick={saveAnyway} className="min-h-[48px] rounded-xl bg-nfl-nav px-3 text-sm font-black text-white">Save anyway</button>
                   <button type="button" onClick={() => setSaveAnyway(null)} className="min-h-[48px] rounded-xl bg-white px-3 text-sm font-black">Wait</button>
                 </div>
               </div>

@@ -111,22 +111,22 @@ export const WeeklyBsOqlChart: React.FC<{
     .filter((p): p is { i: number; v: number; weekNo: number } => p !== null);
 
   // Series Styling
-  const bsColor = '#0052cc';
-  const bsBorder = isPass ? '#d4af37' : 'var(--wb-panel)';
-  const aqcColor = isPass ? '#7e22ce' : '#ea580c';
-  const aqcBorder = isPass ? '#ea580c' : '#ffffff';
+  const bsColor = 'var(--nfl-chart-second)';
+  const bsBorder = 'var(--wb-panel)';
+  const aqcColor = 'var(--nfl-chart-compare)';
+  const aqcBorder = 'var(--wb-panel)';
 
   return (
     <div ref={scrollRef} className="nfl-scroll overflow-x-auto pb-0.5">
       <div className="flex items-center justify-between px-1 mb-1 text-[11px] font-black">
         <div className="flex items-center gap-2">
-          <span className="text-[#14284A] dark:text-blue-300 font-extrabold">{isPass ? 'Pass Rate %' : 'OQL %'}</span>
+          <span className="text-nfl-heading font-extrabold">{isPass ? 'Pass Rate %' : 'OQL %'}</span>
           <div className="flex items-center gap-1 text-[10px]">
             <span
               className="inline-block w-2.5 h-2.5 rounded-full"
               style={{
                 backgroundColor: bsColor,
-                border: isPass ? '1.5px solid #d4af37' : '1.5px solid white'
+                border: '1.5px solid var(--wb-panel)'
               }}
             />
             <span style={{ color: 'var(--wb-txt)' }}>BSBD</span>
@@ -137,13 +137,13 @@ export const WeeklyBsOqlChart: React.FC<{
               className="inline-block w-2.5 h-2.5 rotate-45"
               style={{
                 backgroundColor: aqcColor,
-                border: isPass ? '1.5px solid #ea580c' : '1.5px solid white'
+                border: '1.5px solid var(--wb-panel)'
               }}
             />
             <span style={{ color: 'var(--wb-txt)' }}>{isClientDemoSession() ? 'DEMO' : 'NFL'}</span>
           </div>
 
-          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold ${isPass ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60' : 'text-red-700 bg-red-100 dark:bg-red-950/60'}`}>
+          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold ${isPass ? 'text-emerald-700 bg-emerald-100' : 'text-red-700 bg-red-100'}`}>
             {isPass ? 'Target: 100%' : 'Commitment: 4.5%'}
           </span>
         </div>
@@ -216,7 +216,7 @@ export const WeeklyBsOqlChart: React.FC<{
               x2={lastSlotX + 8}
               y1={y(100.0)}
               y2={y(100.0)}
-              stroke="#10b981"
+              stroke="var(--nfl-good-ink)"
               strokeWidth={1.5}
               strokeDasharray="5 3"
             />
@@ -226,7 +226,7 @@ export const WeeklyBsOqlChart: React.FC<{
               textAnchor="start"
               fontSize={9}
               fontWeight={800}
-              fill="#10b981"
+              fill="var(--nfl-good-ink)"
             >
               100% target
             </text>

@@ -51,7 +51,7 @@ export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, no
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
-      <b><Fit text={text ?? format(value)} room={5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
+      <b><Fit text={text ?? format(value)} room={icon ? 4.9 : 5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
       {note && <small>{note}</small>}
     </div>
     {icon && <Icon name={icon} />}
@@ -144,7 +144,7 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
-      <div className={`ltv-plot${rows.length > 8 ? ' ltv-dense' : ''}`}>
+      <div className={`ltv-plot${rows.length > 8 || (rows.length > 5 && rows.some(r => (r.value ?? 0) > 999)) ? ' ltv-dense' : ''}`}>
         {mark !== null && <div className="ltv-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
         {rows.map((r, i) => (
           <div key={r.no} className="ltv-col">

@@ -94,7 +94,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   return (
     <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-        <div className="bg-[#14284A] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-nfl-bar text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
               Administrator Master Console & Data Reset
@@ -117,7 +117,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('SETTINGS')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'SETTINGS'
-                ? 'border-[#14284A] text-[#14284A]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -127,7 +127,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('DEMO')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'DEMO'
-                ? 'border-[#14284A] text-[#14284A]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -137,7 +137,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('LINES')}
             className={`pb-2.5 px-4 border-b-2 transition ${
               adminTab === 'LINES'
-                ? 'border-[#14284A] text-[#14284A]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -147,20 +147,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={() => setAdminTab('USERS')}
             className={`pb-2.5 px-4 border-b-2 transition flex items-center gap-1.5 ${
               adminTab === 'USERS'
-                ? 'border-[#14284A] text-[#14284A]'
+                ? 'border-nfl-mark text-nfl-heading'
                 : 'border-transparent text-slate-500'
             }`}
           >
             <span>Users, TV &amp; Device Approvals ({users.length})</span>
             {totalPendingRequests > 0 && (
-              <span className="bg-[#C25518] text-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
+              <span className="bg-nfl-weak-fill text-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
                 {totalPendingRequests} Pending
               </span>
             )}
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-nfl-bg">
           {actionMessage && (
             <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold rounded-xl shadow-sm">
               {actionMessage}

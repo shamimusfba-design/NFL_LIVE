@@ -147,7 +147,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-[11px] font-black uppercase tracking-wide text-blue-800">Latest Comment:</span>
           <b className="text-slate-900 font-black">{latest.authorName}</b>
-          <span className="rounded-md bg-[#14284A] px-2 py-0.5 text-[10px] font-extrabold text-white">
+          <span className="rounded-md bg-nfl-nav px-2 py-0.5 text-[10px] font-extrabold text-white">
             {desig}
           </span>
           <span className="ml-auto text-[11px] font-semibold text-slate-500">
@@ -227,7 +227,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
     <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 backdrop-blur-sm overflow-hidden">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[92vh] max-h-[820px] flex flex-col overflow-hidden border border-slate-200">
         {/* Header - Fixed height with shrink-0 */}
-        <div className="bg-[#14284A] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 shadow-sm z-20">
+        <div className="bg-nfl-bar text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 shadow-sm z-20">
           <div className="flex items-center gap-3">
             <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow">
               <NflLogo size={28} />
@@ -257,13 +257,13 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('ACTIVE')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'ACTIVE'
-                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
+                ? 'bg-white border-nfl-mark text-nfl-heading font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
             <span>Active Incidents</span>
             <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
-              openIncidents.length > 0 ? 'bg-red-500 text-white' : 'bg-slate-300 text-slate-700'
+              openIncidents.length > 0 ? 'bg-nfl-bad-fill text-white' : 'bg-slate-300 text-slate-700'
             }`}>
               {openIncidents.length}
             </span>
@@ -273,7 +273,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('REPORT')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'REPORT'
-                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
+                ? 'bg-white border-nfl-mark text-nfl-heading font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
@@ -284,13 +284,13 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('INBOX')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'INBOX'
-                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
+                ? 'bg-white border-nfl-mark text-nfl-heading font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
             <span>My Inbox ({myDisplayDesignation})</span>
             {roleInboxIncidents.length > 0 && (
-              <span className="bg-[#C25518] text-white text-[10px] px-2 py-0.5 rounded-full font-black">
+              <span className="bg-nfl-weak-fill text-white text-[10px] px-2 py-0.5 rounded-full font-black">
                 {roleInboxIncidents.length}
               </span>
             )}
@@ -300,7 +300,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             onClick={() => setActiveTab('HISTORY')}
             className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
               activeTab === 'HISTORY'
-                ? 'bg-white border-[#14284A] text-[#14284A] font-black shadow-sm'
+                ? 'bg-white border-nfl-mark text-nfl-heading font-black shadow-sm'
                 : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
@@ -309,12 +309,12 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
         </div>
 
         {/* Content Body - Scrollable with min-h-0 and generous bottom padding so buttons are never hidden */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 space-y-4 bg-[#F8FAFC] min-h-0">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 space-y-4 bg-nfl-bg min-h-0">
           {/* TOP BANNER: Recent Comments across Notifications */}
           {activeTab !== 'REPORT' && recentComments.length > 0 && (
             <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-3 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
-                <div className="text-xs font-black uppercase tracking-wide text-[#14284A]">
+                <div className="text-xs font-black uppercase tracking-wide text-nfl-heading">
                   Latest Notification Comments ({recentComments.length})
                 </div>
               </div>
@@ -328,7 +328,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <b className="font-black text-slate-900">{c.authorName}</b>
-                        <span className="rounded bg-[#14284A] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                        <span className="rounded bg-nfl-nav px-2 py-0.5 text-[10px] font-extrabold text-white">
                           {desig}
                         </span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
@@ -358,7 +358,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                     <div key={a.key} className="rounded-lg border border-red-200 bg-white p-2.5">
                       {renderTopCommentBanner(a.key)}
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-[#14284A] px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(a.lineId)}</span>
+                        <span className="rounded bg-nfl-nav px-2 py-0.5 text-xs font-black text-white">{lineDisplayName(a.lineId)}</span>
                         <span className="text-sm font-black text-red-700">{a.title}</span>
                         <span className="text-xs text-slate-600">{a.floor} · {a.detail}</span>
                       </div>
@@ -366,7 +366,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                         <span>Entered by {a.reportedBy} · {new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</span>
                         {a.takenBy
                           ? <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{a.takenBy} is on it</span>
-                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-[#C25518] px-3 text-xs font-black text-white">I am on it</button>}
+                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-nfl-weak-fill px-3 text-xs font-black text-white">I am on it</button>}
                       </div>
                       <CommentThread
                         targetId={a.key}
@@ -413,7 +413,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                               )}
                               <span
                                 className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                  isAck ? 'bg-amber-100 text-amber-800' : 'bg-red-500 text-white animate-pulse'
+                                  isAck ? 'bg-amber-100 text-amber-800' : 'bg-nfl-bad-fill text-white animate-pulse'
                                 }`}
                               >
                                 {inc.status}
@@ -437,7 +437,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
 
                         {/* Live Elapsed Stopwatch Badge */}
                         <div className="text-right flex flex-col items-end gap-1.5">
-                          <div className="bg-slate-900 text-white font-mono text-xs font-black px-2.5 py-1 rounded-lg shadow-inner flex items-center gap-1.5">
+                          <div className="bg-nfl-nav text-white font-mono text-xs font-black px-2.5 py-1 rounded-lg shadow-inner flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
                             <span>{formatElapsed(inc.startTimeMillis)}</span>
                           </div>
@@ -464,7 +464,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                         {!isAck ? (
                           <button
                             onClick={() => onAcknowledgeIncident(inc.id, currentUserName)}
-                            className="bg-[#C25518] hover:bg-[#A34613] text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                            className="bg-nfl-weak-fill hover:opacity-90 text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
                           >
                             ✓ Acknowledge
                           </button>
@@ -661,7 +661,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               <div className="pt-4 pb-2 flex justify-end sticky bottom-0 bg-white/95 backdrop-blur-sm -mx-5 px-5 -mb-5 py-3.5 border-t border-slate-200 rounded-b-xl shadow-md z-20">
                 <button
                   type="submit"
-                  className="bg-[#14284A] hover:bg-[#1F3A66] text-white font-black text-xs px-6 py-3 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2"
+                  className="bg-nfl-action hover:bg-nfl-action-hover text-white font-black text-xs px-6 py-3 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2"
                 >
                   <span>Submit & Start Alert Timer</span>
                 </button>
@@ -712,7 +712,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                               )}
                               <span
                                 className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                  isAck ? 'bg-amber-100 text-amber-800' : 'bg-red-500 text-white animate-pulse'
+                                  isAck ? 'bg-amber-100 text-amber-800' : 'bg-nfl-bad-fill text-white animate-pulse'
                                 }`}
                               >
                                 {inc.status}
@@ -736,7 +736,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
 
                         {/* Live Elapsed Stopwatch Badge */}
                         <div className="text-right flex flex-col items-end gap-1.5 shrink-0">
-                          <div className="bg-slate-900 text-white font-mono text-xs font-black px-2.5 py-1 rounded-lg shadow-inner flex items-center gap-1.5">
+                          <div className="bg-nfl-nav text-white font-mono text-xs font-black px-2.5 py-1 rounded-lg shadow-inner flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
                             <span>{formatElapsed(inc.startTimeMillis)}</span>
                           </div>
@@ -763,7 +763,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                         {!isAck ? (
                           <button
                             onClick={() => onAcknowledgeIncident(inc.id, currentUserName)}
-                            className="bg-[#C25518] hover:bg-[#A34613] text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                            className="bg-nfl-weak-fill hover:opacity-90 text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
                           >
                             ✓ Acknowledge
                           </button>

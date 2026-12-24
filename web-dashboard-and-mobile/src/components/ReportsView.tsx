@@ -299,7 +299,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-        <div className="bg-[#14284A] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-nfl-bar text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
               Production, Quality, OQL Audit &amp; History Ledger
@@ -326,7 +326,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 onClick={() => onSelectPeriod(p)}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   selectedPeriod === p
-                    ? 'bg-[#2368C9] text-white shadow-sm'
+                    ? 'bg-nfl-action text-white shadow-sm'
                     : 'bg-white text-slate-700 border'
                 }`}
               >
@@ -350,7 +350,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 onClick={() => setReportSection(mod.id)}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   reportSection === mod.id
-                    ? 'bg-[#14284A] text-white shadow-sm'
+                    ? 'bg-nfl-nav text-white shadow-sm'
                     : 'bg-white text-slate-700 border'
                 }`}
               >
@@ -368,14 +368,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
 
         {/* Report Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-nfl-bg">
           <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession() || DEMO_MODE} />
 
           {/* Executive Summary Card */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Weighted Efficiency</div>
-              <div className="text-2xl font-black text-[#14284A]">{kpis.todayEfficiencyPct}%</div>
+              <div className="text-2xl font-black text-nfl-heading">{kpis.todayEfficiencyPct}%</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-500 font-bold uppercase">Output / Target</div>
@@ -409,7 +409,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-[#14284A] flex items-center gap-2">
+                  <h3 className="text-sm font-black text-nfl-heading flex items-center gap-2">
                     <span>Weekly Quality Trend (from Week 32)</span>
                   </h3>
                 </div>
@@ -420,7 +420,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     onClick={() => setWeeklyMetric('PASS_RATE')}
                     className={`px-3 py-1 text-xs font-black rounded-lg transition ${
                       weeklyMetric === 'PASS_RATE'
-                        ? 'bg-[#14284A] text-white shadow-sm'
+                        ? 'bg-nfl-nav text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -431,7 +431,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     onClick={() => setWeeklyMetric('OQL')}
                     className={`px-3 py-1 text-xs font-black rounded-lg transition ${
                       weeklyMetric === 'OQL'
-                        ? 'bg-[#14284A] text-white shadow-sm'
+                        ? 'bg-nfl-nav text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -442,7 +442,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     onClick={() => setWeeklyMetric('BOTH')}
                     className={`px-3 py-1 text-xs font-black rounded-lg transition ${
                       weeklyMetric === 'BOTH'
-                        ? 'bg-[#14284A] text-white shadow-sm'
+                        ? 'bg-nfl-nav text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -529,7 +529,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {reportSection === 'PRODUCTION' &&
                     lineSummaries.map(l => (
                       <tr key={l.lineId}>
-                        <td className="py-2 px-3 font-black text-[#14284A]">{l.lineId}</td>
+                        <td className="py-2 px-3 font-black text-nfl-heading">{l.lineId}</td>
                         <td className="py-2 px-3">{l.styleNumber}</td>
                         <td className="py-2 px-3 text-right">{l.smv.toFixed(1)}</td>
                         <td className="py-2 px-3 text-right">{l.hourlyTarget}</td>
@@ -543,7 +543,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {reportSection === 'QUALITY' &&
                     lineSummaries.map(l => (
                       <tr key={l.lineId}>
-                        <td className="py-2 px-3 font-black text-[#14284A]">{l.lineId}</td>
+                        <td className="py-2 px-3 font-black text-nfl-heading">{l.lineId}</td>
                         <td className="py-2 px-3 text-right">{l.checkedGarments}</td>
                         <td className="py-2 px-3 text-right">{l.defectiveGarments}</td>
                         <td className="py-2 px-3 text-right font-bold">{l.todayOqlPct === null ? '—' : `${l.todayOqlPct}%`}</td>
@@ -557,7 +557,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <>
                       {productions.slice(0, 40).map(p => (
                         <tr key={p.id}>
-                          <td className="py-2 px-3 font-black text-[#14284A]">{lineDisplayName(p.lineId)}</td>
+                          <td className="py-2 px-3 font-black text-nfl-heading">{lineDisplayName(p.lineId)}</td>
                           <td className="py-2 px-3">{p.date}</td>
                           <td className="py-2 px-3 font-black">{hourLabelOfSlot(p.lineId, p.hourSlot)}</td>
                           <td className="py-2 px-3 text-blue-700">1-Hr Production</td>
@@ -583,7 +583,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         const editable = Boolean(onEditQuality && (!canEditQuality || canEditQuality(q)));
                         return (
                           <tr key={q.id}>
-                            <td className="py-2 px-3 font-black text-[#14284A]">{lineDisplayName(q.lineId)}</td>
+                            <td className="py-2 px-3 font-black text-nfl-heading">{lineDisplayName(q.lineId)}</td>
                             <td className="py-2 px-3">{q.date}</td>
                             <td className="py-2 px-3 font-black">{hourLabelOfSlot(q.lineId, q.hourSlot)}</td>
                             <td className="py-2 px-3 text-emerald-700">
@@ -631,7 +631,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {reportSection === 'WEEKLY_OQL' &&
                     weeklyQuality.map(w => (
                       <tr key={w.weekKey}>
-                        <td className="py-2 px-3 font-black text-[#14284A]">{w.weekKey}</td>
+                        <td className="py-2 px-3 font-black text-nfl-heading">{w.weekKey}</td>
                         <td className="py-2 px-3">{w.weekStartIso}</td>
                         <td className="py-2 px-3 text-right font-black text-blue-700">
                           {w.bsOqlPct !== null ? `${w.bsOqlPct.toFixed(2)}%` : '—'}
@@ -652,7 +652,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {reportSection === 'INCIDENTS' &&
                     incidents.map(inc => (
                       <tr key={inc.id}>
-                        <td className="py-2 px-3 font-black text-[#14284A]">{inc.lineId}</td>
+                        <td className="py-2 px-3 font-black text-nfl-heading">{inc.lineId}</td>
                         <td className="py-2 px-3">{inc.category}</td>
                         <td className="py-2 px-3">{inc.description}</td>
                         <td className="py-2 px-3 font-black">{inc.status}</td>
@@ -668,7 +668,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-4 py-2.5 border-b border-slate-200">
                 <div>
-                  <div className="text-xs font-black text-[#14284A]">
+                  <div className="text-xs font-black text-nfl-heading">
                     End Line Defect Category Report ({selectedFloor}) — All {STANDARD_DEFECT_TYPES.length} Standard Categories
                   </div>
                   <div className="text-[11px] text-slate-500">

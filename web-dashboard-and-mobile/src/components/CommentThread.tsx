@@ -56,7 +56,7 @@ export const CommentThread: React.FC<Props> = ({ targetId, comments, users = [],
       <div key={c.id} className={`rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm ${isReply ? 'ml-5 border-l-4 border-l-blue-500' : ''}`}>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <b className="text-slate-900 font-black">{c.authorName}</b>
-          <span className="rounded-md bg-blue-100 border border-blue-200 px-2 py-0.5 text-[11px] font-extrabold text-[#14284A]">
+          <span className="rounded-md bg-blue-100 border border-blue-200 px-2 py-0.5 text-[11px] font-extrabold text-nfl-heading">
             {desig}
           </span>
           <span className="ml-auto text-[11px] text-slate-400">{formatCommentAgo(c.createdMillis)}</span>
@@ -85,7 +85,7 @@ export const CommentThread: React.FC<Props> = ({ targetId, comments, users = [],
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-black text-slate-900">{latestComment.authorName}</span>
-            <span className="rounded bg-blue-100 border border-blue-200 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14284A]">
+            <span className="rounded bg-blue-100 border border-blue-200 px-1.5 py-0.5 text-[10px] font-extrabold text-nfl-heading">
               {resolveCommentDesignation(latestComment, users)}
             </span>
             <span className="ml-auto text-[10px] text-slate-400">{formatCommentAgo(latestComment.createdMillis)}</span>
@@ -95,7 +95,7 @@ export const CommentThread: React.FC<Props> = ({ targetId, comments, users = [],
       )}
 
       {!bare && <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
-        className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-black text-[#14284A] hover:bg-slate-50">
+        className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-black text-nfl-heading hover:bg-slate-50">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>
         {open ? 'Hide comments' : mine.length > 0 ? `Comments (${mine.length})` : 'Comment'}
       </button>}
@@ -119,7 +119,7 @@ export const CommentThread: React.FC<Props> = ({ targetId, comments, users = [],
                   <button
                     type="submit"
                     disabled={!replyText.trim()}
-                    className="min-h-[44px] rounded-lg bg-[#2368C9] px-4 text-sm font-black text-white disabled:opacity-50"
+                    className="min-h-[44px] rounded-lg bg-nfl-action px-4 text-sm font-black text-white disabled:opacity-50"
                   >
                     Send
                   </button>
@@ -139,7 +139,7 @@ export const CommentThread: React.FC<Props> = ({ targetId, comments, users = [],
             <button
               type="submit"
               disabled={!text.trim()}
-              className="min-h-[44px] rounded-lg bg-[#2368C9] px-4 text-sm font-black text-white disabled:opacity-50"
+              className="min-h-[44px] rounded-lg bg-nfl-action px-4 text-sm font-black text-white disabled:opacity-50"
             >
               Send
             </button>

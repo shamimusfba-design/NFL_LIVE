@@ -46,9 +46,9 @@ const WB_THEME = {
   DIM: 'var(--wb-dim)'
 };
 
-/** How the lines are doing: by day white on a strong colour, by night the colour itself on a dark ground */
-const state = (name: 'good' | 'warn' | 'bad' | 'none') => ({ backgroundColor: `var(--wb-state-${name})`, color: `var(--wb-state-${name}-txt)` });
-const STATUS = { GREEN: state('good'), AMBER: state('warn'), RED: state('bad'), GREY: state('none') };
+/** How the lines are doing */
+const state = (name: 'good' | 'weak' | 'bad' | 'none') => ({ backgroundColor: `var(--nfl-${name}-fill)`, color: `var(--nfl-${name}-on)` });
+const STATUS = { GREEN: state('good'), AMBER: state('weak'), RED: state('bad'), GREY: state('none') };
 
 interface TvDesktopDashboardProps {
   /** The cloud is answering, so the numbers are up to date */
@@ -128,7 +128,12 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   onOpenLine
 }) => {
   const [page, setPage] = useState<WbPageId>(lastPage);
-  useEffect(() => { lastPage = page; }, [page]);
+  useEffect(() => {
+    lastPage = page;
+    // The side menu marks the page on screen (theme.css).
+    document.documentElement.dataset.page = compact ? 'MOBILE' : page;
+    return () => { delete document.documentElement.dataset.page; };
+  }, [page, compact]);
   // A page chosen in the side menu is shown at once.
   useEffect(() => {
     if (!pageRequest || pageRequest.n === lastRequest) return;
@@ -315,7 +320,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 key={fl}
                 onClick={() => onSelectFloor(fl)}
                 style={{
-                  backgroundColor: selectedFloor === fl ? WB_THEME.BLUE : 'transparent',
+                  backgroundColor: selectedFloor === fl ? 'var(--nfl-nav)' : 'transparent',
                   color: selectedFloor === fl ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                 }}
                 className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center"
@@ -339,7 +344,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   key={item.id}
                   onClick={() => setPage(item.id)}
                   style={{
-                    backgroundColor: page === item.id ? WB_THEME.BLUE : 'transparent',
+                    backgroundColor: page === item.id ? 'var(--nfl-nav)' : 'transparent',
                     color: page === item.id ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                   }}
                   className="shrink-0 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center whitespace-nowrap"
@@ -358,8 +363,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               title="TV Fit Mode: Fits all charts & cards into a single screen height (zero scrolling)"
               className="px-2.5 py-1 rounded-lg border text-[11px] font-black transition flex items-center gap-1.5 shadow-xs"
               style={{
-                backgroundColor: tvFit ? (theme === 'light' ? '#14284A' : '#1D4ED8') : WB_THEME.BG,
-                borderColor: tvFit ? '#14284A' : WB_THEME.LINE,
+                backgroundColor: tvFit ? 'var(--nfl-nav)' : WB_THEME.BG,
+                borderColor: tvFit ? 'var(--nfl-nav)' : WB_THEME.LINE,
                 color: tvFit ? '#FFFFFF' : WB_THEME.TXT
               }}
             >
@@ -394,7 +399,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
             {/* Live Sync Badge */}
             <span
-              style={live ? { backgroundColor: 'transparent', color: WB_THEME.GREEN, borderColor: WB_THEME.LINE } : { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#F59E0B' }}
+              style={live ? { backgroundColor: 'transparent', color: WB_THEME.GREEN, borderColor: WB_THEME.LINE } : { backgroundColor: 'var(--nfl-warning-bg)', color: 'var(--nfl-warning-text)', borderColor: 'var(--nfl-warning-line)' }}
               className="px-2 py-1 rounded-lg border font-black text-[11px] flex items-center gap-1 shadow-xs"
             >
               <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
@@ -440,7 +445,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 key={p}
                 onClick={() => onSelectPeriod(p)}
                 style={{
-                  backgroundColor: selectedPeriod === p ? WB_THEME.BLUE : 'transparent',
+                  backgroundColor: selectedPeriod === p ? 'var(--nfl-nav)' : 'transparent',
                   color: selectedPeriod === p ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                 }}
                 className="px-2.5 py-0.5 rounded-md text-[11px] font-black transition text-center"

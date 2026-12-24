@@ -34,7 +34,7 @@ export const NewVersion: React.FC<{ busy: boolean; keep: () => Record<string, st
   if (!program || busy) return null;
   return (
     <button type="button" onClick={() => loadNewVersion(program, keep())}
-      className="fixed bottom-3 right-3 z-[60] min-h-[44px] rounded-lg bg-[#2368C9] px-4 text-sm font-bold text-white shadow-lg ring-1 ring-white/30">
+      className="fixed bottom-3 right-3 z-[60] min-h-[44px] rounded-lg bg-nfl-action px-4 text-sm font-bold text-white shadow-lg ring-1 ring-white/30">
       New version ready. Update
     </button>
   );

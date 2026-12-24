@@ -46,6 +46,7 @@ const ICONS = {
   cross: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6',
   spot: 'M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z',
   balance: 'M12 4v16M7 20h10M4 7h16M4 7l-2 6h5zM20 7l-3 6h5z',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.3M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
   machine: 'M3 20h18M4 6h13a3 3 0 0 1 3 3v11M4 6v5h5v3h11M6.5 11v5M4 17h6M12 6V3M10 3h4'
 };
 export type IconName = keyof typeof ICONS;

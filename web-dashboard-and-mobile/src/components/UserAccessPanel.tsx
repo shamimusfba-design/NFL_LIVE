@@ -67,7 +67,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
         const on = chosen.includes(l.id);
         return (
           <button key={l.id} type="button" aria-pressed={on} onClick={() => choose(on ? chosen.filter(x => x !== l.id) : [...chosen, l.id])}
-            className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-[#2368C9] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
+            className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-nfl-action text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
             {lineDisplayName(l.id)}
           </button>
         );
@@ -136,7 +136,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                         </div>
                       )}
                       <button type="button" onClick={async () => { if (await onSaveProfile(u, desig, fkey)) setMsg(`${u.name} is now ${desig}. It applies the next time they open the app.`); }}
-                        className="rounded-lg bg-[#2368C9] px-3 py-2 text-xs font-black text-white">Save designation</button>
+                        className="rounded-lg bg-nfl-action px-3 py-2 text-xs font-black text-white">Save designation</button>
                     </div>
                   </div>
 
@@ -190,7 +190,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                               setResetBusy(false);
                             }
                           }}
-                          className="rounded-lg bg-[#C25518] hover:bg-[#A34613] disabled:bg-slate-400 px-3 py-2 text-xs font-black text-white shrink-0"
+                          className="rounded-lg bg-nfl-weak-fill hover:opacity-90 disabled:bg-slate-400 px-3 py-2 text-xs font-black text-white shrink-0"
                         >
                           {resetBusy ? 'Updating...' : 'Set New Password'}
                         </button>
@@ -250,7 +250,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                       const lns = lineSel && lineSel.length > 0 ? lineSel : null;
                       if (await onSaveAccess(u, mods, lns, alertSel && alertSel.length > 0 ? alertSel : null)) { setMsg(`Access saved for ${u.name}.`); setOpenId(null); }
                     }}
-                    className="w-full rounded-lg bg-[#14284A] py-2 text-xs font-black text-white">Save access for {u.name}</button>
+                    className="w-full rounded-lg bg-nfl-nav py-2 text-xs font-black text-white">Save access for {u.name}</button>
                 </div>
               )}
             </div>

@@ -49,7 +49,7 @@ export function PhoneFilters<Page extends string>({ floors, floor, onFloor, peri
         <div className="flex rounded-lg border p-0.5" style={box}>
           {pages.map(p => (
             <button key={p.id} type="button" aria-pressed={page === p.id} onClick={() => onPage(p.id)}
-              style={page === p.id ? { backgroundColor: 'var(--wb-blue)', color: 'var(--wb-on-selected)' } : { color: 'var(--wb-muted)' }}
+              style={page === p.id ? { backgroundColor: 'var(--nfl-nav)', color: 'var(--wb-on-selected)' } : { color: 'var(--wb-muted)' }}
               className="h-10 min-w-0 flex-auto rounded-md px-1 text-xs font-black">{p.label}</button>
           ))}
         </div>

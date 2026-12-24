@@ -168,7 +168,7 @@ export default function App() {
     try { localStorage.setItem('nfl_theme', theme); } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#14284A');
+      meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#101A2B');
     }
   }, [theme]);
 
@@ -1380,43 +1380,48 @@ export default function App() {
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Dashboard</div>
           <button
+            data-nav="ALL"
             onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" /></svg>
             <span className="flex-1">Overview (All)</span>
           </button>
           <button
+            data-nav="PRODUCTION"
             onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'PRODUCTION', n: Date.now() }); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V9l6 4V9l6 4V5h3v16z" /></svg>
             <span className="flex-1">Production</span>
           </button>
           <button
+            data-nav="QUALITY"
             onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'QUALITY', n: Date.now() }); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12l5 5L20 6" /></svg>
             <span className="flex-1">Quality</span>
           </button>
           <button
+            data-nav="TABLE"
             onClick={() => { closeMenu(); setActiveDeviceView('TV'); setPageRequest({ page: 'TABLE', n: Date.now() }); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg>
             <span className="flex-1">Line table</span>
           </button>
           <button
             onClick={() => { closeMenu(); setShowLinePicker(true); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v12H3zM8 21h8M12 17v4" /></svg>
             <span className="flex-1">Line TV</span>
           </button>
           <button
+            data-nav="MOBILE"
             onClick={() => { closeMenu(); setActiveDeviceView('MOBILE'); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" /></svg>
             <span className="flex-1">Compact view</span>
@@ -1424,7 +1429,7 @@ export default function App() {
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Data entry</div>
           <button
             onClick={() => { closeMenu(); setShowQuickEntry(true); }}
-            className="flex w-full items-center gap-3 rounded-lg bg-[#2368C9] px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-[#1C5CB8]"
+            className="flex w-full items-center gap-3 rounded-lg bg-nfl-action px-3 py-2.5 text-left text-[13px] font-bold text-white hover:bg-nfl-action-hover"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
             <span className="flex-1">Quick entry</span>
@@ -1433,7 +1438,7 @@ export default function App() {
             <button
               key={m.id}
               onClick={() => { closeMenu(); if (m.id === 'NPT') { setNptEntry(true); setShowIncidentModal(true); return; } setEntryModule(m.id); setShowEntryModal(true); }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={m.icon} /></svg>
               <span className="flex-1">{isClientDemo ? m.label.replace(/NFL/g, 'DEMO') : m.label}</span>
@@ -1443,7 +1448,7 @@ export default function App() {
           {!isClientDemo && dutiesOf(currentUser).length > 0 && (
             <button
               onClick={() => { closeMenu(); setShowMyAlerts(true); }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" /></svg>
               <span className="flex-1">My alerts</span>
@@ -1451,17 +1456,17 @@ export default function App() {
           )}
           <button
             onClick={() => { closeMenu(); setShowIncidentModal(true) }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.01" /></svg>
             <span className="flex-1">Notifications (NPT, audit, DHU)</span>{notificationCount > 0 && (
-              <span className="rounded-full bg-[#C12535] px-2 py-0.5 text-[10px] font-bold text-white">{notificationCount}</span>
+              <span className="rounded-full bg-nfl-bad-fill px-2 py-0.5 text-[10px] font-bold text-white">{notificationCount}</span>
             )}
           </button>
       
           <button
             onClick={() => { closeMenu(); setShowReportsModal(true) }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l5 5v13H7V3zM14 3v5h5M10 13h6M10 17h6" /></svg>
             <span className="flex-1">Reports &amp; Excel export</span>
@@ -1471,28 +1476,28 @@ export default function App() {
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Admin</div>
           <button
             onClick={() => { closeMenu(); setAdminStart('SETTINGS'); setShowAdminModal(true); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>
             <span className="flex-1">Settings (demo mode)</span>
           </button>
           <button
             onClick={() => { closeMenu(); setAdminStart('USERS'); setShowAdminModal(true); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M19 8v6M16 11h6" /></svg>
             <span className="flex-1">Users & approvals</span>
           </button>
           <button
             onClick={() => { closeMenu(); setAdminStart('LINES'); setShowAdminModal(true); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
             <span className="flex-1">Line master</span>
           </button>
           <button
             onClick={() => { closeMenu(); setAdminStart('DEMO'); setShowAdminModal(true); }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
             <span className="flex-1">Data clean & reset</span>
@@ -1503,7 +1508,7 @@ export default function App() {
       
           <button
             onClick={() => { closeMenu(); handleTriggerInstallDesktop() }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></svg>
             <span className="flex-1">Install desktop app</span>
@@ -1516,7 +1521,7 @@ export default function App() {
             title={isAuthenticatedAdmin && !isClientDemo ? 'Admin role preview' : `Signed in as ${currentUser.name}`}
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-[var(--shell-hover)]"
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#2368C9] text-[13px] font-extrabold text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-nfl-action text-[13px] font-extrabold text-white">
               {currentUser.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
             </span>
             <span className="min-w-0 flex-1 leading-tight">
@@ -1562,7 +1567,7 @@ export default function App() {
             <span className="max-[400px]:hidden md:hidden">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'}</span>
             <span className="hidden md:inline">{isClientDemo ? 'DEMO LIVE' : 'NFL LIVE'} Production &amp; Quality</span>
           </div>
-          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-[#2368C9] px-3 text-[12px] font-bold text-white hover:bg-[#1C5CB8]">
+          <button onClick={() => setShowQuickEntry(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-nfl-action px-3 text-[12px] font-bold text-white hover:bg-nfl-action-hover">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
             Entry
           </button>
@@ -1576,7 +1581,7 @@ export default function App() {
               onClick={() => setTheme('light')}
               aria-pressed={theme === 'light'}
               title="Day mode"
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'light' ? 'bg-[#2368C9] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'light' ? 'bg-nfl-action text-white shadow' : 'opacity-70 hover:opacity-100'}`}
             >
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
               <span className="hidden sm:inline">Day</span>
@@ -1585,7 +1590,7 @@ export default function App() {
               onClick={() => setTheme('dark')}
               aria-pressed={theme === 'dark'}
               title="Night mode"
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'dark' ? 'bg-[#2368C9] text-white shadow' : 'opacity-70 hover:opacity-100'}`}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${theme === 'dark' ? 'bg-nfl-action text-white shadow' : 'opacity-70 hover:opacity-100'}`}
             >
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
               <span className="hidden sm:inline">Night</span>
@@ -1595,7 +1600,7 @@ export default function App() {
             <button
               onClick={() => setShowIncidentModal(true)}
               title="Open stoppages, failed audits and hours with a DHU above 10% today"
-              className="rounded-lg bg-[#C12535] px-2.5 py-1 text-[11px] font-black text-white"
+              className="rounded-lg bg-nfl-bad-fill px-2.5 py-1 text-[11px] font-black text-white"
             >
               {notificationCount}<span className="hidden sm:inline"> alerts</span>
             </button>
@@ -1613,7 +1618,7 @@ export default function App() {
         </header>
 
         {DEMO_MODE && (
-          <div role="status" className="flex items-center justify-between gap-3 bg-[#C25518] px-4 py-2 text-xs sm:text-sm font-bold text-white">
+          <div role="status" className="flex items-center justify-between gap-3 bg-nfl-weak-fill px-4 py-2 text-xs sm:text-sm font-bold text-white">
             <span><b className="font-black">DEMO MODE</b> All figures are made up. Nothing is sent to the server, and nobody else sees this.</span>
             <button type="button" onClick={() => handleSwitchDemoMode(false)} className="min-h-[44px] shrink-0 rounded-lg bg-slate-950 px-4 text-sm text-white">Turn off</button>
           </div>
@@ -1646,9 +1651,9 @@ export default function App() {
 
         {/* ---------- Client Demo / Buyer Showcase Banner + Upwork CTA ---------- */}
         {isClientDemo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 bg-gradient-to-r from-[#06281E] via-[#14284A] to-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 bg-nfl-bar px-3 py-2 text-xs text-white shadow-lg">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-[#C25518] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
+              <span className="rounded-full bg-nfl-weak-fill px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow">
                 Live Client Demo (Read-Only Entry)
               </span>
               <span className="font-bold text-emerald-200 hidden xl:inline">
@@ -1658,35 +1663,35 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
-                  className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
+                  className="rounded bg-[#ffffff26] hover:bg-[#ffffff40] px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   TV Wallboard
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveDeviceView('MOBILE')}
-                  className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
+                  className="rounded bg-[#ffffff26] hover:bg-[#ffffff40] px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   Mobile View
                 </button>
                 <button
                   type="button"
                   onClick={() => { setEntryModule(undefined); setShowEntryModal(true); }}
-                  className="rounded bg-[#C25518] hover:bg-[#A34613] px-2.5 py-1 text-[11px] font-black text-white transition shadow"
+                  className="rounded bg-nfl-weak-fill hover:opacity-90 px-2.5 py-1 text-[11px] font-black text-white transition shadow"
                 >
                   View All 7 Entry Forms (Read-Only)
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowIncidentModal(true)}
-                  className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
+                  className="rounded bg-[#ffffff26] hover:bg-[#ffffff40] px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   NPT &amp; Comments
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowReportsModal(true)}
-                  className="rounded bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-extrabold text-white transition"
+                  className="rounded bg-[#ffffff26] hover:bg-[#ffffff40] px-2 py-1 text-[11px] font-extrabold text-white transition"
                 >
                   Excel Reports
                 </button>
@@ -1704,7 +1709,7 @@ export default function App() {
                 href={upworkUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7252] hover:bg-[#095F45] px-3 py-1 text-[11px] font-black text-white shadow-md transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-nfl-good-fill hover:bg-emerald-700 px-3 py-1 text-[11px] font-black text-white shadow-md transition"
               >
                 <span>Hire / Order on Upwork</span>
               </a>
@@ -1713,7 +1718,7 @@ export default function App() {
         )}
 
         {clientDemoToast && (
-          <div className="flex items-center justify-between gap-2 bg-[#C25518] px-4 py-2 text-xs font-black text-white shadow">
+          <div className="flex items-center justify-between gap-2 bg-nfl-weak-fill px-4 py-2 text-xs font-black text-white shadow">
             <span>{clientDemoToast}</span>
             <button type="button" onClick={() => setClientDemoToast(null)} className="font-black px-2">✕</button>
           </div>
@@ -1727,7 +1732,7 @@ export default function App() {
               onClick={() => setShowIncidentModal(true)}
               className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left hover:opacity-95"
             >
-              <span className="rounded bg-[#2368C9] px-1.5 py-0.5 text-[11px] font-bold text-white">
+              <span className="rounded bg-nfl-action px-1.5 py-0.5 text-[11px] font-bold text-white">
                 New comment
               </span>
               <b className="font-black">{latestBannerComment.authorName}</b>
@@ -1891,7 +1896,7 @@ export default function App() {
       {/* These pages cover the whole screen, and with it the bar that says that the figures are made up. */}
       {DEMO_MODE && (showQuickEntry || showMyAlerts) && (
         <div className="pointer-events-none fixed inset-0 z-[80] flex items-start justify-center border-4 border-amber-400">
-          <span className="rounded-b-lg bg-[#C25518] px-3 pb-0.5 text-xs font-black text-white">DEMO MODE</span>
+          <span className="rounded-b-lg bg-nfl-weak-fill px-3 pb-0.5 text-xs font-black text-white">DEMO MODE</span>
         </div>
       )}
 
@@ -2043,7 +2048,7 @@ export default function App() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200 text-slate-900">
             <div className="flex justify-between items-center border-b pb-2.5">
               <div>
-                <h3 className="text-base font-black text-[#14284A]">
+                <h3 className="text-base font-black text-nfl-heading">
                   Client Demo Link &amp; Upwork Showcase Settings
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -2059,16 +2064,16 @@ export default function App() {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-900 text-white space-y-2 border border-slate-700">
+              <div className="p-3.5 rounded-xl bg-nfl-nav text-white space-y-2 border border-slate-700">
                 <div className="text-[11px] font-black uppercase tracking-wider text-amber-400">
                   Pre-Built Client Demo Login Credentials
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="bg-white/10 rounded-lg p-2">
+                  <div className="bg-[#ffffff1a] rounded-lg p-2">
                     <span className="text-slate-300 block text-[10px]">Employee / Demo ID</span>
                     <b className="font-mono text-sm text-amber-300">{CLIENT_DEMO_ID}</b>
                   </div>
-                  <div className="bg-white/10 rounded-lg p-2">
+                  <div className="bg-[#ffffff1a] rounded-lg p-2">
                     <span className="text-slate-300 block text-[10px]">Password</span>
                     <b className="font-mono text-sm text-amber-300">{CLIENT_DEMO_PASS}</b>
                   </div>
@@ -2099,7 +2104,7 @@ export default function App() {
                       setCopyFeedback('✓ Upwork URL saved!');
                       setTimeout(() => setCopyFeedback(null), 2500);
                     }}
-                    className="rounded-lg bg-[#0B7252] hover:bg-[#095F45] px-3.5 py-2 text-xs font-black text-white"
+                    className="rounded-lg bg-nfl-good-fill hover:bg-emerald-700 px-3.5 py-2 text-xs font-black text-white"
                   >
                     Save URL
                   </button>
@@ -2137,7 +2142,7 @@ export default function App() {
                             setCopyFeedback('✓ Copied Client Demo Link!');
                             setTimeout(() => setCopyFeedback(null), 2500);
                           }}
-                          className="rounded-lg bg-[#14284A] hover:bg-[#1F3A66] px-3 py-1.5 text-xs font-black text-white"
+                          className="rounded-lg bg-nfl-action hover:bg-nfl-action-hover px-3 py-1.5 text-xs font-black text-white"
                         >
                           Copy Link
                         </button>
@@ -2157,7 +2162,7 @@ export default function App() {
             <div className="flex justify-end pt-1">
               <button
                 onClick={() => setShowShareDemoModal(false)}
-                className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2 rounded-lg"
+                className="bg-nfl-nav hover:bg-nfl-action text-white font-bold text-xs px-4 py-2 rounded-lg"
               >
                 Done
               </button>
@@ -2197,7 +2202,7 @@ export default function App() {
             <div className="flex justify-end">
               <button
                 onClick={() => setShowInstallDesktopModal(false)}
-                className="bg-[#14284A] hover:bg-[#1F3A66] text-white font-bold text-xs px-4 py-2 rounded-lg"
+                className="bg-nfl-action hover:bg-nfl-action-hover text-white font-bold text-xs px-4 py-2 rounded-lg"
               >
                 Got It
               </button>
