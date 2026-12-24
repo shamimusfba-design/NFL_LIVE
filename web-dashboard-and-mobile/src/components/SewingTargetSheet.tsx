@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineJob, LineMasterItem, LineTargetConfig, NextJob, ProductionEntryRecord } from '../types';
 import { GARMENT_ITEMS, leastHours, normalHours } from '../data/masterData';
 import { effToneFor } from './lineTvTones';
+import { deviceKey } from '../services/demoMode';
 import './TargetSheet.css';
 import { PlannedJob, crewOf, dayActuals, jobsOf, nextJobOf, planJob, sameJob, setupFromJobs, summarizeJobs } from '../services/lineJobs';
 
@@ -68,7 +69,7 @@ const VIEWS: View[] = [
   { id: 'result', label: 'Result so far', typed: [], shown: ['jobNo', 'item'], figures: ['target', 'minutes', 'today'] },
   { id: 'all', label: 'All columns', typed: COLUMNS.map(c => c.key), next: true, worked: true, figures: ['target', 'minutes', 'today'] }
 ];
-const VIEW_KEY = 'nfl_target_view';
+const VIEW_KEY = deviceKey('nfl_target_view');
 const DETAILS: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'inputQty', 'earlierOutputQty', 'reqOperators', 'reqHelpers'];
 /** What another line's record of the same job can fill in. Input and earlier output belong to one line only. */
 const SHARED: Array<keyof LineJob> = ['buyer', 'styleNo', 'item', 'smv', 'orderQty', 'reqOperators', 'reqHelpers'];

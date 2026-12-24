@@ -22,7 +22,6 @@ import {
   SEWING_FLOORS,
   STANDARD_USERS,
   getBangladeshTodayIso,
-  generateSyntheticDemoDataset,
   floorMatches,
   lineDisplayName,
   qualityKindOf,
@@ -37,7 +36,6 @@ import {
   startAlertListeners,
   pushFloorManpowerToCloud,
   pushAlertCommentToCloud,
-  pushDemoModeToCloud,
   updateCloudUserAccess,
   setCloudUserBlocked,
   deleteCloudUser,
@@ -66,6 +64,8 @@ import {
   rejectCloudUserRegistration,
   approveCloudDeviceOrTvRequest
 } from './services/firebaseLiveSync';
+import { DEMO_MODE, switchDemoMode } from './services/demoMode';
+import { demoRecords, demoUsers } from './data/demoData';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
@@ -98,7 +98,6 @@ import {
 } from './data/clientDemo';
 
 const STORAGE_KEYS = {
-  SAMPLE_CLEARED: 'nfl_desktop_sample_data_cleared',
   LAST_RESET_MS: 'nfl_desktop_last_operational_reset_ms',
   TARGETS: 'nfl_desktop_targets_v1',
   PRODUCTIONS: 'nfl_desktop_productions_v1',
@@ -237,13 +236,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.SAMPLE_CLEARED) === 'false';
-    } catch {
-      return false;
-    }
-  });
   const [lastResetMs, setLastResetMs] = useState<number>(() => {
     try {
       return Number(localStorage.getItem(STORAGE_KEYS.LAST_RESET_MS) || '0');
@@ -283,6 +275,8 @@ export default function App() {
   }, []);
 
   const [showIncidentModal, setShowIncidentModal] = useState(false);
+  // The side menu's NPT entry opens the entry form of the same window.
+  const [nptEntry, setNptEntry] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
   // ?entry in the address opens the entry page straight away, so a phone can keep it as a shortcut.
   const [showQuickEntry, setShowQuickEntry] = useState(() => new URLSearchParams(window.location.search).has('entry'));
@@ -296,16 +290,10 @@ export default function App() {
     }
   });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('nfl_floor_totals', JSON.stringify(floorTotals));
-    } catch {}
-  }, [floorTotals]);
   const [dismissedCommentId, setDismissedCommentId] = useState<string | null>(null);
-  const demoSwitchRef = useRef<(on: boolean) => void>(() => {});
   const [sidebarHidden, setSidebarHidden] = useState<boolean>(() => { try { return localStorage.getItem('nfl_sidebar_hidden') === '1'; } catch { return false; } });
   const [pageRequest, setPageRequest] = useState<{ page: 'PRODUCTION' | 'QUALITY' | 'FINISHING' | 'ALL' | 'TABLE'; n: number } | undefined>(undefined);
-  const [adminStart, setAdminStart] = useState<'DEMO' | 'LINES' | 'USERS' | undefined>(undefined);
+  const [adminStart, setAdminStart] = useState<'SETTINGS' | 'DEMO' | 'LINES' | 'USERS' | undefined>(undefined);
   const [showReportsModal, setShowReportsModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showRoleSelector, setShowRoleSelector] = useState(false);
@@ -319,11 +307,15 @@ export default function App() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   const isClientDemo = isClientDemoUser(currentUser);
+  // Made-up figures only: nothing is read from the cloud, sent to it or kept on this device.
+  const cloudOff = isClientDemo || DEMO_MODE;
   // Records the cloud refused. The screen must never say "Saved" about something nobody else will see.
   const [refused, setRefused] = useState<string[]>([]);
   // Entries the cloud has not answered for yet: no internet, or the daily limit. The phone keeps them and sends them later.
   const [unsent, setUnsent] = useState(0);
   const confirmSaved = (saving: Promise<boolean>, what: string, undo?: () => void) => {
+    // In demo mode an entry stays on the screen only, and that is meant to be so.
+    if (DEMO_MODE) return;
     let counted = false;
     const slow = window.setTimeout(() => { counted = true; setUnsent(n => n + 1); }, 2500);
     void saving.then(ok => {
@@ -353,8 +345,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (DEMO_MODE) return;
     try {
-      const sampleCleared = localStorage.getItem(STORAGE_KEYS.SAMPLE_CLEARED) !== 'false';
       const savedTargets = JSON.parse(localStorage.getItem(STORAGE_KEYS.TARGETS) || '[]');
       const savedProds = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRODUCTIONS) || '[]');
       const savedQuals = JSON.parse(localStorage.getItem(STORAGE_KEYS.QUALITIES) || '[]');
@@ -372,36 +364,12 @@ export default function App() {
         localStorage.setItem(STORAGE_KEYS.INCIDENTS, JSON.stringify(cleanSavedIncs));
       } catch {}
 
-      if (sampleCleared) {
-        setTargets(savedTargets.filter((t: LineTargetConfig) => !t.isDemo));
-        setProductions(savedProds.filter((p: ProductionEntryRecord) => !p.isDemo));
-        setQualities(savedQuals.filter((q: QualityEntryRecord) => !q.isDemo));
-        setIncidents(cleanSavedIncs);
-        setWeeklyQuality(mergeWithSeededWeekly(savedWeekly.filter((w: WeeklyQualityRecord) => !w.isDemo)));
-        setMonthlyTargets(savedMonthly);
-        setIsDemoMode(false);
-      } else if (
-        savedTargets.length > 0 ||
-        savedProds.length > 0 ||
-        savedQuals.length > 0 ||
-        savedIncs.length > 0
-      ) {
-        const demo = generateSyntheticDemoDataset();
-        setTargets(savedTargets);
-        setProductions(savedProds);
-        setQualities(savedQuals);
-        setIncidents(cleanSavedIncs);
-        setWeeklyQuality(mergeWithSeededWeekly(savedWeekly));
-        setMonthlyTargets(savedMonthly.length > 0 ? savedMonthly : demo.monthlyTargets);
-      } else {
-        const demo = generateSyntheticDemoDataset();
-        setTargets(demo.targets);
-        setProductions(demo.productions);
-        setQualities(demo.qualities);
-        setIncidents([]);
-        setWeeklyQuality(mergeWithSeededWeekly([]));
-        setMonthlyTargets(demo.monthlyTargets);
-      }
+      setTargets(savedTargets.filter((t: LineTargetConfig) => !t.isDemo));
+      setProductions(savedProds.filter((p: ProductionEntryRecord) => !p.isDemo));
+      setQualities(savedQuals.filter((q: QualityEntryRecord) => !q.isDemo));
+      setIncidents(cleanSavedIncs);
+      setWeeklyQuality(mergeWithSeededWeekly(savedWeekly.filter((w: WeeklyQualityRecord) => !w.isDemo)));
+      setMonthlyTargets(savedMonthly);
     } catch {
       setTargets([]);
       setProductions([]);
@@ -414,53 +382,62 @@ export default function App() {
 
   useEffect(() => {
     try {
-      document.title = isClientDemo
+      document.title = DEMO_MODE
+        ? 'DEMO MODE — NFL LIVE'
+        : isClientDemo
         ? 'DEMO LIVE — Production & Quality'
         : 'NFL LIVE — Production & Quality';
     } catch {}
   }, [isClientDemo]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(targets));
     } catch {}
-  }, [targets, isClientDemo]);
+  }, [targets, cloudOff]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.PRODUCTIONS, JSON.stringify(recentOnly(productions)));
     } catch {}
-  }, [productions, isClientDemo]);
+  }, [productions, cloudOff]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.QUALITIES, JSON.stringify(recentOnly(allQualities)));
     } catch {}
-  }, [allQualities, isClientDemo]);
+  }, [allQualities, cloudOff]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.INCIDENTS, JSON.stringify(incidents));
     } catch {}
-  }, [incidents, isClientDemo]);
+  }, [incidents, cloudOff]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.WEEKLY_QUALITY, JSON.stringify(weeklyQuality));
     } catch {}
-  }, [weeklyQuality, isClientDemo]);
+  }, [weeklyQuality, cloudOff]);
 
   useEffect(() => {
-    if (isClientDemo) return;
+    if (cloudOff) return;
     try {
       localStorage.setItem(STORAGE_KEYS.MONTHLY_TARGETS, JSON.stringify(monthlyTargets));
     } catch {}
-  }, [monthlyTargets, isClientDemo]);
+  }, [monthlyTargets, cloudOff]);
+
+  useEffect(() => {
+    if (cloudOff) return;
+    try {
+      localStorage.setItem('nfl_floor_totals', JSON.stringify(floorTotals));
+    } catch {}
+  }, [floorTotals, cloudOff]);
 
   // Comes before every effect that reads the cloud: the demo account never touches the factory's records.
   useEffect(() => { setDemoSession(isClientDemo); }, [isClientDemo]);
@@ -477,12 +454,36 @@ export default function App() {
     setMonthlyTargets(bundle.monthlyTargets);
     setFloorTotals(bundle.floorTotals);
     setAlertComments(bundle.comments);
-    setIsDemoMode(true);
     setCloudState('live');
   }, [isClientDemo, todayIso]);
 
+  // Demo mode: every page gets made-up figures. A new day makes new ones.
+  useEffect(() => {
+    if (!DEMO_MODE) return;
+    const demo = demoRecords(lineList, todayIso);
+    setTargets(demo.setups);
+    setProductions(demo.productions);
+    setQualities(demo.qualities);
+    setIncidents(demo.incidents);
+    setWeeklyQuality(demo.weekly);
+    setMonthlyTargets(demo.monthly);
+    setFloorTotals(demo.floorTotals);
+    setAlertComments(demo.comments);
+    setUsers(demoUsers());
+    setCloudState('live');
+  }, [todayIso]);
+
   // The browser remembers the sign-in: bring the person back instead of asking again and again.
   useEffect(() => {
+    if (DEMO_MODE) {
+      // The cloud is not asked who this is: only an Admin who was signed in on this device can have turned the mode on.
+      const admin = readSessionCache()?.account;
+      if (admin?.role !== 'ADMIN') { switchDemoMode(false); return; }
+      setCurrentUser(admin);
+      setIsAuthenticatedAdmin(true);
+      setAuthChecking(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       const res = await restoreWebSession();
@@ -533,14 +534,15 @@ export default function App() {
   // While only the entry page is open, it follows the lines that are being typed in.
   const [entryLook, setEntryLook] = useState<{ lineIds: string[]; needs: EntryNeeds; key: string } | null>(null);
   const [readyLooks, setReadyLooks] = useState<string[]>([]);
-  const entryOnly = Boolean(currentUser) && landed && showQuickEntry && !dashboardOpened && !isClientDemo;
+  const entryOnly = Boolean(currentUser) && landed && showQuickEntry && !dashboardOpened && !cloudOff;
   const lookKey = `${entryLook?.key} ${todayIso}`;
-  const entryLoading = !isClientDemo && !entriesReady && !readyLooks.includes(lookKey);
+  const entryLoading = !cloudOff && !entriesReady && !readyLooks.includes(lookKey);
   // Behind the dashboard the whole factory's day may still be on its way; the lines being typed in come much sooner.
-  const followLook = entryOnly || (showQuickEntry && !isClientDemo && !entriesReady);
+  const followLook = entryOnly || (showQuickEntry && !cloudOff && !entriesReady);
   const [lookCloud, setLookCloud] = useState<CloudState>('connecting');
   /** Which of these hours somebody has saved already. They are put on the screen. 'unknown' when the cloud does not answer. */
   const checkSaved = async (hours: { productions: ProductionEntryRecord[]; qualities: QualityEntryRecord[] }): Promise<'free' | 'taken' | 'unknown'> => {
+    if (cloudOff) return 'free';
     const found = await findSavedHours(hours);
     if (found === 'unknown') return 'unknown';
     const { productions, qualities } = found;
@@ -572,7 +574,7 @@ export default function App() {
   // Without the dashboard, a phone follows only the problems of the day.
   const [problemsToday, setProblemsToday] = useState<QualityEntryRecord[] | null>(null);
   const [alertCloud, setAlertCloud] = useState<CloudState>('connecting');
-  const alertsOnly = Boolean(currentUser) && landed && !dashboardOpened && !isClientDemo && !lineTvLine
+  const alertsOnly = Boolean(currentUser) && landed && !dashboardOpened && !cloudOff && !lineTvLine
     && (showMyAlerts || (showQuickEntry && dutiesOf(currentUser!).length > 0));
   useEffect(() => {
     if (!alertsOnly) return;
@@ -621,7 +623,7 @@ export default function App() {
 
   // Connect real-time Firestore listeners (shared with Android Mobile & TV apps). Only after a person has signed in.
   useEffect(() => {
-    if (!currentUser || isClientDemo || !(dashboardOpened || entryOnly)) return;
+    if (!currentUser || cloudOff || !(dashboardOpened || entryOnly)) return;
     const waiting = new Set(['production', 'quality']);
     const unsubscribe = startLiveFirestoreListeners({
       admin: currentUser.role === 'ADMIN',
@@ -683,7 +685,6 @@ export default function App() {
         return Array.from(map.values());
       }),
       onAlertCommentsUpdated: takeComments,
-      onDemoModeUpdated: enabled => { demoSwitchRef.current(enabled); },
       onLineMasterUpdated: (cloudLines: LineMasterItem[]) => {
         if (!cloudLines || !Array.isArray(cloudLines)) return;
         setLineList(prev => {
@@ -705,7 +706,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, [lastResetMs, currentUser?.id, currentUser?.role, isClientDemo, dashboardOpened, entryOnly && !dashboardOpened, todayIso]);
+  }, [lastResetMs, currentUser?.id, currentUser?.role, cloudOff, dashboardOpened, entryOnly && !dashboardOpened, todayIso]);
 
   // Past days are read only when somebody looks at them, once per device.
   const [pastState, setPastState] = useState<{ status: 'ready' | 'reading' | 'limit' | 'failed' } | { status: 'ask'; reads: number }>({ status: 'ready' });
@@ -713,7 +714,7 @@ export default function App() {
   const [pastTry, setPastTry] = useState(0);
   const pastWanted = selectedPeriod === 'Today' ? '' : `${selectedPeriod} ${todayIso}`;
   useEffect(() => {
-    if (!pastWanted || !currentUser || isClientDemo || !dashboardOpened) {
+    if (!pastWanted || !currentUser || cloudOff || !dashboardOpened) {
       setPastState({ status: 'ready' });
       return;
     }
@@ -744,7 +745,7 @@ export default function App() {
         setPastState(error instanceof ManyReads ? { status: 'ask', reads: error.reads } : { status: isLimitError(error) ? 'limit' : 'failed' });
       });
     return () => { gone = true; };
-  }, [pastWanted, allowMany, pastTry, currentUser?.id, isClientDemo, dashboardOpened]);
+  }, [pastWanted, allowMany, pastTry, currentUser?.id, cloudOff, dashboardOpened]);
 
   // Open stoppages, failed audits and hours with a high DHU. Who is told, and when, is decided in services/lineAlerts.
   const alerts = useMemo(
@@ -767,8 +768,8 @@ export default function App() {
     // A closed line still counts in the days it worked, otherwise the floor's totals would lose its output.
     const worked = new Set([...productions, ...qualities].filter(r => CalculationEngine.isDateInPeriod(r.date, todayIso, selectedPeriod)).map(r => r.lineId));
     const counted = lines.map(l => (l.closedOn && l.isActive === false && worked.has(l.id) ? { ...l, isActive: true } : l));
-    const all = CalculationEngine.getTargetedLines(counted, targets, sewingView, todayIso, !isDemoMode);
-    if (isDemoMode) return all;
+    const all = CalculationEngine.getTargetedLines(counted, targets, sewingView, todayIso, !isClientDemo);
+    if (isClientDemo) return all;
     // Include any line that has a morning target OR any production, DHU, or OQL audit record in the selected period
     // so OQL by Line, DHU by Line, and KPIs always display reported lines even before morning target setup is entered.
     const active = new Set<string>();
@@ -782,7 +783,7 @@ export default function App() {
       .filter(q => !q.isDemo && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
       .forEach(q => active.add(q.lineId));
     return all.filter(c => active.has(c.lineId));
-  }, [lines, targets, productions, qualities, sewingView, todayIso, isDemoMode, selectedPeriod]);
+  }, [lines, targets, productions, qualities, sewingView, todayIso, isClientDemo, selectedPeriod]);
 
   const lineSummaries = useMemo(() => {
     return CalculationEngine.computeLineSummaries(
@@ -817,7 +818,7 @@ export default function App() {
       { id: 'All Sewing', label: 'All Sewing' }
     ];
     return scopes.map(sc => {
-      const cfgs = CalculationEngine.getTargetedLines(lines, targets, sc.id, todayIso, !isDemoMode);
+      const cfgs = CalculationEngine.getTargetedLines(lines, targets, sc.id, todayIso, !isClientDemo);
       const sums = CalculationEngine.computeLineSummaries(
         cfgs,
         productions,
@@ -835,7 +836,7 @@ export default function App() {
         monthEff: k.monthlyEfficiencyPct ?? 0
       };
     });
-  }, [lines, targets, productions, qualities, incidents, monthlyTargets, todayIso, selectedPeriod, isDemoMode, floorTotals]);
+  }, [lines, targets, productions, qualities, incidents, monthlyTargets, todayIso, selectedPeriod, isClientDemo, floorTotals]);
 
   const hourlySeries = useMemo(() => {
     return CalculationEngine.computeHourlySeries(
@@ -849,15 +850,15 @@ export default function App() {
   }, [lineSummaries, productions, qualities, sewingView, todayIso, selectedPeriod]);
 
   const finishing = useMemo(
-    () => CalculationEngine.computeFinishing(lines, targets, productions, qualities, sewingView, todayIso, selectedPeriod, isDemoMode),
-    [lines, targets, productions, qualities, sewingView, todayIso, selectedPeriod, isDemoMode]
+    () => CalculationEngine.computeFinishing(lines, targets, productions, qualities, sewingView, todayIso, selectedPeriod, isClientDemo),
+    [lines, targets, productions, qualities, sewingView, todayIso, selectedPeriod, isClientDemo]
   );
 
   const departmentSummaries = useMemo(() => {
     return (['Cutting', 'Print', 'Embroidery'] as FloorId[]).map(dep => {
-      const cfgs = CalculationEngine.getTargetedLines(lines, targets, dep, todayIso, !isDemoMode).filter(
+      const cfgs = CalculationEngine.getTargetedLines(lines, targets, dep, todayIso, !isClientDemo).filter(
         c =>
-          isDemoMode ||
+          isClientDemo ||
           targets.some(t => !t.isDemo && t.lineId === c.lineId && (t.hourlyTargetPcs > 0 || t.dailyTargetPcs > 0) && CalculationEngine.isDateInPeriod(t.date, todayIso, selectedPeriod)) ||
           productions.some(p => !p.isDemo && p.lineId === c.lineId && CalculationEngine.isDateInPeriod(p.date, todayIso, selectedPeriod)) ||
           qualities.some(q => !q.isDemo && q.lineId === c.lineId && q.checkedGarments > 0 && CalculationEngine.isDateInPeriod(q.date, todayIso, selectedPeriod))
@@ -877,7 +878,7 @@ export default function App() {
         passed: Math.max(0, checked - defective)
       };
     });
-  }, [lines, targets, productions, qualities, incidents, todayIso, selectedPeriod, isDemoMode]);
+  }, [lines, targets, productions, qualities, incidents, todayIso, selectedPeriod, isClientDemo]);
 
   const topDefects = useMemo(() => {
     return CalculationEngine.computeTopDefects(qualities, sewingView, todayIso, selectedPeriod);
@@ -961,6 +962,7 @@ export default function App() {
 
   const handlePurgeDemoAlerts = async () => {
     setIncidents([]);
+    if (DEMO_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.INCIDENTS, '[]');
       localStorage.removeItem('nfl_seen_incidents');
@@ -970,52 +972,9 @@ export default function App() {
     await purgeAllDemoAlertsFromCloud();
   };
 
-  // Turns the demo data on or off on THIS screen only. Used for the Admin's own click and for the shared switch.
-  const applyDemo = (on: boolean) => {
-    if (on) {
-      const demo = generateSyntheticDemoDataset();
-      setTargets(prev => [...prev.filter(t => !t.isDemo), ...demo.targets]);
-      setProductions(prev => [...prev.filter(p => !p.isDemo), ...demo.productions]);
-      setQualities(prev => [...prev.filter(q => !q.isDemo), ...demo.qualities]);
-      setIncidents(prev => [...prev.filter(i => !i.isDemo), ...demo.incidents]);
-      setWeeklyQuality(prev => [...prev.filter(w => !w.isDemo), ...demo.weeklyQuality]);
-      setIsDemoMode(true);
-      try { localStorage.setItem(STORAGE_KEYS.SAMPLE_CLEARED, 'false'); } catch {}
-    } else {
-      setTargets(prev => prev.filter(t => !t.isDemo));
-      setProductions(prev => prev.filter(p => !p.isDemo));
-      setQualities(prev => prev.filter(q => !q.isDemo));
-      setIncidents(prev => prev.filter(i => !i.isDemo));
-      setWeeklyQuality(prev => prev.filter(w => !w.isDemo));
-      setIsDemoMode(false);
-      try { localStorage.setItem(STORAGE_KEYS.SAMPLE_CLEARED, 'true'); } catch {}
-    }
-  };
-
-  // The Admin's switch: it changes the shared setting, so every signed-in person gets the same demo (or loses it).
-  // Demo data is for the Admin only: everyone else always sees the real data.
-  demoSwitchRef.current = (on: boolean) => {
-    if (isClientDemo) return;
-    if (currentUser?.role !== 'ADMIN') { if (isDemoMode) applyDemo(false); return; }
-    if (on !== isDemoMode) applyDemo(on);
-  };
-
-  const handleLoadDemoData = () => {
-    if (isClientDemo) {
-      showReadOnlyNotice('Demo Data Switch');
-      return;
-    }
-    applyDemo(true);
-    void pushDemoModeToCloud(true, currentUser?.name || '');
-  };
-
-  const handleRemoveAllDemoData = () => {
-    if (isClientDemo) {
-      showReadOnlyNotice('Remove Demo Data');
-      return;
-    }
-    applyDemo(false);
-    void pushDemoModeToCloud(false, currentUser?.name || '');
+  const handleSwitchDemoMode = (on: boolean): string | null => {
+    if (on && unsent > 0) return 'Some entries on this device are still being sent. Try again when the internet is back.';
+    return switchDemoMode(on) ? null : 'This browser does not let the app remember the choice, so demo mode cannot be changed here.';
   };
 
   const handleFactoryResetAll = async (): Promise<number> => {
@@ -1024,7 +983,7 @@ export default function App() {
       return -1;
     }
     // Destructive: Admin only, and the person must type RESET. Deletes production data for every device.
-    if (currentUser?.role !== 'ADMIN') return -1;
+    if (DEMO_MODE || currentUser?.role !== 'ADMIN') return -1;
     if ((window.prompt('This deletes ALL production, quality, incident and setup records from the cloud for every phone and TV.\nType RESET to continue.') || '').trim() !== 'RESET') return -1;
     const resetTime = Date.now();
     setLastResetMs(resetTime);
@@ -1033,9 +992,7 @@ export default function App() {
     setQualities([]);
     setIncidents([]);
     setWeeklyQuality([]);
-    setIsDemoMode(false);
     try {
-      localStorage.setItem(STORAGE_KEYS.SAMPLE_CLEARED, 'true');
       localStorage.setItem(STORAGE_KEYS.LAST_RESET_MS, String(resetTime));
       localStorage.setItem(STORAGE_KEYS.TARGETS, '[]');
       localStorage.setItem(STORAGE_KEYS.PRODUCTIONS, '[]');
@@ -1189,7 +1146,7 @@ export default function App() {
       showReadOnlyNotice('Update User Access');
       return false;
     }
-    const ok = await updateCloudUserAccess(u.id, { permissions, allowedLines, alertLines }, currentUser?.name || '');
+    const ok = DEMO_MODE || await updateCloudUserAccess(u.id, { permissions, allowedLines, alertLines }, currentUser?.name || '');
     if (ok) setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, permissions, allowedLines, alertLines } : x)));
     return ok;
   };
@@ -1198,7 +1155,7 @@ export default function App() {
       showReadOnlyNotice('Block/Unblock User');
       return false;
     }
-    const ok = await setCloudUserBlocked(u.id, blocked, currentUser?.name || '');
+    const ok = DEMO_MODE || await setCloudUserBlocked(u.id, blocked, currentUser?.name || '');
     if (ok) setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, accountStatus: blocked ? 'SUSPENDED' : 'APPROVED', isActive: !blocked } : x)));
     return ok;
   };
@@ -1208,7 +1165,7 @@ export default function App() {
       return false;
     }
     const f = designationFields(designation, floorKey);
-    const ok = await updateCloudUserProfile(u.id, f, currentUser?.name || '');
+    const ok = DEMO_MODE || await updateCloudUserProfile(u.id, f, currentUser?.name || '');
     if (ok) setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, designation: f.designation, department: f.department, role: f.role, floor: accountFromRecord(f, u.id).floor } : x)));
     return ok;
   };
@@ -1217,7 +1174,7 @@ export default function App() {
       showReadOnlyNotice('Delete User');
       return false;
     }
-    const ok = await deleteCloudUser(u.id, u.firebaseUid);
+    const ok = DEMO_MODE || await deleteCloudUser(u.id, u.firebaseUid);
     if (ok) setUsers(prev => prev.filter(x => x.id !== u.id));
     return ok;
   };
@@ -1275,6 +1232,7 @@ export default function App() {
     const changed: LineMasterItem = { ...line, isActive: !line.isActive, closedOn: getBangladeshTodayIso() };
     setLineList(prev => {
       const next = applySavedLines(prev, [changed]);
+      if (DEMO_MODE) return next;
       try {
         localStorage.setItem(STORAGE_KEYS.LINE_MASTER, JSON.stringify(next));
       } catch (e) {
@@ -1293,13 +1251,6 @@ export default function App() {
     } else {
       setShowInstallDesktopModal(true);
     }
-  };
-
-  const demoStats = {
-    targetsCount: targets.filter(t => t.isDemo).length,
-    productionsCount: productions.filter(p => p.isDemo).length,
-    qualitiesCount: qualities.filter(q => q.isDemo).length,
-    incidentsCount: incidents.filter(i => i.isDemo).length
   };
 
   const liveStats = {
@@ -1405,8 +1356,9 @@ export default function App() {
             if (next) setLineTv(prev => ({ ...prev, lineId: next.id.toUpperCase() }));
           }}
           onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
-          saved={isClientDemo ? undefined : { setups: targets, productions, qualities: allQualities, incidents }}
-          demoData={isClientDemo ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
+          sample={DEMO_MODE}
+          saved={cloudOff ? undefined : { setups: targets, productions, qualities: allQualities, incidents }}
+          demoData={cloudOff ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
         />
         {linePicker}
       </>
@@ -1488,7 +1440,7 @@ export default function App() {
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
-              onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); setEntryModule(m.id); setShowEntryModal(true); }}
+              onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); if (m.id === 'NPT') { setNptEntry(true); setShowIncidentModal(true); return; } setEntryModule(m.id); setShowEntryModal(true); }}
               aria-current={m.id === 'TARGET' && onTargets ? 'page' : undefined}
               className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold hover:bg-[var(--shell-hover)] ${m.id === 'TARGET' && onTargets ? 'bg-[var(--shell-hover)] text-[var(--wb-blue)] shadow-[inset_3px_0_0_var(--wb-blue)]' : 'text-[var(--shell-side-txt)] hover:text-white'}`}
             >
@@ -1526,6 +1478,13 @@ export default function App() {
       {currentUser?.role === 'ADMIN' && (
         <>
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Admin</div>
+          <button
+            onClick={() => { closeMenu(); setAdminStart('SETTINGS'); setShowAdminModal(true); }}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>
+            <span className="flex-1">Settings (demo mode)</span>
+          </button>
           <button
             onClick={() => { closeMenu(); setAdminStart('USERS'); setShowAdminModal(true); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-white"
@@ -1576,8 +1535,9 @@ export default function App() {
           </button>
           <button
             onClick={() => {
-              void signOutWebCloudSession();
+              const signedOut = signOutWebCloudSession();
               clearSessionCache();
+              if (DEMO_MODE) { void signedOut.then(() => switchDemoMode(false)); return; }
               setCurrentUser(null);
               setIsAuthenticatedAdmin(false);
               setShowRoleSelector(false);
@@ -1591,9 +1551,11 @@ export default function App() {
         </div>
       </aside>
 
-      <div className={`flex min-w-0 flex-1 flex-col ${onTargets ? 'md:h-[100dvh]' : ''}`}>
+      {/* The made-up figures come in at once, and the browser would scroll the page along with them. */}
+      <div className={`flex min-w-0 flex-1 flex-col ${onTargets ? 'md:h-[100dvh]' : ''}`} style={DEMO_MODE ? { overflowAnchor: 'none' } : undefined}>
         {/* ---------- Slim top bar ---------- */}
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur">
+        <div className="sticky top-0 z-20">
+        <header className="flex items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur">
           <button
             onClick={toggleMenu}
             aria-label="Open menu"
@@ -1658,6 +1620,14 @@ export default function App() {
             <span className="font-mono tracking-wide">{liveClockStr}</span>
           </span>
         </header>
+
+        {DEMO_MODE && (
+          <div role="status" className="flex items-center justify-between gap-3 bg-amber-400 px-4 py-2 text-xs sm:text-sm font-bold text-slate-950">
+            <span><b className="font-black">DEMO MODE</b> All figures are made up. Nothing is sent to the server, and nobody else sees this.</span>
+            <button type="button" onClick={() => handleSwitchDemoMode(false)} className="min-h-[44px] shrink-0 rounded-lg bg-slate-950 px-4 text-sm text-white">Turn off</button>
+          </div>
+        )}
+        </div>
 
         {!isClientDemo && (cloudState === 'limit' || cloudState === 'offline') && (
           <div role="status" className="border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm font-bold text-amber-950">
@@ -1776,7 +1746,7 @@ export default function App() {
               <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                 {describeCommentTarget(latestBannerComment.targetId)}
               </span>
-              <span className="min-w-[160px] flex-1 truncate font-bold text-amber-200">
+              <span className="min-w-[160px] flex-1 basis-full whitespace-normal font-bold text-amber-200 sm:basis-0 sm:truncate">
                 “{latestBannerComment.text}”
               </span>
               <span className="text-[10px] text-blue-200">
@@ -1808,7 +1778,7 @@ export default function App() {
             date={todayIso}
             userId={currentUser.id}
             userName={currentUser.name}
-            loading={!isClientDemo && !setupsReady && cloudState !== 'limit' && cloudState !== 'offline'}
+            loading={!cloudOff && !setupsReady && cloudState !== 'limit' && cloudState !== 'offline'}
             readOnly={isClientDemo}
             onSaveSetup={handleSaveSetup}
             onSaveFloorManpower={handleSaveFloorManpower}
@@ -1834,11 +1804,6 @@ export default function App() {
               qualities={myQualities}
               topDefects={topDefects}
               highestDhuLines={highestDhuLines}
-              isDemoMode={isDemoMode}
-              onToggleDemo={() => {
-                if (isDemoMode) handleRemoveAllDemoData();
-                else handleLoadDemoData();
-              }}
               openIncidents={openIncidents}
               allIncidents={myIncidents}
               onOpenIncidentPanel={() => setShowIncidentModal(true)}
@@ -1868,11 +1833,6 @@ export default function App() {
             qualities={myQualities}
             topDefects={topDefects}
             highestDhuLines={highestDhuLines}
-            isDemoMode={isDemoMode}
-            onToggleDemo={() => {
-              if (isDemoMode) handleRemoveAllDemoData();
-              else handleLoadDemoData();
-            }}
             openIncidents={openIncidents}
             allIncidents={myIncidents}
             onOpenIncidentPanel={() => setShowIncidentModal(true)}
@@ -1949,8 +1909,16 @@ export default function App() {
           myAlertKeys={alertsFor(alerts, currentUser, Date.now()).map(a => a.key)}
           onTake={handleTakeAlert}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
-          onClose={() => setShowIncidentModal(false)}
+          initialTab={nptEntry ? 'REPORT' : 'ACTIVE'}
+          onClose={() => { setShowIncidentModal(false); setNptEntry(false); }}
         />
+      )}
+
+      {/* These pages cover the whole screen, and with it the bar that says that the figures are made up. */}
+      {DEMO_MODE && (showQuickEntry || showMyAlerts) && (
+        <div className="pointer-events-none fixed inset-0 z-[80] flex items-start justify-center border-4 border-amber-400">
+          <span className="rounded-b-lg bg-amber-400 px-3 pb-0.5 text-xs font-black text-slate-950">DEMO MODE</span>
+        </div>
       )}
 
       {refused.length > 0 && !showQuickEntry && (
@@ -2071,18 +2039,19 @@ export default function App() {
           onSaveProfile={handleSaveProfile}
           lines={lines}
           users={users}
-          demoStats={demoStats}
           liveStats={liveStats}
-          onLoadDemoData={handleLoadDemoData}
-          onRemoveAllDemoData={handleRemoveAllDemoData}
+          demoMode={DEMO_MODE}
+          onSwitchDemoMode={isClientDemo ? undefined : handleSwitchDemoMode}
           onFactoryResetAll={handleFactoryResetAll}
           onToggleLineActive={handleToggleLineActive}
           onApproveRegistration={async userId => {
             if (isClientDemo) { showReadOnlyNotice('Approve Registration'); return; }
+            if (DEMO_MODE) { setUsers(prev => prev.map(u => (u.id === userId ? { ...u, accountStatus: 'APPROVED', isActive: true } : u))); return; }
             await approveCloudUserRegistration(userId, currentUser.name);
           }}
           onRejectRegistration={async userId => {
             if (isClientDemo) { showReadOnlyNotice('Reject Registration'); return; }
+            if (DEMO_MODE) { setUsers(prev => prev.map(u => (u.id === userId ? { ...u, accountStatus: 'REJECTED' } : u))); return; }
             await rejectCloudUserRegistration(userId, 'Rejected by Administrator');
           }}
           onApproveDeviceOrTv={async (userId, deviceId, deviceName) => {

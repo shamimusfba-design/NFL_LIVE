@@ -19,6 +19,7 @@ import {
   lineDisplayName
 } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
+import { DEMO_MODE } from '../services/demoMode';
 import { WeeklyBsOqlChart } from './WeeklyBsOqlChart';
 import { ExportPanel } from './ExportPanel';
 import { ExportRecords } from '../services/exportData';
@@ -290,7 +291,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
 
     const csv = [headers, ...rows].map(r => r.map(sanitizeCsvField).join(',')).join('\n');
-    const brand = isClientDemoSession() ? 'DEMO' : 'NFL';
+    const brand = isClientDemoSession() || DEMO_MODE ? 'DEMO' : 'NFL';
     // The mark at the start makes Excel read Bangla and other letters correctly.
     downloadFile(`${brand}_${reportSection}_${selectedFloor}_${selectedPeriod}.csv`.replace(/\s+/g, '-'), `\ufeff${csv}`, 'text/csv;charset=utf-8');
   };
@@ -368,7 +369,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
         {/* Report Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
-          <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession()} />
+          <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession() || DEMO_MODE} />
 
           {/* Executive Summary Card */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">

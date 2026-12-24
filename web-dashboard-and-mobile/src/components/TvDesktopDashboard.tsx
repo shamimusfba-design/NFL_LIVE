@@ -15,7 +15,6 @@ import { BoardData, add, minutesOf, unitName } from '../services/floorFigures';
 import { auditResultOf, floorMatches, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine, isAuditEntry, isDepartmentFloor, nptName, unitWord } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import { PhoneFilters } from './PhoneFilters';
-import { NflLogo } from './NflLogo';
 import { SlideControl, useSlides } from './SlideControl';
 import { FloorOverview } from './FloorOverview';
 import { DepartmentPage, FinishingPage, ProductionPage, QualityPage } from './FloorPages';
@@ -46,6 +45,9 @@ const WB_THEME = {
   DIM: 'var(--wb-dim)'
 };
 
+/** How the lines are doing: strong colours that white text can be read on, by day and by night */
+const STATUS = { GREEN: '#08703f', AMBER: '#c25405', RED: '#bd1722', GREY: '#44576e' };
+
 interface TvDesktopDashboardProps {
   /** The cloud is answering, so the numbers are up to date */
   live: boolean;
@@ -66,8 +68,6 @@ interface TvDesktopDashboardProps {
   qualities: QualityEntryRecord[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
   highestDhuLines: Array<{ line: string; dhu: number }>;
-  isDemoMode: boolean;
-  onToggleDemo: () => void;
   openIncidents: IncidentRecord[];
   allIncidents?: IncidentRecord[];
   onOpenIncidentPanel: () => void;
@@ -227,7 +227,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     const checks = qualities.filter(q => !isAuditEntry(q) && inPeriod(q.date));
     const checked = add(checks, q => q.checkedGarments || 0);
     return {
-      place, period: selectedPeriod, kpis, lines: lineSummaries, hours: hourlySeries, finishing, topDefects, todayIso: todayW, zoom: fitScale, onOpenLine: openLine,
+      place, period: selectedPeriod, kpis, lines: lineSummaries, hours: hourlySeries, finishing, topDefects, todayIso: todayW, zoom: fitScale, fits: tvFit, onOpenLine: openLine,
       audits: { done: passed + failed, passed, failed },
       weekly: lockedFloor ? null : sortedWeekly,
       incidents: allIncidents.filter(i => floorMatches(i.floor, selectedFloor) && (i.status !== 'RESOLVED' || inPeriod(dhakaDate(i.startTimeMillis)))),
@@ -239,7 +239,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place, selectedFloor, selectedPeriod, kpis, lineSummaries, hourlySeries, finishing, topDefects, todayW, fitScale, sortedWeekly, lockedFloor, allIncidents, productions, qualities, departmentSummaries]);
+  }, [place, selectedFloor, selectedPeriod, kpis, lineSummaries, hourlySeries, finishing, topDefects, todayW, fitScale, tvFit, sortedWeekly, lockedFloor, allIncidents, productions, qualities, departmentSummaries]);
 
   const unitHours = useMemo(() => {
     if (!openUnit) return [];
@@ -287,10 +287,10 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           page={page}
           onPage={setPage}
           counts={selectedPeriod === 'Today' ? [
-            { label: 'On target', count: onTargetCount, color: WB_THEME.GREEN, text: 'var(--wb-on-green)' },
-            { label: 'Behind', count: slightBehindCount, color: WB_THEME.AMBER, text: 'var(--wb-on-amber)' },
-            { label: 'Critical', count: farBehindCount, color: WB_THEME.RED, text: 'var(--wb-on-red)' },
-            { label: 'No output', count: noOutputCount, color: WB_THEME.GREY, text: 'var(--wb-on-grey)' }
+            { label: 'On target', count: onTargetCount, color: STATUS.GREEN, text: '#fff' },
+            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER, text: '#fff' },
+            { label: 'Critical', count: farBehindCount, color: STATUS.RED, text: '#fff' },
+            { label: 'No output', count: noOutputCount, color: STATUS.GREY, text: '#fff' }
           ] : []}
           live={live}
         />
@@ -300,15 +300,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         className="flex flex-wrap items-center justify-between gap-2 p-1.5 rounded-xl border shadow-xs"
         style={{ backgroundColor: WB_THEME.PANEL, borderColor: WB_THEME.LINE }}
       >
-        {/* Left: Brand + Floor Selector */}
+        {/* Left: Floor Selector */}
         <div className="flex min-w-0 max-w-full items-center gap-2 flex-wrap">
-          <div className="bg-[#002D62] text-white px-2.5 py-1 rounded-lg flex items-center gap-1.5 font-black text-xs sm:text-sm shadow-xs shrink-0">
-            <span className="inline-flex h-4 w-4 items-center justify-center overflow-hidden rounded-sm">
-              <NflLogo size={16} />
-            </span>
-            <span>{brand} LIVE</span>
-          </div>
-
           {/* Floor Segmented Control */}
           <div
             className="nfl-scroll flex max-w-full items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
@@ -348,7 +341,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   }}
                   className="shrink-0 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center whitespace-nowrap"
                 >
-                  {item.icon} {item.id === 'ALL' ? 'All Overview' : item.label}
+                  {item.icon} {item.label}
                 </button>
               ))}
             </div>
@@ -432,7 +425,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 : page === 'FINISHING'
                 ? 'Finishing'
                 : page === 'ALL'
-                ? 'Executive Overview'
+                ? 'Overview'
                 : 'Line Table'}
             </span>
           </div>
@@ -463,28 +456,28 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           {selectedPeriod === 'Today' ? (
             <>
               <span
-                style={{ backgroundColor: WB_THEME.GREEN, color: 'var(--wb-on-green)' }}
+                style={{ backgroundColor: STATUS.GREEN, color: '#fff' }}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{onTargetCount} On Target (≥95%)</span>
               </span>
               <span
-                style={{ backgroundColor: WB_THEME.AMBER, color: 'var(--wb-on-amber)' }}
+                style={{ backgroundColor: STATUS.AMBER, color: '#fff' }}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{slightBehindCount} Behind (80-95%)</span>
               </span>
               <span
-                style={{ backgroundColor: WB_THEME.RED, color: 'var(--wb-on-red)' }}
+                style={{ backgroundColor: STATUS.RED, color: '#fff' }}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{farBehindCount} Critical (&lt;80%)</span>
               </span>
               <span
-                style={{ backgroundColor: WB_THEME.GREY, color: 'var(--wb-on-grey)' }}
+                style={{ backgroundColor: STATUS.GREY, color: '#fff' }}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
@@ -505,7 +498,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               style={{ backgroundColor: WB_THEME.BG, color: WB_THEME.MUTED, borderColor: WB_THEME.LINE }}
               className="px-2 py-0.5 rounded-md border text-[11px] font-bold"
             >
-              Target benchmarks are evaluated for Today view
+              Lines are counted by status for Today only
             </span>
           )}
         </div>

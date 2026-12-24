@@ -3,13 +3,14 @@ import type { AlertComment, IncidentRecord, UserAccount } from '../types';
 import { lineDisplayName, unitWord } from '../data/masterData';
 import { resolveCommentDesignation } from '../data/designations';
 import { alarmReady, onAlarmReady, playAlarm, playNote } from '../services/alarmSound';
+import { deviceKey } from '../services/demoMode';
 import { CommentThread, formatCommentAgo } from './CommentThread';
 import { alertLinesOf, alertsFor, commentNotices, dueAlarms, dutiesOf, dutyNames, LineAlert } from '../services/lineAlerts';
 
-const RUNG_KEY = 'nfl_rung_alarms';
-const CLOSED_KEY = 'nfl_closed_alerts';
-const HEARD_KEY = 'nfl_heard_comments';
-const READ_KEY = 'nfl_read_comments';
+const RUNG_KEY = deviceKey('nfl_rung_alarms');
+const CLOSED_KEY = deviceKey('nfl_closed_alerts');
+const HEARD_KEY = deviceKey('nfl_heard_comments');
+const READ_KEY = deviceKey('nfl_read_comments');
 const readList = (key: string): string[] => { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; } };
 const keepList = (key: string, list: string[]) => { try { localStorage.setItem(key, JSON.stringify(list.slice(-500))); } catch {} };
 /** An alarm this late is old news, for example when a phone was off: the alert is shown without the sound. */
