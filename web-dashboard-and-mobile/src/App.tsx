@@ -1222,7 +1222,7 @@ export default function App() {
       createdMillis: Date.now()
     };
     setAlertComments(prev => [c, ...prev]);
-    void pushAlertCommentToCloud(c);
+    confirmSaved(pushAlertCommentToCloud(c), `Comment "${c.text.slice(0, 40)}"`, () => setAlertComments(prev => prev.filter(x => x.id !== c.id)));
   };
 
   const handleSaveFloorManpower = (record: FloorManpowerRecord) => {
@@ -1957,6 +1957,8 @@ export default function App() {
         <MyAlerts
           user={currentUser}
           alerts={alerts}
+          comments={alertComments}
+          onComment={handleAddComment}
           loading={!dashboardOpened && problemsToday === null}
           problem={(state => (state === 'limit'
             ? `Today's free cloud limit is used up. New alerts do not come until ${limitResetText()}.`
@@ -1968,7 +1970,7 @@ export default function App() {
         />
       )}
       {!isClientDemo && (
-        <LineAlertPopups user={currentUser} alerts={alerts} muted={mutedAlerts} listOpen={showMyAlerts && !showQuickEntry} onTake={handleTakeAlert}
+        <LineAlertPopups user={currentUser} alerts={alerts} incidents={incidents} comments={alertComments} onComment={handleAddComment} onCommentRead={setDismissedCommentId} muted={mutedAlerts} listOpen={showMyAlerts && !showQuickEntry} onTake={handleTakeAlert}
           onOpenList={showQuickEntry ? undefined : () => setShowMyAlerts(true)} />
       )}
 

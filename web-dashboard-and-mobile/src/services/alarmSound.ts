@@ -29,22 +29,33 @@ export function unlockAlarmOnTouch(): () => void {
   return () => events.forEach(e => window.removeEventListener(e, unlock, true));
 }
 
+function beep(after: number, hz: number, volume: number) {
+  if (!ctx) return;
+  const at = ctx.currentTime + after;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(hz, at);
+  gain.gain.setValueAtTime(volume, at);
+  gain.gain.setValueAtTime(volume, at + 0.28);
+  gain.gain.exponentialRampToValueAtTime(0.01, at + 0.38);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + 0.4);
+}
+
 export function playAlarm(): void {
   try { navigator.vibrate?.([350, 150, 350, 150, 350]); } catch {}
   // Beeps planned while the sound is off would all come later, at the next touch.
-  if (!ctx || ctx.state !== 'running') return;
-  for (let k = 0; k < 6; k++) {
-    const at = ctx.currentTime + k * 0.5;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(k % 2 ? 740 : 988, at);
-    gain.gain.setValueAtTime(0.5, at);
-    gain.gain.setValueAtTime(0.5, at + 0.28);
-    gain.gain.exponentialRampToValueAtTime(0.01, at + 0.38);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(at);
-    osc.stop(at + 0.4);
-  }
+  if (!alarmReady()) return;
+  for (let k = 0; k < 6; k++) beep(k * 0.5, k % 2 ? 740 : 988, 0.5);
+}
+
+/** A new comment: two soft notes, so that nobody takes it for a stopped line. */
+export function playNote(): void {
+  try { navigator.vibrate?.(150); } catch {}
+  if (!alarmReady()) return;
+  beep(0, 660, 0.25);
+  beep(0.22, 880, 0.25);
 }

@@ -145,32 +145,36 @@ export interface AlertSources {
   todayIso: string;
 }
 
+const heard: Told = { after: 0, alarm: 0 };
+const listed: Told = { after: 0, alarm: null };
+
+/** One stoppage as an alert, whether it is open or over */
+const nptAlert = (i: IncidentRecord): LineAlert => ({
+  key: i.id,
+  kind: 'NPT',
+  lineId: i.lineId,
+  floor: i.floor,
+  at: i.startTimeMillis,
+  title: nptName(i.category),
+  detail: [i.description !== nptName(i.category) ? i.description : '', i.machineRef, `${i.affectedManpower} people`].filter(Boolean).join(' · '),
+  reportedBy: i.reportedBy,
+  takenBy: i.status === 'ACKNOWLEDGED' ? i.acknowledgedBy || 'Someone' : null,
+  tells: {
+    MANAGEMENT: { after: MANAGEMENT_AFTER_MIN, alarm: MANAGEMENT_AFTER_MIN },
+    HEAD_PRODUCTION: { after: 0, alarm: REMIND_AFTER_MIN },
+    HEAD_IE: { after: 0, alarm: REMIND_AFTER_MIN },
+    HEAD_QUALITY: NPT_DUTY[i.category] === 'QUALITY' ? { after: 0, alarm: REMIND_AFTER_MIN } : listed,
+    ...Object.fromEntries(nptDuties(i.category).map(d => [d, heard]))
+  }
+});
+
 /** Open stoppages, and today's failed audits and hours with a high DHU, newest first. */
 export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSources): LineAlert[] {
   const takenBy = new Map<string, string>();
   [...comments].sort((a, b) => b.createdMillis - a.createdMillis)
     .forEach(c => { if (c.text === TAKEN_TEXT) takenBy.set(c.targetId, c.authorName); });
 
-  const now: Told = { after: 0, alarm: 0 };
-  const listed: Told = { after: 0, alarm: null };
-  const alerts: LineAlert[] = incidents.filter(i => i.status !== 'RESOLVED').map(i => ({
-    key: i.id,
-    kind: 'NPT',
-    lineId: i.lineId,
-    floor: i.floor,
-    at: i.startTimeMillis,
-    title: nptName(i.category),
-    detail: [i.description !== nptName(i.category) ? i.description : '', i.machineRef, `${i.affectedManpower} people`].filter(Boolean).join(' · '),
-    reportedBy: i.reportedBy,
-    takenBy: i.status === 'ACKNOWLEDGED' ? i.acknowledgedBy || 'Someone' : null,
-    tells: {
-      MANAGEMENT: { after: MANAGEMENT_AFTER_MIN, alarm: MANAGEMENT_AFTER_MIN },
-      HEAD_PRODUCTION: { after: 0, alarm: REMIND_AFTER_MIN },
-      HEAD_IE: { after: 0, alarm: REMIND_AFTER_MIN },
-      HEAD_QUALITY: NPT_DUTY[i.category] === 'QUALITY' ? { after: 0, alarm: REMIND_AFTER_MIN } : listed,
-      ...Object.fromEntries(nptDuties(i.category).map(d => [d, now]))
-    }
-  }));
+  const alerts = incidents.filter(i => i.status !== 'RESOLVED').map(nptAlert);
 
   // One line's checks of one kind, in the order of the hours
   const runs = new Map<string, QualityEntryRecord[]>();
@@ -194,10 +198,10 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
       const floorHears = audit || inARow <= 2;
       const headsHear = audit ? oqlOf(q) > ALERT_PCT || i === 1 : inARow === 2;
       const tells: LineAlert['tells'] = {
-        QUALITY: floorHears ? now : listed,
-        PRODUCTION: floorHears ? now : listed,
-        HEAD_QUALITY: headsHear ? now : listed,
-        HEAD_PRODUCTION: headsHear ? now : listed
+        QUALITY: floorHears ? heard : listed,
+        PRODUCTION: floorHears ? heard : listed,
+        HEAD_QUALITY: headsHear ? heard : listed,
+        HEAD_PRODUCTION: headsHear ? heard : listed
       };
       alerts.push({
         key,
@@ -246,4 +250,36 @@ export function dueAlarms(alert: LineAlert, u: UserAccount, now: number): string
   if (!told || told.alarm === null || alert.takenBy || alert.reportedBy === u.name) return [];
   const times = told.alarm === 0 ? [0, REMIND_AFTER_MIN] : [told.alarm];
   return times.filter(t => isDue(alert, t, now)).map(t => `${alert.key}#${t}`);
+}
+
+/** A comment under an alert that this person has to hear of */
+export interface CommentNotice {
+  comment: AlertComment;
+  alert: LineAlert;
+  /** They are part of it: called to the line, entered the problem or wrote under it. Others see the comment without a sound. */
+  sound: boolean;
+}
+
+/** A comment stays a notification of its own this long. After that it is found under its alert. */
+const NOTICE_MS = 60 * 60000;
+
+/**
+ * New comments of other people, newest first. They go to those who were told of the alert, who entered it or who wrote
+ * under it, and to the Admin. "I am on it" is no comment of its own: the alert itself says who took it.
+ */
+export function commentNotices(comments: AlertComment[], alerts: LineAlert[], incidents: IncidentRecord[], u: UserAccount, now: number): CommentNotice[] {
+  const over = new Map(incidents.filter(i => i.status === 'RESOLVED').map(i => [i.id, i]));
+  const byKey = new Map([...alerts, ...[...over.values()].map(nptAlert)].map(a => [a.key, a]));
+  return comments
+    .filter(c => c.authorId !== u.id && c.text !== TAKEN_TEXT && now - c.createdMillis < NOTICE_MS && byKey.has(c.targetId))
+    .sort((a, b) => b.createdMillis - a.createdMillis)
+    .flatMap(comment => {
+      const alert = byKey.get(comment.targetId)!;
+      const until = over.get(alert.key)?.endTimeMillis || now;
+      const told = toldAfter(alert, u);
+      const reached = (after: number | null | undefined) => after != null && isDue(alert, after, until);
+      const part = alert.reportedBy === u.name || comments.some(c => c.targetId === alert.key && c.authorId === u.id);
+      const sound = part || reached(told?.alarm);
+      return sound || reached(told?.after) || u.role === 'ADMIN' ? [{ comment, alert, sound }] : [];
+    });
 }
