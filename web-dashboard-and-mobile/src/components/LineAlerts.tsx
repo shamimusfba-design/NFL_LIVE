@@ -1,0 +1,232 @@
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { UserAccount } from '../types';
+import { lineDisplayName, unitWord } from '../data/masterData';
+import { alarmReady, onAlarmReady, playAlarm } from '../services/alarmSound';
+import { alertLinesOf, alertsFor, dueAlarms, dutiesOf, dutyNames, LineAlert } from '../services/lineAlerts';
+
+const RUNG_KEY = 'nfl_rung_alarms';
+const CLOSED_KEY = 'nfl_closed_alerts';
+const readList = (key: string): string[] => { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; } };
+const keepList = (key: string, list: string[]) => { try { localStorage.setItem(key, JSON.stringify(list.slice(-500))); } catch {} };
+/** An alarm this late is old news, for example when a phone was off: the alert is shown without the sound. */
+const LATE_MS = 15 * 60000;
+/** A card stays on top of the page at most this long. The alert stays in the list. */
+const CARD_MS = 60 * 60000;
+
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), everyMs);
+    return () => window.clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
+const useAlarmReady = () => useSyncExternalStore(onAlarmReady, alarmReady);
+
+function agoText(alert: LineAlert, now: number): string {
+  const min = Math.max(0, Math.floor((now - alert.at) / 60000));
+  const time = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+  return alert.kind === 'NPT' ? `Stopped for ${time}` : min < 1 ? 'Just now' : `${time} ago`;
+}
+
+const TakeButton: React.FC<{ onClick: () => void; className: string }> = ({ onClick, className }) => (
+  <button type="button" onClick={onClick} className={`min-h-[44px] rounded-lg px-3 text-sm font-black leading-tight ${className}`}>
+    <span lang="bn">আমি দেখছি</span> (I am on it)
+  </button>
+);
+
+interface PopupProps {
+  user: UserAccount;
+  alerts: LineAlert[];
+  /** Incidents whose alarm the person has switched off on this device */
+  muted: string[];
+  /** The list itself is on the screen: only the alarm sounds, without a card over the list */
+  listOpen: boolean;
+  onTake: (alert: LineAlert) => void;
+  /** Left out while something is being typed, which leaving the page would lose */
+  onOpenList?: () => void;
+}
+
+/** Watches the alerts of the signed-in person: sounds the alarm once for each, and shows a card until somebody takes it. */
+export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, muted, listOpen, onTake, onOpenList }) => {
+  const now = useNow(10000);
+  const ready = useAlarmReady();
+  const [closed, setClosed] = useState(() => readList(CLOSED_KEY));
+  useEffect(() => keepList(CLOSED_KEY, closed), [closed]);
+  const armed = useRef(false);
+  const rung = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    armed.current = false;
+    rung.current = new Set(readList(RUNG_KEY));
+    // What was already there when the page opened makes no sound.
+    const timer = window.setTimeout(() => { armed.current = true; }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [user.id]);
+
+  const reached = useMemo(
+    () => alertsFor(alerts, user, now)
+      .filter(a => !muted.includes(a.key))
+      .map(alert => ({ alert, alarms: dueAlarms(alert, user, now) }))
+      .filter(x => x.alarms.length > 0),
+    [alerts, user, now, muted]
+  );
+
+  useEffect(() => {
+    let ring = false;
+    let added = false;
+    reached.forEach(({ alert, alarms }) => alarms.forEach(id => {
+      const name = `${user.id} ${id}`;
+      if (rung.current.has(name)) return;
+      rung.current.add(name);
+      added = true;
+      const dueAt = alert.at + Number(id.slice(id.lastIndexOf('#') + 1)) * 60000;
+      if (Date.now() - dueAt < LATE_MS) ring = true;
+    }));
+    if (!added) return;
+    keepList(RUNG_KEY, [...rung.current]);
+    if (ring && armed.current) playAlarm();
+  }, [reached, user.id]);
+
+  // A closed card comes back once, with the second alarm.
+  const cards = reached
+    .map(x => ({ ...x, last: x.alarms[x.alarms.length - 1] }))
+    .filter(x => !closed.includes(x.last) && now - x.alert.at - Number(x.last.slice(x.last.lastIndexOf('#') + 1)) * 60000 < CARD_MS);
+  if (listOpen || cards.length === 0) return null;
+
+  return (
+    <div role="alert" className="fixed inset-x-2 top-2 z-[85] mx-auto max-w-md space-y-2 md:bottom-4 md:left-auto md:right-4 md:top-auto md:mx-0 md:w-[420px]">
+      {cards.slice(0, 2).map(({ alert, last }) => (
+        <div key={alert.key} className="rounded-xl bg-red-700 p-3 text-white shadow-2xl ring-2 ring-white/70">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-black leading-tight">{unitWord(alert.floor)} {lineDisplayName(alert.lineId).replace(/^(Table|Machine) /, '')}: {alert.title}</p>
+              <p className="mt-0.5 text-sm font-semibold">{alert.detail}</p>
+              <p className="text-sm font-bold">{agoText(alert, now)}, {alert.floor}</p>
+            </div>
+            <button type="button" aria-label="Close" onClick={() => setClosed(prev => [...prev, last])} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-red-900 text-lg font-black">✕</button>
+          </div>
+          <div className="mt-2 flex gap-2">
+            <TakeButton onClick={() => onTake(alert)} className="flex-1 bg-white text-red-800" />
+            {onOpenList && <button type="button" onClick={onOpenList} className="min-h-[44px] rounded-lg bg-red-900 px-4 text-sm font-black">All alerts</button>}
+          </div>
+        </div>
+      ))}
+      {cards.length > 2 && (
+        <button type="button" disabled={!onOpenList} onClick={onOpenList} className="min-h-[44px] w-full rounded-xl bg-red-900 px-4 text-sm font-black text-white shadow-2xl">{cards.length - 2} more</button>
+      )}
+      {!ready && <p className="rounded-xl bg-amber-300 p-2 text-center text-sm font-black text-slate-900">The alarm sound is off. Touch the page once to turn it on.</p>}
+    </div>
+  );
+};
+
+/** Keeps the screen on while `on`: a locked phone gets no alerts. The lock is lost when the page is hidden, so it is taken again. */
+function useScreenOn(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    let lock: any = null;
+    let gone = false;
+    const take = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        lock = await (navigator as any).wakeLock?.request('screen');
+        if (gone) void lock?.release();
+      } catch {
+        // Refused, for example with a low battery: the phone's own setting applies.
+      }
+    };
+    void take();
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', take);
+      void lock?.release?.();
+    };
+  }, [on]);
+}
+
+interface PageProps {
+  user: UserAccount;
+  alerts: LineAlert[];
+  /** Said on top when the list may be old */
+  problem: string | null;
+  loading: boolean;
+  onTake: (alert: LineAlert) => void;
+  onRunningAgain: (alert: LineAlert) => void;
+  onQuickEntry: () => void;
+  onDashboard: () => void;
+}
+
+/** One person's alerts of today. The first page on a phone for people who are called to a line. */
+export const MyAlerts: React.FC<PageProps> = ({ user, alerts, problem, loading, onTake, onRunningAgain, onQuickEntry, onDashboard }) => {
+  const now = useNow(10000);
+  const ready = useAlarmReady();
+  const [screenOn, setScreenOn] = useState(false);
+  useScreenOn(screenOn);
+  const canStayOn = 'wakeLock' in navigator;
+
+  const duties = dutiesOf(user);
+  const lines = alertLinesOf(user);
+  const where = lines ? `${lines.length === 1 ? 'line' : 'lines'} ${lines.map(lineDisplayName).join(', ')}` : !user.floor || user.floor === 'Factory' || user.role === 'ADMIN' ? 'all floors' : `all of ${user.floor}`;
+  const mine = alertsFor(alerts, user, now);
+  const open = mine.filter(a => !a.takenBy);
+  const taken = mine.filter(a => a.takenBy);
+
+  const row = (a: LineAlert) => (
+    <li key={a.key} className={`rounded-xl border-2 bg-white p-3 ${a.takenBy ? 'border-slate-300' : 'border-red-600'}`}>
+      <div className="flex items-start gap-3">
+        <span className={`shrink-0 rounded-lg px-3 py-2 text-xl font-black text-white ${a.takenBy ? 'bg-slate-600' : 'bg-red-700'}`}>{lineDisplayName(a.lineId)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-lg font-black leading-tight">{a.title}</p>
+          <p className="text-sm font-semibold text-slate-700">{a.detail}</p>
+          <p className="text-sm font-bold text-slate-700">{agoText(a, now)}, {a.floor}, entered by {a.reportedBy}</p>
+          {a.takenBy && <p className="mt-1 text-sm font-black text-emerald-800">{a.takenBy} is on it</p>}
+        </div>
+      </div>
+      {(!a.takenBy || a.kind === 'NPT') && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {!a.takenBy && <TakeButton onClick={() => onTake(a)} className="flex-1 bg-red-700 text-white" />}
+          {a.kind === 'NPT' && <button type="button" onClick={() => onRunningAgain(a)} className="min-h-[44px] flex-1 rounded-lg bg-emerald-800 px-3 text-sm font-black text-white">Running again</button>}
+        </div>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-100 text-slate-900" role="dialog" aria-modal="true" aria-label="My alerts">
+      <div className="mx-auto max-w-2xl px-3 pb-10">
+        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <h2 className="text-xl font-black">My alerts</h2>
+          <div className="flex gap-2">
+            <button type="button" onClick={onQuickEntry} className="min-h-[44px] rounded-xl bg-blue-700 px-4 text-sm font-black text-white">Quick entry</button>
+            <button type="button" onClick={onDashboard} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Dashboard</button>
+          </div>
+        </div>
+
+        <p className="text-sm font-bold text-slate-700">
+          {duties.length > 0 ? `${user.name}: alerts for ${dutyNames(duties)}, ${where}.` : `${user.name}: your designation gets no line alerts.`}
+        </p>
+        {duties.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className={`rounded-lg px-3 py-2 text-sm font-black ${ready ? 'bg-emerald-800 text-white' : 'bg-amber-300 text-slate-900'}`}>{ready ? 'Alarm sound is on' : 'Touch the page once to turn the alarm sound on'}</span>
+            {canStayOn && (
+              <label className="flex min-h-[44px] items-center gap-2 rounded-lg bg-white px-3 text-sm font-black">
+                <input type="checkbox" checked={screenOn} onChange={e => setScreenOn(e.target.checked)} className="h-5 w-5" />
+                Keep the screen on
+              </label>
+            )}
+          </div>
+        )}
+        {duties.length > 0 && <p className="mt-2 text-sm font-semibold text-slate-700">Alerts come only while the app is open on the screen. A locked phone gets none.</p>}
+        {problem && <p role="status" className="mt-3 rounded-xl bg-amber-300 p-3 text-sm font-black">{problem}</p>}
+
+        {loading && mine.length === 0 && !problem ? <p className="mt-4 rounded-xl bg-white p-4 text-base font-bold">Loading today's alerts</p>
+          : mine.length === 0 && duties.length > 0 && !problem && <p className="mt-4 rounded-xl bg-white p-4 text-base font-bold">No problem on your lines now.</p>}
+        <ul className="mt-4 space-y-3">{open.map(row)}</ul>
+        {taken.length > 0 && <h3 className="mt-5 text-base font-black">Someone is on it</h3>}
+        <ul className="mt-2 space-y-3">{taken.map(row)}</ul>
+      </div>
+    </div>
+  );
+};

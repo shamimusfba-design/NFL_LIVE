@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { UserAccount, LineMasterItem } from '../types';
 import { ENTRY_MODULES } from '../data/entryModules';
 import { lineDisplayName, isFinishingUnit } from '../data/masterData';
+import { dutiesOf, dutyNames } from '../services/lineAlerts';
 import { DESIGNATIONS, FLOOR_CHOICES } from '../data/designations';
 
 interface Props {
   users: UserAccount[];
   lines: LineMasterItem[];
-  onSaveAccess: (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null) => Promise<boolean>;
+  onSaveAccess: (u: UserAccount, permissions: string[] | null, allowedLines: string[] | null, alertLines: string[] | null) => Promise<boolean>;
   onBlock: (u: UserAccount, blocked: boolean) => Promise<boolean>;
   onDelete: (u: UserAccount) => Promise<boolean>;
   onSaveProfile: (u: UserAccount, designation: string, floorKey: string) => Promise<boolean>;
@@ -21,6 +22,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
   const [openId, setOpenId] = useState<string | null>(null);
   const [mods, setMods] = useState<string[] | null>(null);
   const [lineSel, setLineSel] = useState<string[] | null>(null);
+  const [alertSel, setAlertSel] = useState<string[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [resetPw, setResetPw] = useState('');
@@ -47,6 +49,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
     setOpenId(u.id);
     setMods(Array.isArray(u.permissions) ? [...u.permissions] : null);
     setLineSel(Array.isArray(u.allowedLines) && u.allowedLines.length > 0 ? [...u.allowedLines] : null);
+    setAlertSel(u.alertLines?.length ? [...u.alertLines] : null);
     setDesig(DESIGNATIONS.some(d => d.name === u.designation) ? (u.designation as string) : DESIGNATIONS[0].name);
     const f = FLOOR_CHOICES.find(c => c.label === u.floor);
     setFkey(f ? f.key : 'SEW_2');
@@ -57,6 +60,19 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
   };
   const floorLines = (u: UserAccount) =>
     lines.filter(l => l.isActive && !isFinishingUnit(l.id) && (!u.floor || u.floor === 'Factory' || u.floor === 'All Sewing' || l.floor === u.floor));
+  const lineButtons = (u: UserAccount, chosen: string[], choose: (ids: string[]) => void) => (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {floorLines(u).map(l => {
+        const on = chosen.includes(l.id);
+        return (
+          <button key={l.id} type="button" aria-pressed={on} onClick={() => choose(on ? chosen.filter(x => x !== l.id) : [...chosen, l.id])}
+            className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-[#1976D2] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
+            {lineDisplayName(l.id)}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
@@ -212,24 +228,26 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                       <input type="checkbox" checked={lineSel === null} onChange={e => setLineSel(e.target.checked ? null : [])} />
                       All lines of their floor
                     </label>
-                    {lineSel !== null && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {floorLines(u).map(l => {
-                          const on = lineSel.includes(l.id);
-                          return (
-                            <button key={l.id} type="button" onClick={() => setLineSel(on ? lineSel.filter(x => x !== l.id) : [...lineSel, l.id])}
-                              className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-[#1976D2] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
-                              {lineDisplayName(l.id)}
-                            </button>
-                          );
-                        })}
-                      </div>
+                    {lineSel !== null && lineButtons(u, lineSel, setLineSel)}
+                  </div>
+                  <div>
+                    <div className="text-xs font-black text-slate-800">
+                      {dutiesOf(u).length > 0 ? `Gets line alerts as ${dutyNames(dutiesOf(u))}` : 'This designation gets no line alerts'}
+                    </div>
+                    {dutiesOf(u).length > 0 && (
+                      <>
+                        <label className="mt-1 flex items-center gap-2 text-xs font-bold text-slate-800">
+                          <input type="checkbox" checked={alertSel === null} onChange={e => setAlertSel(e.target.checked ? null : [])} />
+                          {lineSel !== null && lineSel.length > 0 ? 'Alerts of the lines chosen above' : 'Alerts of all lines of their floor'}
+                        </label>
+                        {alertSel !== null && lineButtons(u, alertSel, setAlertSel)}
+                      </>
                     )}
                   </div>
                   <button type="button"
                     onClick={async () => {
                       const lns = lineSel && lineSel.length > 0 ? lineSel : null;
-                      if (await onSaveAccess(u, mods, lns)) { setMsg(`Access saved for ${u.name}.`); setOpenId(null); }
+                      if (await onSaveAccess(u, mods, lns, alertSel && alertSel.length > 0 ? alertSel : null)) { setMsg(`Access saved for ${u.name}.`); setOpenId(null); }
                     }}
                     className="w-full rounded-lg bg-[#0A2558] py-2 text-xs font-black text-white">Save access for {u.name}</button>
                 </div>

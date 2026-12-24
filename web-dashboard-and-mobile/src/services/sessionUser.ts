@@ -54,7 +54,8 @@ export function accountFromRecord(rec: Record<string, any>, fallbackId: string):
     designation,
     department,
     permissions: Array.isArray(rec.permissions) ? rec.permissions.map(String) : null,
-    allowedLines: Array.isArray(rec.allowedLines) ? rec.allowedLines.map(String) : null
+    allowedLines: Array.isArray(rec.allowedLines) ? rec.allowedLines.map(String) : null,
+    alertLines: Array.isArray(rec.alertLines) ? rec.alertLines.map(String) : null
   };
 }
 

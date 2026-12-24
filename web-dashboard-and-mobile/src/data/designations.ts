@@ -42,6 +42,7 @@ export const DESIGNATIONS: Array<{ name: string; department: string; role: strin
   { name: 'Finishing Supervisor', department: 'Finishing', role: 'SUPERVISOR', scope: 'FINISHING' },
   { name: 'Finishing In-charge', department: 'Finishing', role: 'SUPERVISOR', scope: 'FINISHING' },
   { name: 'Finishing Manager', department: 'Finishing', role: 'PRODUCTION_MANAGER', scope: 'FINISHING' },
+  { name: 'Input', department: 'Production', role: 'INPUT_MATERIAL', scope: null },
   { name: 'Maintenance', department: 'Maintenance', role: 'MECHANIC', scope: null },
   { name: 'Mechanic', department: 'Maintenance', role: 'MECHANIC', scope: null },
   { name: 'Other', department: 'Other', role: 'MANAGEMENT_VIEW', scope: null }

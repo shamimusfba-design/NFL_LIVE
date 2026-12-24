@@ -893,14 +893,14 @@ export function nptCategoriesFor(floor: string): Array<{ id: string; label: stri
     { id: 'OTHER', label: 'Other (describe below)' }
   ];
   return [
-    { id: 'MACHINE_BREAKDOWN', label: 'Machine breakdown (to Mechanic)' },
-    { id: 'QUALITY_PROBLEM', label: 'Quality problem (to Quality Mgr)' },
+    { id: 'MACHINE_BREAKDOWN', label: 'Machine breakdown (to Maintenance)' },
+    { id: 'QUALITY_PROBLEM', label: 'Quality problem (to Quality Controller)' },
     { id: 'LINE_BALANCING', label: 'Line balancing (to IE)' },
     { id: 'INPUT_MATERIAL', label: 'Input / material (to Input team)' },
-    { id: 'LOW_PRODUCTION', label: 'Low production (to Prod Mgr)' },
-    { id: 'MANPOWER_SHORTAGE', label: 'Manpower shortage' },
-    { id: 'POWER_FAILURE', label: 'Power failure' },
-    { id: 'CHANGEOVER', label: 'Style changeover' },
+    { id: 'LOW_PRODUCTION', label: 'Low production (to Supervisor)' },
+    { id: 'MANPOWER_SHORTAGE', label: 'Manpower shortage (to IE)' },
+    { id: 'POWER_FAILURE', label: 'Power failure (to Maintenance)' },
+    { id: 'CHANGEOVER', label: 'Style changeover (to IE)' },
     { id: 'OTHER', label: 'Other (describe below)' }
   ];
 }

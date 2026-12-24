@@ -1,5 +1,6 @@
 import { IncidentRecord, LineTargetConfig, ProductionEntryRecord, QualityEntryRecord } from '../types';
 import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, sameJob } from './lineJobs';
+import { alertKeyOf, lineAlerts } from './lineAlerts';
 import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** The day's plan when no target is set. */
@@ -92,6 +93,8 @@ export interface LineTvStats {
   /** Today's causes of lost time, worst first. sharePct is the cause's part of all lost operator minutes. */
   topNpt: Array<{ category: string; minutes: number; sharePct: number; ofWorkPct: number | null }>;
   openStoppages: Array<{ id: string; category: string; description: string; minutes: number }>;
+  /** Quality problems that are still the latest news: the last audit failed, or the last checked hour had a high DHU */
+  qualityProblems: Array<{ key: string; title: string; detail: string }>;
   targetEfficiencyPct: number | null;
   todayEfficiencyPct: number | null;
   todayPerformancePct: number | null;
@@ -118,6 +121,20 @@ const pct = (part: number, whole: number): number | null => (whole > 0 ? (part /
 /** DHU comes from hourly QC checks only, OQL from audits only. The two are never mixed. */
 const dhuOf = (qc: QualityEntryRecord[]) => pct(sum(qc, q => q.totalDefects), sum(qc, q => q.checkedGarments));
 const oqlOf = (audits: QualityEntryRecord[]) => pct(sum(audits, q => q.defectiveGarments), sum(audits, q => q.checkedGarments));
+
+/** A problem stays on the line's TV until the next audit or check of the same kind is better. */
+function latestProblems(checks: QualityEntryRecord[], todayIso: string): LineTvStats['qualityProblems'] {
+  const latest = new Map<QualityKind, QualityEntryRecord>();
+  const hour = (q: QualityEntryRecord) => hourNoOfSlot(q.lineId, q.hourSlot) ?? 0;
+  checks.forEach(q => {
+    const other = latest.get(qualityKindOf(q));
+    if (!other || hour(q) >= hour(other)) latest.set(qualityKindOf(q), q);
+  });
+  const keys = new Set([...latest.values()].map(alertKeyOf));
+  return lineAlerts({ incidents: [], qualities: checks, comments: [], todayIso })
+    .filter(a => keys.has(a.key))
+    .map(({ key, title, detail }) => ({ key, title, detail }));
+}
 
 function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
@@ -354,6 +371,7 @@ export function computeLineTvStats(
     openStoppages: incidents
       .filter(i => i.status !== 'RESOLVED')
       .map(i => ({ id: i.id, category: i.category, description: i.description, minutes: minutesFrom(i.startTimeMillis, i) })),
+    qualityProblems: latestProblems(week.filter(q => q.date === todayIso), todayIso),
     targetEfficiencyPct: today?.targetEfficiencyPct ?? null,
     todayEfficiencyPct: efficiencyOver(plans.filter(d => d.date === todayIso && today), lineId, prods),
     todayPerformancePct: hoursReported > 0 ? pct(totalOutput, targetDue) : null,
