@@ -366,7 +366,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                         <span>Entered by {a.reportedBy} · {new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</span>
                         {a.takenBy
                           ? <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{a.takenBy} is on it</span>
-                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-amber-500 px-3 text-xs font-black text-slate-900"><span lang="bn">আমি দেখছি</span> (I am on it)</button>}
+                          : <button type="button" onClick={() => onTake?.(a)} className="min-h-[36px] rounded-lg bg-amber-500 px-3 text-xs font-black text-slate-900">I am on it</button>}
                       </div>
                       <CommentThread
                         targetId={a.key}

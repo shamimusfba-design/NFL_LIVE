@@ -24,6 +24,7 @@ import { formatHourSlot12h,
   hourNoOfSlot
 } from '../data/masterData';
 import { CalculationEngine as CalcForPeriod, dhakaDate } from '../services/calculationEngine';
+import { PhoneFilters } from './PhoneFilters';
 import { NflLogo } from './NflLogo';
 import { FloorOverview } from './FloorOverview';
 import { isClientDemoSession } from '../data/clientDemo';
@@ -55,6 +56,8 @@ interface TvDesktopDashboardProps {
   onSelectFloor: (floor: FloorId) => void;
   /** The one floor this person sees, or null for central people */
   lockedFloor?: FloorId | null;
+  /** Shown in the narrow phone view, whatever the size of the screen */
+  compact?: boolean;
   selectedPeriod: PeriodId;
   onSelectPeriod: (p: PeriodId) => void;
   kpis: FloorKpis;
@@ -116,12 +119,22 @@ function oqlColor(oql: number | null, target = 4.5): string {
 let lastPage: WbPageId = 'ALL';
 let lastRequest = 0;
 
+/** The pages in the order of the page switcher */
+const PAGES: Array<{ id: WbPageId; label: string; icon: string }> = [
+  { id: 'ALL', label: 'Overview', icon: '⚡' },
+  { id: 'PRODUCTION', label: 'Production', icon: '🏭' },
+  { id: 'QUALITY', label: 'Quality', icon: '🛡️' },
+  { id: 'FINISHING', label: 'Finishing', icon: '👔' },
+  { id: 'TABLE', label: 'Table', icon: '📋' }
+];
+
 export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   live,
   pageRequest,
   selectedFloor,
   onSelectFloor,
   lockedFloor = null,
+  compact = false,
   selectedPeriod,
   onSelectPeriod,
   kpis,
@@ -154,7 +167,6 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageRequest?.n]);
   const [intervalIdx, setIntervalIdx] = useState(0);
-  const interval = WB_INTERVALS[intervalIdx];
   const [countdown, setCountdown] = useState(WB_INTERVALS[0]);
   const [deepDiveLine, setDeepDiveLine] = useState<LinePerformanceSummary | null>(null);
   // Cutting, print and embroidery units have no line page, so they keep the small window.
@@ -162,7 +174,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   const [weeklyMetric, setWeeklyMetric] = useState<'OQL' | 'PASS_RATE' | 'BOTH'>('BOTH');
   // Cutting, Print and Embroidery get their own page: no sewing cards (DHU, OQL, operator vs machine, efficiency).
   // TV fit mode: when active, dynamically fits all cards and charts into one single screen height (zero vertical scroll).
-  const [tvFit, setTvFit] = useState<boolean>(() => { try { return localStorage.getItem('nfl_tv_fit') === '1'; } catch { return false; } });
+  const [tvFitWanted, setTvFit] = useState<boolean>(() => { try { return localStorage.getItem('nfl_tv_fit') === '1'; } catch { return false; } });
   const [vw, setVw] = useState<number>(() => (typeof window !== 'undefined' ? window.innerWidth : 1920));
   const [vh, setVh] = useState<number>(() => (typeof window !== 'undefined' ? window.innerHeight : 1080));
   useEffect(() => {
@@ -173,7 +185,11 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  useEffect(() => { try { localStorage.setItem('nfl_tv_fit', tvFit ? '1' : '0'); } catch {} }, [tvFit]);
+  useEffect(() => { try { localStorage.setItem('nfl_tv_fit', tvFitWanted ? '1' : '0'); } catch {} }, [tvFitWanted]);
+  // TV fit and the slide show are for screens nobody holds. On a phone the page would change while it is being read.
+  const phone = compact || vw < 640;
+  const tvFit = tvFitWanted && !phone;
+  const interval = phone ? 0 : WB_INTERVALS[intervalIdx];
 
   // Constrain 2D scale by available height so height NEVER overflows the single screen on TV/laptop
   const availW = Math.max(768, vw - 16);
@@ -375,6 +391,25 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           : 'min-h-[calc(100vh-42px)] p-2.5 gap-2 overflow-y-auto'
       }`}
     >
+      {phone ? (
+        <PhoneFilters
+          floors={(lockedFloor ? [lockedFloor] : FLOOR_BUTTONS).map(id => ({ id, label: FLOOR_LABEL[id] }))}
+          floor={selectedFloor}
+          onFloor={onSelectFloor}
+          period={selectedPeriod}
+          onPeriod={onSelectPeriod}
+          pages={isDept ? [] : PAGES}
+          page={page}
+          onPage={setPage}
+          counts={selectedPeriod === 'Today' ? [
+            { label: 'On target', count: onTargetCount, color: WB_THEME.GREEN, text: 'var(--wb-on-green)' },
+            { label: 'Behind', count: slightBehindCount, color: WB_THEME.AMBER, text: 'var(--wb-on-amber)' },
+            { label: 'Critical', count: farBehindCount, color: WB_THEME.RED, text: 'var(--wb-on-red)' },
+            { label: 'No output', count: noOutputCount, color: WB_THEME.GREY, text: 'var(--wb-on-grey)' }
+          ] : []}
+          live={live}
+        />
+      ) : (<>
       {/* ==================== TIER 1: MAIN NAVIGATION BAR ==================== */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 p-1.5 rounded-xl border shadow-xs"
@@ -418,17 +453,11 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               className="nfl-scroll flex max-w-full items-center p-0.5 rounded-lg border gap-0.5 overflow-x-auto"
               style={{ backgroundColor: WB_THEME.BG, borderColor: WB_THEME.LINE }}
             >
-              {[
-                { id: 'ALL', label: '⚡ All Overview' },
-                { id: 'PRODUCTION', label: '🏭 Production' },
-                { id: 'QUALITY', label: '🛡️ Quality' },
-                { id: 'FINISHING', label: '👔 Finishing' },
-                { id: 'TABLE', label: '📋 Table' }
-              ].map(item => (
+              {PAGES.map(item => (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setPage(item.id as WbPageId);
+                    setPage(item.id);
                     setCountdown(interval > 0 ? interval : WB_INTERVALS[0]);
                   }}
                   style={{
@@ -437,7 +466,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   }}
                   className="shrink-0 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center whitespace-nowrap"
                 >
-                  {item.label}
+                  {item.icon} {item.id === 'ALL' ? 'All Overview' : item.label}
                 </button>
               ))}
             </div>
@@ -620,6 +649,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           )}
         </div>
       </div>
+
+      </>)}
 
       {/* ==================== FACTORY COMMON STRIP: only on Factory view ==================== */}
       {selectedFloor === 'Factory' && (() => {
