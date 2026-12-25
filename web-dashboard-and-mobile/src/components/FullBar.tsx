@@ -31,7 +31,7 @@ const button = 'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 
 /** The one row above a dashboard that covers the whole screen. */
 export function FullBar<Floor extends string, Page extends string>({ onLeave, onEntry, onAlerts, alerts, clock, floors, floor, onFloor, period, onPeriod, pages, page, onPage, counts, live, slides, theme, onToggleTheme }: Props<Floor, Page>) {
   return (
-    <div className="flex flex-wrap items-center gap-2 tabular-nums">
+    <div className="flex flex-wrap items-center gap-2 tabular-nums max-2xl:gap-1.5">
       <button type="button" data-leaves-full onClick={onLeave} title="Leave full screen and show the menu" className={button} style={box}>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5l-7 7 7 7M4 12h16" /></svg>
         Back
@@ -45,17 +45,17 @@ export function FullBar<Floor extends string, Page extends string>({ onLeave, on
           {pages.map(p => (
             <button key={p.id} type="button" aria-pressed={page === p.id} onClick={() => onPage(p.id)}
               style={page === p.id ? { backgroundColor: 'var(--nfl-nav)', color: 'var(--wb-on-selected)' } : { color: 'var(--wb-muted)' }}
-              className="rounded-md px-3 text-[13px] font-bold">{p.label}</button>
+              className="rounded-md px-3 text-[13px] font-bold max-2xl:px-2">{p.label}</button>
           ))}
         </div>
       )}
       <SlideControl slides={slides} noTime />
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1.5 max-2xl:gap-1">
         {counts.map(c => (
-          <span key={c.label} className="flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-[13px] font-bold" style={{ backgroundColor: c.color, color: c.text }}>{c.count} {c.label}</span>
+          <span key={c.label} className="flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-[13px] max-2xl:px-1.5 font-bold" style={{ backgroundColor: c.color, color: c.text }}>{c.count} {c.label}</span>
         ))}
       </div>
-      {!live && <span className="flex h-8 items-center rounded-lg border px-2.5 text-[13px] font-bold" style={{ backgroundColor: 'var(--nfl-warning-bg)', color: 'var(--nfl-warning-text)', borderColor: 'var(--nfl-warning-line)' }}>Not live</span>}
+      {!live && <span className="flex h-8 items-center whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-bold max-2xl:px-1.5" style={{ backgroundColor: 'var(--nfl-warning-bg)', color: 'var(--nfl-warning-text)', borderColor: 'var(--nfl-warning-line)' }}>Not live</span>}
       {alerts > 0 && <button type="button" onClick={onAlerts} title="Open stoppages, failed audits and hours with a DHU above 10% today" className="h-8 shrink-0 rounded-lg bg-nfl-bad-fill px-2.5 text-[13px] font-bold text-white">{alerts} alerts</button>}
       <button type="button" data-leaves-full onClick={onEntry} className="h-8 shrink-0 rounded-lg bg-nfl-action px-3 text-[13px] font-bold text-white hover:bg-nfl-action-hover">Entry</button>
       {onToggleTheme && <button type="button" onClick={onToggleTheme} title={`Switch to ${theme === 'light' ? 'Night' : 'Day'} mode`} className={button} style={box}>{theme === 'light' ? 'Day' : 'Night'}</button>}
