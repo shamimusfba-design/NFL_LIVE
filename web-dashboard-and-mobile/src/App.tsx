@@ -66,12 +66,13 @@ import {
 } from './services/firebaseLiveSync';
 import { DEMO_MODE, switchDemoMode } from './services/demoMode';
 import { KEPT_VIEW } from './services/newVersion';
+import { goFullScreen, leaveFullScreen, useFullView } from './services/fullView';
 import { NewVersion } from './components/NewVersion';
 import { demoRecords, demoUsers } from './data/demoData';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard, shownPage } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
-import { goFullScreen, LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
+import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
 import { ReportsView } from './components/ReportsView';
@@ -199,7 +200,7 @@ export default function App() {
   // The browser's back button leaves the line page the same way it was opened.
   useEffect(() => {
     const back = () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
+      if (readTargetsAddress()) leaveFullScreen(); else full.backToDashboard();
       setLineTv(readLineTvAddress());
       setTargetsOpen(readTargetsAddress());
     };
@@ -258,6 +259,7 @@ export default function App() {
   const lines = useMemo(() => withAddedLines(lineList, targets), [lineList, targets]);
   const myLines = useMemo(() => lines.filter(l => myFloorOk(l.floor)), [lines, lockedFloor]);
   const lineTvLine = lineTv.lineId ? myLines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
+  const full = useFullView(activeDeviceView === 'TV' && !targetsOpen && !lineTvLine);
   // The address of another floor's line opens the dashboard of the person's own floor.
   useEffect(() => {
     if (lines.some(l => l.id.toUpperCase() === lineTv.lineId && !myFloorOk(l.floor))) setLineTv(prev => ({ ...prev, lineId: null }));
@@ -1356,6 +1358,7 @@ export default function App() {
         onLogin={u => {
           setCurrentUser(u);
           setIsAuthenticatedAdmin(u.role === 'ADMIN');
+          full.enter();
         }}
         onUpdateAdmin={newAdmin => {
           setUsers(prev => [newAdmin, ...prev.filter(u => u.username !== newAdmin.username)]);
@@ -1379,7 +1382,7 @@ export default function App() {
       busy={showQuickEntry || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showRoleSelector || showLinePicker || refused.length > 0}
       unsaved={() => hasUnsavedTargets(currentUser.id, todayIso)}
       raised={onTargets}
-      keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage() })}
+      keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage(), full: full.wanted ? 'yes' : 'no' })}
     />
   );
 
@@ -1402,7 +1405,7 @@ export default function App() {
             const next = floor[(floor.indexOf(lineTvLine) + by + floor.length) % floor.length];
             if (next) setLineTv(prev => ({ ...prev, lineId: next.id.toUpperCase() }));
           }}
-          onClose={() => setLineTv(prev => ({ ...prev, lineId: null }))}
+          onClose={() => { full.backToDashboard(); setLineTv(prev => ({ ...prev, lineId: null })); }}
           sample={DEMO_MODE}
           saved={cloudOff ? undefined : { setups: targets, productions, qualities: allQualities, incidents }}
           demoData={cloudOff ? { setups: targets, productions, qualities: allQualities, incidents } : undefined}
@@ -1420,7 +1423,7 @@ export default function App() {
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setMenuOpen(false)} />}
       <aside
         className={`fixed md:sticky top-0 z-40 h-screen w-64 shrink-0 flex-col border-r border-[var(--shell-line)] bg-[var(--shell-side)] text-[var(--shell-side-txt)] transition-transform duration-200 ${
-          IN_ERP ? 'hidden' : menuOpen ? 'flex translate-x-0' : `hidden -translate-x-full ${sidebarHidden ? '' : 'md:flex md:translate-x-0'}`
+          IN_ERP || full.on ? 'hidden' : menuOpen ? 'flex translate-x-0' : `hidden -translate-x-full ${sidebarHidden ? '' : 'md:flex md:translate-x-0'}`
         }`}
       >
         <div className="flex items-center gap-3 px-4 py-4">
@@ -1437,7 +1440,7 @@ export default function App() {
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Dashboard</div>
           <button
             data-nav="ALL"
-            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); full.enter(); setActiveDeviceView('TV'); setPageRequest({ page: 'ALL', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" /></svg>
@@ -1445,7 +1448,7 @@ export default function App() {
           </button>
           <button
             data-nav="PRODUCTION"
-            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'PRODUCTION', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); full.enter(); setActiveDeviceView('TV'); setPageRequest({ page: 'PRODUCTION', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V9l6 4V9l6 4V5h3v16z" /></svg>
@@ -1453,7 +1456,7 @@ export default function App() {
           </button>
           <button
             data-nav="QUALITY"
-            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'QUALITY', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); full.enter(); setActiveDeviceView('TV'); setPageRequest({ page: 'QUALITY', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12l5 5L20 6" /></svg>
@@ -1461,7 +1464,7 @@ export default function App() {
           </button>
           <button
             data-nav="TABLE"
-            onClick={() => { closeMenu(); showTargets(false); setActiveDeviceView('TV'); setPageRequest({ page: 'TABLE', n: Date.now() }); }}
+            onClick={() => { closeMenu(); showTargets(false); full.enter(); setActiveDeviceView('TV'); setPageRequest({ page: 'TABLE', n: Date.now() }); }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg>
@@ -1610,7 +1613,7 @@ export default function App() {
       <div className={`flex min-w-0 flex-1 flex-col ${onTargets ? 'md:h-[100dvh]' : ''}`} style={DEMO_MODE ? { overflowAnchor: 'none' } : undefined}>
         {/* ---------- Slim top bar ---------- */}
         <div className="sticky top-0 z-20">
-        <header className={`${IN_ERP ? 'hidden' : 'flex'} items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur`}>
+        <header className={`${IN_ERP || full.on ? 'hidden' : 'flex'} items-center gap-2 border-b border-[var(--shell-top-line)] bg-[var(--shell-top)] px-3 py-2 text-[var(--shell-top-txt)] backdrop-blur`}>
           <button
             onClick={toggleMenu}
             aria-label="Open menu"
@@ -1784,7 +1787,7 @@ export default function App() {
         )}
 
         {/* ---------- Top Notification Comment Strip (shows Name, Designation, and What They Said) ---------- */}
-        {latestBannerComment && latestBannerComment.id !== dismissedCommentId && (
+        {!full.on && latestBannerComment && latestBannerComment.id !== dismissedCommentId && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-2 text-xs text-[var(--wb-txt)]">
             <button
               type="button"
@@ -1869,6 +1872,8 @@ export default function App() {
         ) : (
           <TvDesktopDashboard
             live={cloudConnected}
+            full={full.on ? { onLeave: full.leave, onEntry: () => { full.leave(); setShowQuickEntry(true); }, alerts: notificationCount, clock: liveClockStr } : undefined}
+            onFull={IN_ERP || isClientDemo ? undefined : full.enter}
             theme={theme}
             onToggleTheme={IN_ERP ? undefined : () => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
             pageRequest={pageRequest}

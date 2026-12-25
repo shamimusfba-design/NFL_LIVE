@@ -5,7 +5,7 @@ import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
 import { BoardData, add, floorFigures, floorNews, minutesOf, passTone, share, unitName } from '../services/floorFigures';
 import { Board, DefectList, DhuGauge, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OqlGauge, OutputByHour, PassByHour, PerformanceGauge, QcRing, WeeklyPanel, enteredInSewing, hourWord, outputBar } from './FloorBoard';
-import { HourChart, Row, Tile } from './LineTv';
+import { AuditRing, HourChart, Row, Tile } from './LineTv';
 import { DHU_LIMIT, OQL_LIMIT, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
 /** Output, efficiency and lost time of every line of the floor. */
@@ -74,7 +74,7 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
         <Row size={2.3} columns={at.columns('repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 1.35fr))')} className="ltv-dials">
           <DhuGauge data={data} f={f} />
           <OqlGauge data={data} f={f} />
-          <QcRing title="QC pass" checked={k.checkedGarments} passed={Math.max(0, k.checkedGarments - k.defectiveGarments)} />
+          <AuditRing title="OQL audit" passed={audits.passed} failed={audits.failed} />
           <HourChart title="DHU by hour" lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))} rows={hours.map((h, i) => ({ no: i + 1, value: h.dhuPct, tone: dhuTone(h.dhuPct) }))} />
           <HourChart title="OQL by hour" lineLabel="Limit" mark={OQL_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))} rows={hours.map((h, i) => ({ no: i + 1, value: h.oqlPct, tone: oqlTone(h.oqlPct) }))} />
         </Row>
@@ -82,8 +82,8 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
         <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
           <Tile icon="output" label="Pieces checked" value={k.checkedGarments || null} note={`${checkedLines.length} lines`} />
           <Tile icon="cross" label="Defects found" value={k.checkedGarments > 0 ? k.totalDefects : null} note={`${num(k.defectiveGarments)} defective pieces`} />
-          <Tile icon="check" label="Audits passed" value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} note={audits.done > 0 ? `${pc(0)(share(audits.passed, audits.done))} of ${audits.done}` : 'No audit yet'} />
-          <Tile icon="cross" label="Audits failed" value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} note={audits.done > 0 ? `of ${audits.done}, by AQL 1.5` : 'No audit yet'} />
+          <Tile icon="check" label="OQL audit pass" value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} note={audits.done > 0 ? `${pc(0)(share(audits.passed, audits.done))} of ${audits.done}` : 'No audit yet'} />
+          <Tile icon="cross" label="OQL audit fail" value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} note={audits.done > 0 ? `of ${audits.done}, by AQL 1.5` : 'No audit yet'} />
           <Tile icon="repair" label="Sewing repair" value={k.sewSent > 0 ? k.sewPending : null} tone={k.sewSent > 0 ? balanceTone(k.sewPending, k.sewSent) : ''} note={k.sewSent > 0 ? `waiting of ${num(k.sewSent)} sent` : 'No entry yet'} />
           <Tile icon="spot" label="Spot repair" value={k.spotSent > 0 ? k.spotPending : null} tone={k.spotSent > 0 ? balanceTone(k.spotPending, k.spotSent) : ''} note={k.spotSent > 0 ? `waiting of ${num(k.spotSent)} sent` : 'No entry yet'} />
           <Tile icon="layers" label="BS QA OQL" value={k.bsQaOqlPct} format={pc2} tone={oqlTone(k.bsQaOqlPct)} note={k.bsQaOqlPct === null ? 'No month entry' : 'Month'} />
@@ -92,7 +92,7 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
             : <Tile icon="cross" label="Lines over limit" value={checkedLines.filter(l => (l.dhu ?? 0) > DHU_LIMIT).length} tone={checkedLines.some(l => (l.dhu ?? 0) > DHU_LIMIT) ? 'bad' : ''} note={`DHU over ${DHU_LIMIT}%`} />}
         </Row>
 
-        <LineBars size={2.9} title="DHU of every line, with its OQL and audits" mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} empty="No quality entry yet." rows={['DHU', 'OQL', 'Audits passed']}
+        <LineBars size={2.9} title="DHU of every line, with its OQL and audits" mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} empty="No quality entry yet." rows={['DHU', 'OQL', 'Audit pass']}
           bars={checkedLines.map(l => {
             const [pass, fail] = [l.auditPassCount || 0, l.auditFailCount || 0];
             return {
@@ -111,7 +111,7 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
           <DefectList defects={topDefects} />
           <FocusList title={topDefects[0] ? `Lines with most ${topDefects[0].defect}` : 'Lines with the top defect'} empty="No defects entered yet."
             items={mainDefect.map(d => ({ id: d.line, name: lineDisplayName(d.line), what: `${pc(0)(share(d.count, topDefects[0]?.count ?? 0))} of all found`, value: num(d.count), tone: 'warn' as const, onOpen: open(d.line) }))} />
-          <FocusList title="Lines with failed audits" empty={audits.done > 0 ? 'Every audit passed.' : 'No audit yet.'}
+          <FocusList title="Lines that failed the OQL audit" empty={audits.done > 0 ? 'Every audit passed.' : 'No audit yet.'}
             items={failed.map(l => ({ id: l.lineId, name: l.lineId, what: `${l.auditFailCount} of ${l.auditFailCount! + (l.auditPassCount || 0)} failed`, value: `OQL ${pc1(l.todayOqlPct)}`, tone: 'bad' as const, onOpen: () => onOpenLine(l) }))} />
           {weekly && <WeeklyPanel weekly={weekly} />}
         </Row>

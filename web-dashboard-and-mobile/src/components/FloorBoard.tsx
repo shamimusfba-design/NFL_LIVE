@@ -289,7 +289,7 @@ export const QcRing: React.FC<{ title: string; checked: number; passed: number }
   <div className="ltv-panel ltv-qc">
     <h2>{title}</h2>
     <Donut big={pc1(share(passed, checked))} small="passed" parts={[{ name: 'Passed', value: passed, className: 'ltv-draw-good' }, { name: 'Defective', value: checked - passed, className: 'ltv-draw-bad' }]} />
-    <p><span><i className="ltv-good" />Checked {num(checked)}</span><span><i className="ltv-bad" />Failed {num(checked - passed)}</span></p>
+    <p><span><i className="ltv-good" />Checked {num(checked)}</span><span><i className="ltv-bad" />Defective {num(checked - passed)}</span></p>
   </div>
 );
 
