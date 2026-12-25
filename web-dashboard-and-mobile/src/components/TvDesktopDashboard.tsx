@@ -12,6 +12,7 @@ import {
 import { CalculationEngine, HourlyWallboardBucket, FinishingFloorSummary, dhakaDate } from '../services/calculationEngine';
 import { dayOfPeriod, hoursByLine } from '../services/enteredHours';
 import { BoardData, add, minutesOf, unitName } from '../services/floorFigures';
+import { topOperators } from '../services/topOperators';
 import { auditResultOf, floorMatches, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine, isAuditEntry, isDepartmentFloor, nptName, unitWord } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import { FullBar } from './FullBar';
@@ -207,24 +208,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   const noOutputCount = activeLines.filter(l => !l.output).length;
   const notRunningCount = Math.max(0, lineSummaries.length - activeLines.length);
 
-  // Worst lines for main defect
-  const mainDefectName = topDefects[0]?.defect || '';
-  const mainDefectWorstLines = useMemo(() => {
-    const map: Record<string, number> = {};
-    qualities
-      .filter(q => mainDefectName && floorMatches(q.floor, selectedFloor) && inPeriod(q.date))
-      .forEach(q => {
-        q.defects.forEach(d => {
-          if (d.defectType.toLowerCase() === mainDefectName.toLowerCase()) {
-            map[q.lineId] = (map[q.lineId] || 0) + d.count;
-          }
-        });
-      });
-    return Object.entries(map)
-      .map(([line, count]) => ({ line, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-  }, [qualities, selectedFloor, mainDefectName, todayW, selectedPeriod]);
+  // The Factory page shows the quality of all sewing; print and embroidery have their own page.
+  const sewingView = selectedFloor === 'Factory' ? 'All Sewing' : selectedFloor;
 
   const sortedWeekly = useMemo(() => {
     return [...weeklyQuality]
@@ -249,7 +234,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
     const checks = qualities.filter(q => !isAuditEntry(q) && inPeriod(q.date));
     const checked = add(checks, q => q.checkedGarments || 0);
     return {
-      place, period: selectedPeriod, kpis, lines: lineSummaries, hours: hourlySeries, finishing, topDefects, todayIso: todayW, zoom: fitScale, fits: tvFit, onOpenLine: openLine,
+      place, period: selectedPeriod, kpis, lines: lineSummaries, hours: hourlySeries, finishing, topDefects, topOperators: topOperators(checks.filter(q => floorMatches(q.floor, sewingView))), todayIso: todayW, zoom: fitScale, fits: tvFit, onOpenLine: openLine,
       audits: { done: passed + failed, passed, failed },
       weekly: lockedFloor ? null : sortedWeekly,
       incidents: allIncidents.filter(i => floorMatches(i.floor, selectedFloor) && (i.status !== 'RESOLVED' || inPeriod(dhakaDate(i.startTimeMillis)))),
@@ -549,7 +534,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       {isDept
         ? <DepartmentPage key={selectedFloor} data={board} unit={unit} hasQc={hasQc} stoppages={openIncidents} onOpenStoppages={onOpenIncidentPanel} />
         : page === 'PRODUCTION' ? <ProductionPage data={board} />
-        : page === 'QUALITY' ? <QualityPage data={board} mainDefect={mainDefectWorstLines} brand={brand} />
+        : page === 'QUALITY' ? <QualityPage data={board} brand={brand} />
         : page === 'FINISHING' ? <FinishingPage data={board} />
         : page === 'TABLE' ? <LineTablePage data={board} />
         : <FloorOverview data={board} />}

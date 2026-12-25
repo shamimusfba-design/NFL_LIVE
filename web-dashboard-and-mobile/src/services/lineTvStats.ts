@@ -1,6 +1,7 @@
 import { IncidentRecord, LineTargetConfig, NextJob, ProductionEntryRecord, QualityEntryRecord } from '../types';
 import { PlannedJob, crewOf, dayActuals, expectedJobAt, jobInHour, jobsOf, nextJobOf, sameJob } from './lineJobs';
 import { alertKeyOf, lineAlerts } from './lineAlerts';
+import { OperatorFigures, topOperators } from './topOperators';
 import { aqlAcceptNumber, auditResultOf, hourNoOfSlot, hourOptionsForLine, normalHours, qualityKindOf, QualityKind } from '../data/masterData';
 
 /** The day's plan when no target is set. */
@@ -48,7 +49,7 @@ export interface StationStats {
   weeklyDhuPct: number | null;
   topDefects: Array<{ name: string; count: number; dhuPct: number }>;
   /** `made` names what the person did wrong, most often first */
-  topOperators: Array<{ name: string; process: string; made: string[]; defects: number; dhuPct: number }>;
+  topOperators: OperatorFigures[];
 }
 
 export interface LineTvStats {
@@ -154,22 +155,9 @@ function stationStats(week: QualityEntryRecord[], todayIso: string): StationStat
   const checks = week.filter(q => q.date === todayIso);
   const checked = sum(checks, q => q.checkedGarments);
   const byDefect = new Map<string, number>();
-  const byOperator = new Map<string, { name: string; process: string; defects: number; types: Map<string, number> }>();
   checks.forEach(q => {
     q.defects.forEach(d => {
       if (d.count > 0) byDefect.set(d.defectType, (byDefect.get(d.defectType) || 0) + d.count);
-    });
-    // An older entry does not say who made what, but with one kind of defect there is no doubt.
-    const kinds = q.defects.filter(d => d.count > 0);
-    const onlyKind = kinds.length === 1 ? kinds[0].defectType : undefined;
-    (q.defectiveOperators || []).forEach(o => {
-      if (!o.name || !(o.defects > 0)) return;
-      // Without an ID on the form, the same name on the same process is taken as the same person.
-      const key = `${o.name}|${o.process}`.toLowerCase().replace(/\s+/g, ' ');
-      const cur = byOperator.get(key) || { name: o.name, process: o.process, defects: 0, types: new Map<string, number>() };
-      const type = o.defectType || onlyKind;
-      if (type) cur.types.set(type, (cur.types.get(type) || 0) + o.defects);
-      byOperator.set(key, { ...cur, defects: cur.defects + o.defects });
     });
   });
   return {
@@ -178,7 +166,7 @@ function stationStats(week: QualityEntryRecord[], todayIso: string): StationStat
     topDefects: Array.from(byDefect, ([name, count]) => ({ name, count, dhuPct: pct(count, checked) ?? 0 }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5),
-    topOperators: Array.from(byOperator.values(), ({ types, ...o }) => ({ ...o, made: Array.from(types).sort((a, b) => b[1] - a[1]).map(([name]) => name), dhuPct: pct(o.defects, checked) ?? 0 })).sort((a, b) => b.defects - a.defects).slice(0, 5)
+    topOperators: topOperators(checks)
   };
 }
 

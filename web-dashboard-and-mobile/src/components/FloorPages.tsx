@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import type { IncidentRecord } from '../types';
-import { lineDisplayName, nptName } from '../data/masterData';
+import { nptName } from '../data/masterData';
 import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
 import { BoardData, add, floorFigures, floorNews, minutesOf, passTone, share, unitName } from '../services/floorFigures';
-import { Board, DefectList, DhuGauge, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OqlGauge, OutputByHour, PassByHour, PerformanceGauge, QcRing, WeeklyPanel, enteredInSewing, hourWord, outputBar } from './FloorBoard';
+import { Board, DefectList, DhuGauge, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OperatorList, OqlGauge, OutputByHour, PassByHour, PerformanceGauge, QcRing, WeeklyPanel, enteredInSewing, hourWord, outputBar } from './FloorBoard';
 import { AuditRing, HourChart, Row, Tile } from './LineTv';
 import { DHU_LIMIT, OQL_LIMIT, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
@@ -60,13 +60,12 @@ export const ProductionPage: React.FC<{ data: BoardData }> = ({ data }) => {
 };
 
 /** DHU from the hourly checks, OQL from the audits, and where the defects come from. */
-export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main defect, line by line */ mainDefect: Array<{ line: string; count: number }>; brand: string }> = ({ data, mainDefect, brand }) => {
+export const QualityPage: React.FC<{ data: BoardData; brand: string }> = ({ data, brand }) => {
   const { kpis: k, hours, lines, audits, topDefects, weekly, onOpenLine } = data;
   const f = floorFigures(data);
   const news = useMemo(() => floorNews(data, f, 'Line'), [data]);
   const lastWeek = weekly?.[weekly.length - 1];
   const checkedLines = f.running.filter(l => l.checkedGarments > 0 || l.auditChecked > 0);
-  const open = (lineId: string) => () => { const l = lines.find(x => x.lineId === lineId); if (l) onOpenLine(l); };
   const failed = lines.filter(l => (l.auditFailCount || 0) > 0).sort((a, b) => b.auditFailCount! - a.auditFailCount! || (b.todayOqlPct ?? 0) - (a.todayOqlPct ?? 0));
   return (
     <Board data={data} word={f.word} entered={enteredInSewing(data).slice(1)} news={news}>
@@ -107,10 +106,9 @@ export const QualityPage: React.FC<{ data: BoardData; /** Pieces of the main def
             };
           })} />
 
-        <Row size={2.1} columns={at.columns(`repeat(3, minmax(0, 1fr))${weekly ? ' minmax(0, 1fr)' : ''}`)}>
+        <Row size={2.1} columns={at.columns(`minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr)${weekly ? ' minmax(0, 1fr)' : ''}`)}>
           <DefectList defects={topDefects} />
-          <FocusList title={topDefects[0] ? `Lines with most ${topDefects[0].defect}` : 'Lines with the top defect'} empty="No defects entered yet."
-            items={mainDefect.map(d => ({ id: d.line, name: lineDisplayName(d.line), what: `${pc(0)(share(d.count, topDefects[0]?.count ?? 0))} of all found`, value: num(d.count), tone: 'warn' as const, onOpen: open(d.line) }))} />
+          <OperatorList data={data} />
           <FocusList title="Lines that failed the OQL audit" empty={audits.done > 0 ? 'Every audit passed.' : 'No audit yet.'}
             items={failed.map(l => ({ id: l.lineId, name: l.lineId, what: `${l.auditFailCount} of ${l.auditFailCount! + (l.auditPassCount || 0)} failed`, value: `OQL ${pc1(l.todayOqlPct)}`, tone: 'bad' as const, onOpen: () => onOpenLine(l) }))} />
           {weekly && <WeeklyPanel weekly={weekly} />}
@@ -200,6 +198,15 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
   const pass = share(passed, k.checkedGarments);
   const ids = f.running.map(l => l.lineId);
   const now = <FocusList title="Stopped now" empty="Nothing is stopped." items={stoppages.map(i => ({ id: i.id, name: name(i.lineId), what: nptName(i.category), value: `${num(minutesOf(i))} min`, tone: 'bad' as const, onOpen: onOpenStoppages }))} />;
+  const bars = (
+    <LineBars size={2.6} title={`Output of every ${unit.toLowerCase()} against its target so far`} hint={`Choose a ${unit.toLowerCase()} to see its hours`} empty="No target or output entered yet."
+      rows={['Of target', ...(hasQc ? ['QC pass'] : []), ...(f.oneDay ? ['Up to hour'] : [])]}
+      bars={shown.map(l => {
+        const bar = outputBar(l, onOpenLine, name(l.lineId));
+        const good = share(l.checkedGarments - l.defectiveGarments, l.checkedGarments);
+        return { ...bar, figures: [...bar.figures, ...(hasQc ? [{ text: pc1(good), tone: passTone(good) }] : []), ...(f.oneDay ? [{ text: hourWord(entered.get(l.lineId)?.output), tone: '' as const }] : [])] };
+      })} />
+  );
   return (
     <Board data={data} word={f.word} news={news} rows={f.running.length === 0 ? 57 : 53.5} entered={[
       { label: 'Output', hour: enteredUpTo(entered, ids, 'output') },
@@ -232,18 +239,13 @@ export const DepartmentPage: React.FC<{ data: BoardData; /** Table or Machine */
           {hasQc && <PassByHour hours={hours} />}
         </Row>
 
-        <LineBars size={2.6} title={`Output of every ${unit.toLowerCase()} against its target so far`} hint={`Choose a ${unit.toLowerCase()} to see its hours`} empty="No target or output entered yet."
-          rows={['Of target', ...(hasQc ? ['QC pass'] : []), ...(f.oneDay ? ['Up to hour'] : [])]}
-          bars={shown.map(l => {
-            const bar = outputBar(l, onOpenLine, name(l.lineId));
-            const good = share(l.checkedGarments - l.defectiveGarments, l.checkedGarments);
-            return { ...bar, figures: [...bar.figures, ...(hasQc ? [{ text: pc1(good), tone: passTone(good) }] : []), ...(f.oneDay ? [{ text: hourWord(entered.get(l.lineId)?.output), tone: '' as const }] : [])] };
-          })} />
+        {hasQc ? <Row size={2.6} columns={at.columns('minmax(0, 3.9fr) minmax(0, 1.1fr)')}>{bars}{now}</Row> : bars}
 
-        <Row size={2} columns={at.columns(`minmax(0, 1.1fr) minmax(0, 1.1fr)${hasQc ? ' minmax(0, 1.25fr)' : ''}${weekly ? ' minmax(0, 1.15fr)' : ''}`)}>
-          {now}
+        <Row size={hasQc ? 2.2 : 2} columns={at.columns(`minmax(0, 1.1fr)${hasQc ? ' minmax(0, 1.15fr) minmax(0, 1.85fr)' : ' minmax(0, 1.1fr)'}${weekly ? ' minmax(0, 1.15fr)' : ''}`)}>
+          {!hasQc && now}
           <NptPanel f={f} />
           {hasQc && <DefectList defects={topDefects} />}
+          {hasQc && <OperatorList data={data} />}
           {weekly && <WeeklyPanel weekly={weekly} />}
         </Row>
       </>)}

@@ -1,6 +1,7 @@
 import type { FloorKpis, IncidentRecord, LinePerformanceSummary, PeriodId, WeeklyQualityRecord } from '../types';
 import type { FinishingFloorSummary, HourlyWallboardBucket } from './calculationEngine';
 import type { HoursByLine } from './enteredHours';
+import type { OperatorFigures } from './topOperators';
 import { linesBehindInEntry } from './enteredHours';
 import { lineDisplayName, nptName, ordinalHr } from '../data/masterData';
 import { DHU_LIMIT, OQL_LIMIT, Tone, auditsTone, dhuTone, effToneFor, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from '../components/lineTvTones';
@@ -17,6 +18,8 @@ export interface BoardData {
   hours: HourlyWallboardBucket[];
   finishing: FinishingFloorSummary[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
+  /** Highest DHU first, out of every line shown */
+  topOperators: OperatorFigures[];
   audits: { done: number; passed: number; failed: number };
   /** Oldest week first. null = this person sees one floor only, and the weekly figure is the whole factory's. */
   weekly: WeeklyQualityRecord[] | null;

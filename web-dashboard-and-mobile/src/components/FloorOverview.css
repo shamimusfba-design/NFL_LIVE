@@ -20,7 +20,7 @@
 .fov-focus button:hover, .fov-bars button:hover { background: var(--ltv-now); }
 .fov button:focus-visible { outline: 3px solid var(--ltv-txt); outline-offset: -2px; }
 .fov-focus strong { flex: none; min-width: calc(var(--u) * 3); margin-right: calc(var(--u) * .4); padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .3); text-align: center; font-weight: 700; }
-.fov-focus em { flex: 1; min-width: 0; overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.fov-focus em { flex: 1; min-width: 0; padding-right: calc(var(--u) * .3); overflow: hidden; font-style: normal; line-height: 1; }
 .fov-focus b { flex: none; font-weight: 700; }
 .fov-focus .fov-longer { font-size: calc(var(--u) * 1.05); line-height: 1.15; }
 
@@ -101,12 +101,28 @@
 .fov .fov-defects .ltv-line-head b { width: calc(var(--u) * 4); }
 .fov .fov-defects .ltv-line b:last-child { width: calc(1em * (var(--rate) * .62 + 1)); padding-left: .3em; }
 .fov .fov-defects .ltv-long { font-size: .85em; }
+.fov-defects { container-type: inline-size; font-size: var(--u); }
+/* A long name takes two lines instead of being cut. */
+@container (max-width: 25em) {
+  .fov .fov-defects li em { overflow: visible; font-size: .85em; line-height: .98; white-space: normal; }
+}
+@container (max-width: 40em) {
+  .fov .fov-operators li em { overflow: visible; font-size: .82em; line-height: .98; white-space: normal; }
+}
+.fov-operators { --row: 1.08; }
+.fov-phone .fov-operators { --row: 1.4; }
+.fov-operators .ltv-line strong { flex: none; width: calc(var(--u) * var(--row) * (var(--line) * .56 + .5)); font-weight: 600; white-space: nowrap; }
+.fov .fov-operators .ltv-line em { padding-right: calc(var(--u) * .4); }
 .fov-phone .ltv-list:not(.ltv-npt) .ltv-line:not(.ltv-line-head) { font-size: calc(var(--u) * 1.4); }
 .fov-phone .ltv-npt .ltv-line, .fov-phone .ltv-npt .ltv-line em { font-size: calc(var(--u) * 1.4); }
 .fov .ltv-six .ltv-tile small { font-size: calc(var(--u) * 1); }
 .fov .ltv-npt .ltv-line em { overflow: visible; text-overflow: clip; white-space: normal; line-height: 1.05; font-size: calc(var(--u) * .92); }
 .fov .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 5); margin-right: calc(var(--u) * .6); }
 .fov .ltv-npt .ltv-line em { padding-right: 0; }
+
+.fov .fov-pairs { grid-template: repeat(3, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.fov:not(.fov-phone) .fov-pairs .ltv-tile { padding: calc(var(--u) * .2) calc(var(--u) * .3) calc(var(--u) * .2) calc(var(--u) * .7); }
+.fov:not(.fov-phone) .fov-pairs .ltv-tile span { font-size: calc(var(--u) * 1); }
 
 /* Up to which hour the entries have come */
 .fov .ltv-brand em { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -537,6 +537,7 @@ export class CalculationEngine {
     });
   }
 
+  /** DHU of the five biggest defects, from the hourly checks alone: an audit counts for the OQL. */
   public static computeTopDefects(
     qualities: QualityEntryRecord[],
     floor: FloorId = 'Factory',
@@ -548,6 +549,7 @@ export class CalculationEngine {
 
     const filtered = qualities.filter(
       q =>
+        !isAuditEntry(q) &&
         floorMatches(q.floor, floor) &&
         (!todayIso || this.isDateInPeriod(q.date, todayIso, period))
     );

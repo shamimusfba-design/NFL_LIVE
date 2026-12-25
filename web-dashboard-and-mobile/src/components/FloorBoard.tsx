@@ -4,7 +4,7 @@ import { nptName, ordinalHr } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
-import { BoardData, FloorFigures, passTone, share, weekName } from '../services/floorFigures';
+import { BoardData, FloorFigures, passTone, share, unitName, weekName } from '../services/floorFigures';
 import { HourChart, Name, Row, Tile } from './LineTv';
 import { Donut, Fit, Gauge, digitsWide } from './LineTvCharts';
 import { News, NewsTicker } from './LineTvTicker';
@@ -230,6 +230,29 @@ export const DefectList: React.FC<{ defects: BoardData['topDefects'] }> = ({ def
           <li key={d.defect} className="ltv-line">
             <u className={`ltv-${itemTone(d.dhu)}`} style={{ width: `${(d.count / most) * 100}%` }} />
             <i className={`ltv-${itemTone(d.dhu)}`}>{i + 1}</i><Name text={d.defect} room={22} /><b>{num(d.count)}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhu)}`}>{pc2(d.dhu)}</span></b>
+          </li>
+        ))}</ol>
+      )}
+    </div>
+  );
+};
+
+/** Who made the most defects for the pieces checked on their line. Several lines stand together here, so each name has its line. */
+export const OperatorList: React.FC<{ data: BoardData }> = ({ data: { topOperators: list, place } }) => {
+  const most = Math.max(...list.map(o => o.dhuPct), 0.01);
+  // Name and process share the width by their longest text.
+  const [name, process] = [list.map(o => o.name), list.map(o => o.process)].map(texts => Math.min(18, Math.max(12, ...texts.map(t => t.length))));
+  const widest = (texts: string[]) => Math.max(3, ...texts.map(digitsWide));
+  const widths = { ['--count' as any]: widest(list.map(o => num(o.defects))), ['--rate' as any]: widest(list.map(o => pc2(o.dhuPct))), ['--line' as any]: Math.max(4, ...list.map(o => unitName(o.lineId, place).length)) };
+  return (
+    <div className="ltv-list fov-defects fov-operators" style={widths}>
+      <h2>Top 5 defective operators</h2>
+      <div className="ltv-line ltv-line-head"><i /><em style={{ flexGrow: name }}>Operator</em><strong>Line</strong><em style={{ flexGrow: process }}>Process</em><b>Defects</b><b>DHU</b></div>
+      {list.length === 0 ? <p>No operator entered yet.</p> : (
+        <ol>{list.map((o, i) => (
+          <li key={`${o.lineId}|${o.name}|${o.process}`} className="ltv-line" title={`${o.name}, ${unitName(o.lineId, place)}, ${o.process}: ${o.made.join(', ') || 'defect not named'}`}>
+            <u className={`ltv-${itemTone(o.dhuPct)}`} style={{ width: `${(o.dhuPct / most) * 100}%` }} />
+            <i className={`ltv-${itemTone(o.dhuPct)}`}>{i + 1}</i><Name text={o.name} room={20} grow={name} /><strong>{unitName(o.lineId, place)}</strong><Name text={o.process} room={20} grow={process} /><b>{num(o.defects)}</b><b><span className={`ltv-pill ltv-${itemTone(o.dhuPct)}`}>{pc2(o.dhuPct)}</span></b>
           </li>
         ))}</ol>
       )}
