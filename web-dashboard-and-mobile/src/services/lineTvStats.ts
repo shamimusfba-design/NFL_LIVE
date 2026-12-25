@@ -82,7 +82,6 @@ export interface LineTvStats {
   nextJob: NextJob | null;
   checkedPcs: number | null;
   defectivePcs: number | null;
-  qcPassPct: number | null;
   auditPass: number;
   auditFail: number;
   /** Hours planned for today in Target Setting */
@@ -366,7 +365,6 @@ export function computeLineTvStats(
     nextJob: todayJobs[todayJobs.indexOf(running!) + 1] || nextJobOf(lineId, todayIso, setups, running ? [...todayJobs, running] : todayJobs),
     checkedPcs: checks.length > 0 ? checked : null,
     defectivePcs: checks.length > 0 ? sum(checks, q => q.defectiveGarments) : null,
-    qcPassPct: pct(checked - sum(checks, q => q.defectiveGarments), checked),
     auditPass: auditResults.filter(r => r === 'PASS').length,
     auditFail: auditResults.filter(r => r === 'FAIL').length,
     plannedHours,

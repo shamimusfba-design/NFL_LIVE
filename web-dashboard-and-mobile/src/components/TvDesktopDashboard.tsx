@@ -14,6 +14,7 @@ import { dayOfPeriod, hoursByLine } from '../services/enteredHours';
 import { BoardData, add, minutesOf, unitName } from '../services/floorFigures';
 import { auditResultOf, floorMatches, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine, isAuditEntry, isDepartmentFloor, nptName, unitWord } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
+import { FullBar } from './FullBar';
 import { PhoneFilters } from './PhoneFilters';
 import { KEPT_VIEW } from '../services/newVersion';
 import { SlideControl, useSlides } from './SlideControl';
@@ -81,6 +82,10 @@ interface TvDesktopDashboardProps {
   pageRequest?: { page: WbPageId; n: number };
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  /** The dashboard covers the whole screen: one slim bar takes the place of the menu, the top bar and the filter rows. */
+  full?: { onLeave: () => void; onEntry: () => void; alerts: number; clock: string };
+  /** Goes to the whole screen. Left out where that is not offered. */
+  onFull?: () => void;
   /** Opens a sewing line's own full-screen page */
   onOpenLine: (lineId: string) => void;
 }
@@ -125,6 +130,8 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   finishing = [],
   theme = 'light',
   onToggleTheme,
+  full,
+  onFull,
   onOpenLine
 }) => {
   const [page, setPage] = useState<WbPageId>(lastPage);
@@ -159,7 +166,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   useEffect(() => { try { localStorage.setItem('nfl_tv_fit', tvFitWanted ? '1' : '0'); } catch {} }, [tvFitWanted]);
   // TV fit is for screens nobody holds.
   const phone = compact || vw < 640;
-  const tvFit = tvFitWanted && !phone;
+  const tvFit = (tvFitWanted || Boolean(full)) && !phone;
 
   // Constrain 2D scale by available height so height NEVER overflows the single screen on TV/laptop
   const availW = Math.max(768, vw - 16);
@@ -225,6 +232,13 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
       .sort((a, b) => a.weekKey.localeCompare(b.weekKey));
   }, [weeklyQuality]);
 
+  const counts = selectedPeriod !== 'Today' ? [] : [
+    { label: 'On target', count: onTargetCount, color: STATUS.GREEN.backgroundColor, text: STATUS.GREEN.color },
+    { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER.backgroundColor, text: STATUS.AMBER.color },
+    { label: 'Critical', count: farBehindCount, color: STATUS.RED.backgroundColor, text: STATUS.RED.color },
+    { label: 'No output', count: noOutputCount, color: STATUS.GREY.backgroundColor, text: STATUS.GREY.color }
+  ];
+
   const brand = isClientDemoSession() ? 'DEMO' : 'NFL';
 
   const board = useMemo<BoardData>(() => {
@@ -275,7 +289,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
         backgroundColor: WB_THEME.BG,
         color: WB_THEME.TXT,
         ...(fitScale !== 1 ? { zoom: fitScale } : {}),
-        ...(tvFit ? { height: `calc((100vh - 42px) / ${fitScale})`, maxHeight: `calc((100vh - 42px) / ${fitScale})` } : {})
+        ...(tvFit && !full ? { height: `calc((100vh - 42px) / ${fitScale})`, maxHeight: `calc((100vh - 42px) / ${fitScale})` } : {})
       }}
       className={`tv-dashboard-root flex flex-col font-sans tabular-nums select-none ${
         tvFit
@@ -294,13 +308,26 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           pages={isDept ? [] : PAGES}
           page={page}
           onPage={setPage}
-          counts={selectedPeriod === 'Today' ? [
-            { label: 'On target', count: onTargetCount, color: STATUS.GREEN.backgroundColor, text: STATUS.GREEN.color },
-            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER.backgroundColor, text: STATUS.AMBER.color },
-            { label: 'Critical', count: farBehindCount, color: STATUS.RED.backgroundColor, text: STATUS.RED.color },
-            { label: 'No output', count: noOutputCount, color: STATUS.GREY.backgroundColor, text: STATUS.GREY.color }
-          ] : []}
+          counts={counts}
           live={live}
+        />
+      ) : full ? (
+        <FullBar
+          {...full}
+          floors={floorButtons.map(id => ({ id, label: FLOOR_LABEL[id] }))}
+          floor={selectedFloor}
+          onFloor={onSelectFloor}
+          period={selectedPeriod}
+          onPeriod={onSelectPeriod}
+          pages={isDept ? [] : PAGES}
+          page={page}
+          onPage={setPage}
+          counts={counts}
+          live={live}
+          slides={slides}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onAlerts={onOpenIncidentPanel}
         />
       ) : (<>
       {/* ==================== TIER 1: MAIN NAVIGATION BAR ==================== */}
@@ -357,6 +384,14 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
           {/* Utility Controls Group */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {onFull && (
+              <button type="button" onClick={onFull} title="Show the dashboard over the whole screen"
+                className="px-2.5 py-1 rounded-lg border text-[11px] font-black transition shadow-xs"
+                style={{ backgroundColor: WB_THEME.BG, borderColor: WB_THEME.LINE, color: WB_THEME.TXT }}>
+                Full screen
+              </button>
+            )}
+
             {/* TV Fit Toggle */}
             <button
               onClick={() => setTvFit(v => !v)}

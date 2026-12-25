@@ -209,7 +209,7 @@ export function lineAlerts({ incidents, qualities, comments, todayIso }: AlertSo
         lineId: q.lineId,
         floor: q.floor,
         at: q.timestamp,
-        title: audit ? 'Audit failed' : `DHU ${dhuOf(q).toFixed(1)}%`,
+        title: audit ? 'OQL audit failed' : `DHU ${dhuOf(q).toFixed(1)}%`,
         detail: audit
           ? `${hour} · OQL ${oqlOf(q).toFixed(1)}% · ${q.defectiveGarments} of ${q.checkedGarments} pcs defective`
           : `${kind === 'INLINE' ? 'In line' : 'End line'} · ${hour} · ${q.totalDefects} defects in ${q.checkedGarments} pcs${inARow > 1 ? ` · ${inARow} hours in a row` : ''}`,

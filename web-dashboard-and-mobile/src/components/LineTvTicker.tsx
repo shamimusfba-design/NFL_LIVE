@@ -18,7 +18,7 @@ export function lineNews(s: LineTvStats): News[] {
 
   s.openStoppages.forEach(o => add(`Line stopped for ${num(o.minutes)} min${o.description ? `: ${o.description}` : ''}`, 'bad'));
   const failed = s.hours.filter(h => h.audit?.result === 'FAIL').map(h => h.label);
-  if (failed.length > 0) add(`Audit failed in ${failed.join(', ')}`, auditTone('FAIL'));
+  if (failed.length > 0) add(`OQL audit failed in ${failed.join(', ')}`, auditTone('FAIL'));
 
   if (s.todayOutput !== null && s.todayTargetDue) {
     const gap = s.todayOutput - s.todayTargetDue;
@@ -39,7 +39,7 @@ export function lineNews(s: LineTvStats): News[] {
 
   s.topNpt.slice(0, 3).forEach(n => add(`NPT ${nptName(n.category)}: ${num(n.minutes)} min, ${pc(0)(n.sharePct)} of lost time`, nptItemTone(n.ofWorkPct) || 'warn'));
 
-  if (s.auditPass + s.auditFail > 0) add(`Audits today: ${s.auditPass} passed, ${s.auditFail} failed`, auditsTone(s.auditPass, s.auditFail));
+  if (s.auditPass + s.auditFail > 0) add(`OQL audits today: ${s.auditPass} passed, ${s.auditFail} failed`, auditsTone(s.auditPass, s.auditFail));
   POINTS.forEach(p => {
     const st = s.stations[p.id];
     if (p.id !== 'AUDIT' && st.todayDhuPct !== null) add(`${p.label} DHU ${pc2(st.todayDhuPct)}, limit ${DHU_LIMIT}%`, dhuTone(st.todayDhuPct));

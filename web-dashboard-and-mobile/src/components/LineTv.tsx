@@ -5,6 +5,7 @@ import { LineHourRow, LineStation, LineTvStats, computeLineTvStats } from '../se
 import { LineTargetPanel } from './LineTargetPanel';
 import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
 import { CloudState, limitResetText } from '../services/cloudWatch';
+import { goFullScreen } from '../services/fullView';
 import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
 import { Count, Donut, Fit, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
@@ -84,7 +85,7 @@ function columnsFor(mode: LineTvMode, effTone: (v: number | null) => Tone): { pr
     { label: 'DHU in line', cell: h => pc2(h.dhuPct.INLINE), total: s => pc2(s.stations.INLINE.todayDhuPct), tone: h => dhuTone(h.dhuPct.INLINE), totalTone: s => dhuTone(s.stations.INLINE.todayDhuPct) },
     { label: 'DHU end line', cell: h => pc2(h.dhuPct.END), total: s => pc2(s.stations.END.todayDhuPct), tone: h => dhuTone(h.dhuPct.END), totalTone: s => dhuTone(s.stations.END.todayDhuPct) },
     { label: 'OQL', cell: h => pc2(h.oqlPct), total: s => pc2(s.todayOqlPct), tone: h => (h.audit?.result === 'FAIL' ? 'bad' : oqlTone(h.oqlPct)), totalTone: s => oqlTone(s.todayOqlPct) },
-    { label: 'Audit', cell: h => (h.audit ? (h.audit.result === 'PASS' ? 'Pass' : 'Fail') : '—'), total: s => (s.auditPass + s.auditFail > 0 ? `${s.auditPass}P ${s.auditFail}F` : '—'), tone: h => auditTone(h.audit?.result ?? null), totalTone: s => auditsTone(s.auditPass, s.auditFail) }
+    { label: 'OQL audit', cell: h => (h.audit ? (h.audit.result === 'PASS' ? 'Pass' : 'Fail') : '—'), total: s => (s.auditPass + s.auditFail > 0 ? `${s.auditPass}P ${s.auditFail}F` : '—'), tone: h => auditTone(h.audit?.result ?? null), totalTone: s => auditsTone(s.auditPass, s.auditFail) }
   ];
   const repair: Column[] = [
     { label: 'Defect sent', cell: h => num(h.defectSent), total: s => num(s.defectSent) },
@@ -162,10 +163,19 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
   );
 };
 
+/** Audits passed and failed. Only the OQL audit passes or fails; the line's own checks are counted in DHU. */
+export const AuditRing: React.FC<{ title: string; passed: number; failed: number }> = ({ title, passed, failed }) => (
+  <div className="ltv-panel ltv-qc">
+    <h2>{title}</h2>
+    <Donut big={passed + failed > 0 ? `${passed}/${passed + failed}` : '—'} small={passed + failed > 0 ? 'passed' : 'no audit yet'} parts={[{ name: 'Passed', value: passed, className: 'ltv-draw-good' }, { name: 'Failed', value: failed, className: 'ltv-draw-bad' }]} />
+    <p><span><i className="ltv-good" />Pass {num(passed)}</span><span><i className="ltv-bad" />Fail {num(failed)}</span></p>
+  </div>
+);
+
 /** Every hour's audit: passed or failed, on how many pieces, and how many defective ones AQL 1.5 allows. */
 const AuditByHour: React.FC<{ stats: LineTvStats }> = ({ stats: s }) => (
   <div className="ltv-chart ltv-audit-chart">
-    <h2>Audit by hour<span>AQL 1.5: {s.auditPass} pass, {s.auditFail} fail</span></h2>
+    <h2>OQL audit by hour<span>AQL 1.5: {s.auditPass} pass, {s.auditFail} fail</span></h2>
     <div className="ltv-audits" style={{ gridTemplateColumns: equal(s.hours.length > 8 ? 3 : 2), gridTemplateRows: equal(Math.ceil(s.hours.length / (s.hours.length > 8 ? 3 : 2))) }}>
       {s.hours.map(h => (
         <div key={h.no} className={h.audit ? `ltv-${auditTone(h.audit.result)}` : undefined}>
@@ -312,8 +322,8 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
       <Tile icon="spot" label="Spot sent" value={s.spotSent} />
       <Tile icon="check" label="Spot rectified" value={s.spotReceived} />
       <Tile icon="cross" label="Spot balance" value={s.spotBalance} tone={balanceTone(s.spotBalance, s.spotSent)} />
-      <Tile label="Audit pass" value={s.auditPass} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={audits === 0 ? '' : s.auditPass > 0 ? 'good' : 'bad'} />
-      <Tile label="Audit fail" value={s.auditFail} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={auditsTone(s.auditPass, s.auditFail)} />
+      <Tile label="OQL audit pass" value={s.auditPass} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={audits === 0 ? '' : s.auditPass > 0 ? 'good' : 'bad'} />
+      <Tile label="OQL audit fail" value={s.auditFail} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={auditsTone(s.auditPass, s.auditFail)} />
     </Row>
   );
   const table = (height: number) => <HourTable stats={s} mode={mode} height={height} currentHour={currentHour} effTone={effTone} />;
@@ -391,11 +401,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
               <Gauge title="DHU in line today" value={inline.todayDhuPct} format={pc2} zones={dhuZones} mark={DHU_LIMIT} markLabel={`Limit ${DHU_LIMIT}%`} tone={dhuTone(inline.todayDhuPct)} foot={week(inline.weeklyDhuPct, dhuTone(inline.weeklyDhuPct))} />
               <Gauge title="DHU end line today" value={end.todayDhuPct} format={pc2} zones={dhuZones} mark={DHU_LIMIT} markLabel={`Limit ${DHU_LIMIT}%`} tone={dhuTone(end.todayDhuPct)} foot={week(end.weeklyDhuPct, dhuTone(end.weeklyDhuPct))} />
               <Gauge title="OQL today" value={s.todayOqlPct} format={pc2} zones={oqlZones} mark={OQL_LIMIT} markLabel={`Limit ${OQL_LIMIT}%`} tone={oqlTone(s.todayOqlPct)} foot={week(s.weeklyOqlPct, oqlTone(s.weeklyOqlPct))} />
-              <div className="ltv-panel ltv-qc">
-                <h2>End line QC today</h2>
-                <Donut big={pc(0)(s.qcPassPct)} small="passed" parts={[{ name: 'Passed', value: (s.checkedPcs ?? 0) - (s.defectivePcs ?? 0), className: 'ltv-draw-good' }, { name: 'Defective', value: s.defectivePcs ?? 0, className: 'ltv-draw-bad' }]} />
-                <p><span><i className="ltv-good" />Checked {num(s.checkedPcs)}</span><span><i className="ltv-bad" />Failed {num(s.defectivePcs)}</span></p>
-              </div>
+              <AuditRing title="OQL audit today" passed={s.auditPass} failed={s.auditFail} />
               <TrendChart title="DHU and OQL, 7 days" days={dayNames} mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} format={pc1} series={[
                 { name: 'In line', color: 1, values: s.days.map(d => d.dhuInline) },
                 { name: 'End line', color: 2, values: s.days.map(d => d.dhuEnd) },
@@ -406,7 +412,7 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
             {repair(5.6)}
             <Row size={18.8} columns="minmax(0, 13fr) minmax(0, 7fr)">
               {table(18.4)}
-              {station === 'AUDIT' ? <AuditByHour stats={s} /> : <HourChart title={`DHU by hour, ${station === 'INLINE' ? 'in line' : 'end line'}`} lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))}
+              {station === 'AUDIT' ? <AuditByHour stats={s} /> : <HourChart title={station === 'INLINE' ? 'DHU by hour, in line' : `DHU by hour, end line${s.checkedPcs ? ` (${num(s.defectivePcs)} of ${num(s.checkedPcs)} pcs)` : ''}`} lineLabel="Limit" mark={DHU_LIMIT} format={v => (v === null ? '—' : v.toFixed(1))}
                 rows={s.hours.map(h => ({ no: h.no, value: h.dhuPct[station], tone: dhuTone(h.dhuPct[station]) }))} />}
             </Row>
           </>
@@ -502,14 +508,6 @@ const barHeight = () => Math.max(window.matchMedia?.('(pointer: coarse)').matche
 const unit = (bar: number, bands = 0) => (isPhone() ? 11 : Math.min(window.innerWidth / 100, (window.innerHeight - bar) / (56.25 + bands * 3.4)));
 /** Full screen by button, by F11 or on a TV that has no window around the page */
 const fillsScreen = () => Boolean(document.fullscreenElement) || window.innerHeight >= window.screen.height - 4;
-
-export const goFullScreen = () => {
-  try {
-    void document.documentElement.requestFullscreen?.()?.catch(() => {});
-  } catch {
-    // Some TV browsers have no full screen call; the page already covers the whole window.
-  }
-};
 
 interface LineTvProps {
   line: LineMasterItem;
@@ -643,9 +641,8 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
     ? `Today's free cloud limit is used up. Your internet is fine. This page fills in by itself after ${limitResetText(now.getTime())}.`
     : offline ? 'No answer from the cloud. This page fills in by itself when the connection is back.' : `Loading line ${line.id}…`;
 
-  const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); onClose(); };
   const header = (
-    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData) && !sample} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause} onBack={leave}
+    <LineTvHeader lineId={line.id} stats={stats} demo={Boolean(demoData) && !sample} notice={notice} seamKey={`${mode}-${slideSec}`} slideSec={slideSec} onPause={togglePause} onBack={onClose}
       clock={dhaka({ hour: 'numeric', minute: '2-digit', hour12: true })}
       place={`${line.floor}, ${dhaka({ weekday: 'short', day: 'numeric', month: 'short' })}`} />
   );
@@ -673,7 +670,7 @@ export const LineTv: React.FC<LineTvProps> = ({ line, mode: startMode, slideSec,
         <button type="button" onClick={() => onStep(-1)}>Previous line</button>
         <button type="button" onClick={() => onStep(1)}>Next line</button>
         <button type="button" onClick={onChangeLine}>Choose line</button>
-        <button type="button" onClick={leave}>Main page</button>
+        <button type="button" onClick={onClose}>Main page</button>
       </div>
     </div>
   );

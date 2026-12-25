@@ -22,7 +22,7 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
       const failed = line.auditFailCount || 0;
       if (stop) list.push({ line, what: `Stopped: ${nptName(stop.category)}`, value: `${num(minutesOf(stop))} min`, tone: 'bad', weight: 1e6 + minutesOf(stop) });
       else if (line.output !== null && line.achievementPct !== null && line.achievementPct < 80) list.push({ line, what: `Output at ${pc(0)(line.achievementPct)} of target`, value: `${num(line.gap)} pcs`, tone: perfTone(line.achievementPct), weight: 1e4 - line.gap });
-      else if (failed > 0) list.push({ line, what: `Audit failed ${failed} of ${failed + (line.auditPassCount || 0)}`, value: `OQL ${pc1(line.todayOqlPct)}`, tone: 'bad', weight: 5e3 + failed });
+      else if (failed > 0) list.push({ line, what: `OQL audit failed ${failed} of ${failed + (line.auditPassCount || 0)}`, value: `OQL ${pc1(line.todayOqlPct)}`, tone: 'bad', weight: 5e3 + failed });
       else if (line.dhu !== null && line.dhu > DHU_LIMIT) list.push({ line, what: `DHU over ${DHU_LIMIT}%`, value: pc1(line.dhu), tone: dhuTone(line.dhu), weight: 1e3 + line.dhu });
     });
     return list.sort((a, b) => b.weight - a.weight).slice(0, 5);
@@ -49,10 +49,10 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
         <div className="ltv-six">
           <Tile label="DHU" note={word} value={dhu} format={pc2} tone={dhuTone(dhu)} />
           <Tile label="OQL" note={kpis.todayOqlPct === null ? 'No audit yet' : word} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
-          <Tile icon="check" label="Audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
+          <Tile icon="check" label="OQL audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
           <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'This month' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
           <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'This month' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
-          <Tile icon="cross" label="Audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
+          <Tile icon="cross" label="OQL audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
         </div>
         <DefectList defects={topDefects} />
         <FocusList title="Look here first" empty={reported.length === 0 ? 'Nothing entered yet.' : 'No line is far behind, stopped or over a quality limit.'}
