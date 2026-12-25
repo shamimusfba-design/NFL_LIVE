@@ -4,10 +4,10 @@ import { loadNewVersion, mayLoadByItself, watchForNewVersion } from '../services
 const QUIET_MS = 2 * 60 * 1000;
 
 /** Loads a new release by itself when nobody is using the page. Otherwise it shows a small button. */
-export const NewVersion: React.FC<{ busy: boolean; keep: () => Record<string, string> }> = ({ busy, keep }) => {
+export const NewVersion: React.FC<{ busy: boolean; unsaved: () => boolean; raised: boolean; keep: () => Record<string, string> }> = ({ busy, unsaved, raised, keep }) => {
   const [program, setProgram] = useState<string | null>(null);
-  const latest = useRef({ busy, keep });
-  latest.current = { busy, keep };
+  const latest = useRef({ busy, unsaved, keep });
+  latest.current = { busy, unsaved, keep };
 
   useEffect(() => watchForNewVersion(setProgram), []);
 
@@ -22,7 +22,7 @@ export const NewVersion: React.FC<{ busy: boolean; keep: () => Record<string, st
     window.addEventListener('input', type, true);
     const timer = window.setInterval(() => {
       // Something typed and still on the screen may not be saved yet.
-      if (latest.current.busy || typed?.isConnected || Date.now() - touched < QUIET_MS || !mayLoadByItself(program)) return;
+      if (latest.current.busy || latest.current.unsaved() || typed?.isConnected || Date.now() - touched < QUIET_MS || !mayLoadByItself(program)) return;
       // A browser gives full screen back only after a touch, so a full screen TV waits for the night.
       const night = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', hour12: false })) % 24 < 5;
       if (document.fullscreenElement && !night) return;
@@ -34,7 +34,7 @@ export const NewVersion: React.FC<{ busy: boolean; keep: () => Record<string, st
   if (!program || busy) return null;
   return (
     <button type="button" onClick={() => loadNewVersion(program, keep())}
-      className="fixed bottom-3 right-3 z-[60] min-h-[44px] rounded-lg bg-nfl-action px-4 text-sm font-bold text-white shadow-lg ring-1 ring-white/30">
+      className={`fixed ${raised ? 'bottom-20 md:bottom-3' : 'bottom-3'} right-3 z-[60] min-h-[44px] rounded-lg bg-nfl-action px-4 text-sm font-bold text-white shadow-lg ring-1 ring-white/30`}>
       New version ready. Update
     </button>
   );

@@ -8,10 +8,8 @@ import {
   QualityDefectItem,
   WeeklyQualityRecord,
   MonthlyTargetConfig,
-  FloorManpowerRecord,
   UserRole
 } from '../types';
-import { BulkTargetSetup } from './BulkTargetSetup';
 import { FinishingEntry } from './FinishingEntry';
 import type { PhysicalFloor } from '../types';
 import { EntryModuleId, ENTRY_MODULES } from '../data/entryModules';
@@ -64,8 +62,8 @@ interface EntryFormsProps {
   allowedLines?: string[] | null;
   /** A floor-bound person can only use their own floor */
   lockedFloor?: PhysicalFloor | null;
-  floorTotals?: FloorManpowerRecord[];
-  onSaveFloorManpower?: (record: FloorManpowerRecord) => void;
+  /** Target Setting is a page of its own */
+  onOpenTargets: () => void;
   readOnlyDemo?: boolean;
   onClose: () => void;
 }
@@ -88,8 +86,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   qualities = [],
   allowedLines = null,
   lockedFloor = null,
-  floorTotals = [],
-  onSaveFloorManpower,
+  onOpenTargets,
   readOnlyDemo = false,
   onClose
 }) => {
@@ -99,10 +96,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     setTimeout(() => setDemoNotice(null), 4500);
   };
   const [activeTab, setActiveTab] = useState<
-    'PRODUCTION' | 'QUALITY' | 'WEEKLY_OQL' | 'SETUP' | 'MONTHLY' | 'FINISHING'
+    'PRODUCTION' | 'QUALITY' | 'WEEKLY_OQL' | 'MONTHLY' | 'FINISHING'
   >(
-    module === 'TARGET' ? 'SETUP'
-      : module === 'FINISHING' ? 'FINISHING'
+    module === 'FINISHING' ? 'FINISHING'
       : module === 'DHU' || module === 'AUDIT' ? 'QUALITY'
       : module === 'MONTHLY' ? 'MONTHLY'
       : module === 'WEEKLY' ? 'WEEKLY_OQL'
@@ -707,7 +703,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl max-h-[92vh]' : activeTab === 'SETUP' ? 'h-full max-w-none' : 'max-w-3xl max-h-[92vh]'} flex flex-col overflow-hidden border border-slate-200 transition-all`}>
+      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl max-h-[92vh]' : 'max-w-3xl max-h-[92vh]'} flex flex-col overflow-hidden border border-slate-200 transition-all`}>
         <div className="bg-nfl-bar text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
@@ -757,12 +753,8 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
             Production (12h AM/PM)
           </button>
           <button
-            onClick={() => setActiveTab('SETUP')}
-            className={`pb-2.5 px-3 border-b-2 transition ${
-              activeTab === 'SETUP'
-                ? 'border-nfl-mark text-nfl-heading font-black'
-                : 'border-transparent text-slate-500'
-            }`}
+            onClick={onOpenTargets}
+            className="pb-2.5 px-3 border-b-2 border-transparent text-slate-500 transition"
           >
             Target Setting
           </button>
@@ -812,7 +804,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
         <div className="flex-1 overflow-y-auto p-5 bg-nfl-bg space-y-4">
           {/* Shared Date / Floor / Line / Style bar (hidden on Weekly & Monthly tabs) */}
-          {activeTab !== 'WEEKLY_OQL' && activeTab !== 'SETUP' && activeTab !== 'FINISHING' && activeTab !== 'MONTHLY' && (
+          {activeTab !== 'WEEKLY_OQL' && activeTab !== 'FINISHING' && activeTab !== 'MONTHLY' && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-slate-200">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Date</label>
@@ -1782,32 +1774,6 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   return;
                 }
                 onSaveProduction(entry);
-              }}
-            />
-          )}
-
-          {activeTab === 'SETUP' && (
-            <BulkTargetSetup
-              onlyFloor={lockedFloor}
-              lines={lines}
-              productions={productions}
-              targets={targets}
-              floorTotals={floorTotals}
-              date={formDate}
-              userName={currentUserName}
-              onSaveSetup={setup => {
-                if (readOnlyDemo) {
-                  triggerDemoReadOnlyNotice('Target Setting');
-                  return;
-                }
-                onSaveSetup(setup);
-              }}
-              onSaveFloorManpower={r => {
-                if (readOnlyDemo) {
-                  triggerDemoReadOnlyNotice('Floor Manpower Setup');
-                  return;
-                }
-                onSaveFloorManpower?.(r);
               }}
             />
           )}
