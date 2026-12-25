@@ -42,6 +42,34 @@ export function erpSignOutDone(): void {
   window.history.replaceState(null, '', url);
 }
 
+/** What the ERP hears about a sign-in it asked for: the person's name, or why it was refused. */
+export type ErpSignInAnswer = { user: string } | { refused: string };
+
+/**
+ * One sign-in for both. The ERP's login page opens this site unseen, and once the sign-in screen says it is there, passes on the ID and
+ * password that were typed. They go through the same checks as when typed here, and only the ERP's own address can send them.
+ */
+export function useErpSignIn(signIn: (id: string, password: string) => Promise<ErpSignInAnswer>): void {
+  const latest = useRef(signIn);
+  latest.current = signIn;
+  useEffect(() => {
+    if (!IN_ERP) return;
+    let busy = false;
+    const onMessage = async (e: MessageEvent) => {
+      if (e.source !== window.parent || !ERP_ORIGINS.includes(e.origin) || e.data?.erp !== 'signIn' || busy) return;
+      const { id, password } = e.data;
+      if (typeof id !== 'string' || typeof password !== 'string') return;
+      busy = true;
+      const answer = await latest.current(id, password);
+      busy = false;
+      window.parent.postMessage({ nflLive: 'signIn', ...answer }, e.origin);
+    };
+    window.addEventListener('message', onMessage);
+    ERP_ORIGINS.forEach(origin => window.parent.postMessage({ nflLive: 'signInReady' }, origin));
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+}
+
 export function useErpFrame(now: {
   /** Known who is signed in, or that nobody is. */
   ready: boolean;
