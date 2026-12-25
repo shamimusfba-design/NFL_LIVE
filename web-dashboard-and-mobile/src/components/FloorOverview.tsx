@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import type { LinePerformanceSummary } from '../types';
 import { nptName } from '../data/masterData';
 import { BoardData, floorFigures, floorNews, minutesOf, share } from '../services/floorFigures';
-import { Board, DefectList, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OutputByHour, WeeklyPanel, enteredInSewing, outputBar } from './FloorBoard';
+import { Board, DefectList, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OperatorList, OutputByHour, WeeklyPanel, enteredInSewing, outputBar } from './FloorBoard';
 import { Row, Tile } from './LineTv';
 import { DHU_LIMIT, Tone, auditsTone, balanceTone, dhuTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
@@ -22,7 +22,7 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
       const failed = line.auditFailCount || 0;
       if (stop) list.push({ line, what: `Stopped: ${nptName(stop.category)}`, value: `${num(minutesOf(stop))} min`, tone: 'bad', weight: 1e6 + minutesOf(stop) });
       else if (line.output !== null && line.achievementPct !== null && line.achievementPct < 80) list.push({ line, what: `Output at ${pc(0)(line.achievementPct)} of target`, value: `${num(line.gap)} pcs`, tone: perfTone(line.achievementPct), weight: 1e4 - line.gap });
-      else if (failed > 0) list.push({ line, what: `OQL audit failed ${failed} of ${failed + (line.auditPassCount || 0)}`, value: `OQL ${pc1(line.todayOqlPct)}`, tone: 'bad', weight: 5e3 + failed });
+      else if (failed > 0) list.push({ line, what: `OQL audit failed ${failed}/${failed + (line.auditPassCount || 0)}`, value: `OQL ${pc1(line.todayOqlPct)}`, tone: 'bad', weight: 5e3 + failed });
       else if (line.dhu !== null && line.dhu > DHU_LIMIT) list.push({ line, what: `DHU over ${DHU_LIMIT}%`, value: pc1(line.dhu), tone: dhuTone(line.dhu), weight: 1e3 + line.dhu });
     });
     return list.sort((a, b) => b.weight - a.weight).slice(0, 5);
@@ -44,17 +44,18 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
         <Tile icon="repair" label="Waiting for repair" value={repairSent > 0 ? kpis.defectsPending : null} tone={repairSent > 0 ? balanceTone(kpis.defectsPending, repairSent) : ''} note={repairSent > 0 ? `of ${num(repairSent)} sent` : 'No entry yet'} />
       </Row>
 
-      <Row size={2.35} columns={at.columns('minmax(0, 1.15fr) minmax(0, 1.75fr) minmax(0, 1.55fr) minmax(0, 1.75fr)')} className="ltv-tight">
+      <Row size={2.35} columns={at.columns('minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 1.4fr) minmax(0, 1.85fr) minmax(0, 1.5fr)')} className="ltv-tight">
         <EfficiencyGauge data={data} f={f} />
-        <div className="ltv-six">
-          <Tile label="DHU" note={word} value={dhu} format={pc2} tone={dhuTone(dhu)} />
-          <Tile label="OQL" note={kpis.todayOqlPct === null ? 'No audit yet' : word} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
-          <Tile icon="check" label="OQL audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
-          <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'This month' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
-          <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'This month' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
-          <Tile icon="cross" label="OQL audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
+        <div className="ltv-six fov-pairs">
+          <Tile label={`DHU ${word.toLowerCase()}`} value={dhu} format={pc2} tone={dhuTone(dhu)} />
+          <Tile label={`OQL ${word.toLowerCase()}`} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
+          <Tile label="DHU month" value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
+          <Tile label="OQL month" value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
+          <Tile label="OQL audit pass" value={audits.done > 0 ? audits.passed : null} text={audits.done > 0 ? `${audits.passed}/${audits.done}` : undefined} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
+          <Tile label="OQL audit fail" value={audits.done > 0 ? audits.failed : null} text={audits.done > 0 ? `${audits.failed}/${audits.done}` : undefined} tone={auditsTone(audits.passed, audits.failed)} />
         </div>
         <DefectList defects={topDefects} />
+        <OperatorList data={data} />
         <FocusList title="Look here first" empty={reported.length === 0 ? 'Nothing entered yet.' : 'No line is far behind, stopped or over a quality limit.'}
           items={focus.map(x => ({ id: x.line.lineId, name: x.line.lineId, what: x.what, value: x.value, tone: x.tone, onOpen: () => onOpenLine(x.line) }))} />
       </Row>

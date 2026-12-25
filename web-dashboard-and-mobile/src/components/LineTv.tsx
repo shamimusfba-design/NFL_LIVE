@@ -236,7 +236,7 @@ const TopOperators: React.FC<ListProps> = ({ stats, station, onStation, wide }) 
   const most = Math.max(1, ...s.topOperators.map(o => o.defects));
   const rows = s.topOperators.map(o => ({ ...o, names: [o.name, o.process, o.made.length > 0 ? `${o.made[0]}${o.made.length > 1 ? ` +${o.made.length - 1}` : ''}` : '—'] }));
   // Each column gets its part of the width by its longest text.
-  const grow = [0, 1, 2].map(i => Math.max(9, Math.min(20, Math.max(0, ...rows.map(o => o.names[i].length)))));
+  const grow = [0, 1, 2].map(i => Math.max(11, Math.min(20, Math.max(0, ...rows.map(o => o.names[i].length)))));
   const room = grow.map(g => Math.floor(((wide ? 50 : 32) * g) / (grow[0] + grow[1] + grow[2])));
   return (
     <div className="ltv-list">
