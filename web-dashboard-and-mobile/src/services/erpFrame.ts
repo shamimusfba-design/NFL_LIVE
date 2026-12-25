@@ -7,6 +7,9 @@ import { useEffect, useRef } from 'react';
 
 export const IN_ERP = window.parent !== window && new URLSearchParams(window.location.search).get('in') === 'erp';
 
+/** Where the ERP runs. Any website can put this one in a frame, so the menu and the name go to these addresses only, and only they may choose an entry. */
+const ERP_ORIGINS = ['https://nfl-erp.web.app'];
+
 /** Entries that only make sense outside the ERP carry this attribute. */
 export const NOT_IN_ERP = { 'data-not-in-erp': '' };
 /** The one entry the ERP keeps in sight as a button. */
@@ -59,7 +62,7 @@ export function useErpFrame(now: {
     const text = JSON.stringify({ nflLive: 'menu', user: now.userName || '', items: now.userName && nav ? readMenu(nav).map(m => m.item) : [] });
     if (text === sent.current) return;
     sent.current = text;
-    window.parent.postMessage(JSON.parse(text), '*');
+    ERP_ORIGINS.forEach(origin => window.parent.postMessage(JSON.parse(text), origin));
   });
 
   useEffect(() => {
@@ -72,7 +75,7 @@ export function useErpFrame(now: {
       if (tries > 0) waiting = window.setTimeout(() => choose(id, tries - 1), 50);
     };
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+      if (e.source !== window.parent || !ERP_ORIGINS.includes(e.origin) || !e.data || typeof e.data !== 'object') return;
       if (e.data.erp === 'open' && typeof e.data.id === 'string') { window.clearTimeout(waiting); choose(e.data.id, 20); }
       if (e.data.erp === 'theme' && (e.data.theme === 'light' || e.data.theme === 'dark')) latest.current.onTheme(e.data.theme);
     };
