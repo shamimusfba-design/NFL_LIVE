@@ -32,16 +32,16 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
     <Board data={data} word={word} entered={enteredInSewing(data)} news={news}>
       {at => (<>
       <Row size={1.05} columns={at.tiles(8)} className="ltv-narrow">
-        <Tile label="Sewing output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
-        <Tile label={today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} hue="indigo" note={plan > 0 ? `${planned.length} lines` : 'Not set yet'} />
-        <Tile label="Performance" value={performance} format={pc1} tone={perfTone(performance)} note={made !== null && due > 0 ? `${made < due ? num(due - made) + ' behind' : num(made - due) + ' ahead'}` : 'Output against target'} />
+        <Tile icon="output" label="Sewing output" value={made} tone={made === null ? '' : outputTone(made, due)} bar={plan > 0 && made !== null ? share(made, plan) : null} note={made === null ? 'No entry yet' : `Target so far ${num(due)}`} />
+        <Tile icon="target" label={today ? 'Day target' : 'Target'} value={plan > 0 ? plan : null} note={plan > 0 ? `${planned.length} lines` : 'Not set yet'} />
+        <Tile icon="trend" label="Performance" value={performance} format={pc1} tone={perfTone(performance)} note={made !== null && due > 0 ? `${made < due ? num(due - made) + ' behind' : num(made - due) + ' ahead'}` : 'Output against target'} />
         {today
-          ? <Tile label="Expected today" value={expected} tone={expected !== null && plan > 0 ? outputTone(expected, plan) : ''} hue="slate" note="At today's pace" />
-          : <Tile label="Pieces checked" value={kpis.checkedGarments || null} hue="slate" note="By quality" />}
-        <Tile label="Lines with output" value={working} text={`${working}/${Math.max(planned.length, reported.length) || data.lines.length}`} hue="violet" note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
-        <Tile label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} hue="plum" note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
+          ? <Tile icon="trend" label="Expected today" value={expected} tone={expected !== null && plan > 0 ? outputTone(expected, plan) : ''} note="At today's pace" />
+          : <Tile icon="output" label="Pieces checked" value={kpis.checkedGarments || null} note="By quality" />}
+        <Tile icon="machine" label="Lines with output" value={working} text={`${working}/${Math.max(planned.length, reported.length) || data.lines.length}`} note={behind.length > 0 ? `${behind.length} behind target` : reported.length > 0 ? 'All on target' : undefined} />
+        <Tile icon="people" label="Manpower" value={kpis.operatorsCount + kpis.helpersCount || null} note={`${num(kpis.operatorsCount)} + ${num(kpis.helpersCount)} helper`} />
         <NptTile data={data} f={f} />
-        <Tile label="Waiting for repair" value={repairSent > 0 ? kpis.defectsPending : null} tone={repairSent > 0 ? balanceTone(kpis.defectsPending, repairSent) : ''} note={repairSent > 0 ? `of ${num(repairSent)} sent` : 'No entry yet'} />
+        <Tile icon="repair" label="Waiting for repair" value={repairSent > 0 ? kpis.defectsPending : null} tone={repairSent > 0 ? balanceTone(kpis.defectsPending, repairSent) : ''} note={repairSent > 0 ? `of ${num(repairSent)} sent` : 'No entry yet'} />
       </Row>
 
       <Row size={2.35} columns={at.columns('minmax(0, 1.15fr) minmax(0, 1.75fr) minmax(0, 1.55fr) minmax(0, 1.75fr)')} className="ltv-tight">
@@ -49,10 +49,10 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
         <div className="ltv-six">
           <Tile label="DHU" note={word} value={dhu} format={pc2} tone={dhuTone(dhu)} />
           <Tile label="OQL" note={kpis.todayOqlPct === null ? 'No audit yet' : word} value={kpis.todayOqlPct} format={pc2} tone={oqlTone(kpis.todayOqlPct)} />
-          <Tile label="Audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
+          <Tile icon="check" label="Audit pass" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.passed : null} tone={audits.done === 0 ? '' : audits.passed > 0 ? 'good' : 'bad'} />
           <Tile label="DHU" note={kpis.monthlyDhuPct === null ? 'This month' : 'Month'} value={kpis.monthlyDhuPct} format={pc2} tone={dhuTone(kpis.monthlyDhuPct)} />
           <Tile label="OQL" note={kpis.monthlyOqlPct === null ? 'This month' : 'Month'} value={kpis.monthlyOqlPct} format={pc2} tone={oqlTone(kpis.monthlyOqlPct)} />
-          <Tile label="Audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
+          <Tile icon="cross" label="Audit fail" note={audits.done > 0 ? `of ${audits.done}` : 'No audit yet'} value={audits.done > 0 ? audits.failed : null} tone={auditsTone(audits.passed, audits.failed)} />
         </div>
         <DefectList defects={topDefects} />
         <FocusList title="Look here first" empty={reported.length === 0 ? 'Nothing entered yet.' : 'No line is far behind, stopped or over a quality limit.'}

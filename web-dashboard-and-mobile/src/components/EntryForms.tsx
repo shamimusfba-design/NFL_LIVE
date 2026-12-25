@@ -8,10 +8,8 @@ import {
   QualityDefectItem,
   WeeklyQualityRecord,
   MonthlyTargetConfig,
-  FloorManpowerRecord,
   UserRole
 } from '../types';
-import { BulkTargetSetup } from './BulkTargetSetup';
 import { FinishingEntry } from './FinishingEntry';
 import type { PhysicalFloor } from '../types';
 import { EntryModuleId, ENTRY_MODULES } from '../data/entryModules';
@@ -64,8 +62,8 @@ interface EntryFormsProps {
   allowedLines?: string[] | null;
   /** A floor-bound person can only use their own floor */
   lockedFloor?: PhysicalFloor | null;
-  floorTotals?: FloorManpowerRecord[];
-  onSaveFloorManpower?: (record: FloorManpowerRecord) => void;
+  /** Target Setting is a page of its own */
+  onOpenTargets: () => void;
   readOnlyDemo?: boolean;
   onClose: () => void;
 }
@@ -88,21 +86,19 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   qualities = [],
   allowedLines = null,
   lockedFloor = null,
-  floorTotals = [],
-  onSaveFloorManpower,
+  onOpenTargets,
   readOnlyDemo = false,
   onClose
 }) => {
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
   const triggerDemoReadOnlyNotice = (featureLabel: string) => {
-    setDemoNotice(`🔒 Client Demo Mode (Read-Only): "${featureLabel}" form previewed! Saving or modifying live Firebase database records is disabled in Client Demo View.`);
+    setDemoNotice(`Client Demo Mode (Read-Only): "${featureLabel}" form previewed! Saving or modifying live Firebase database records is disabled in Client Demo View.`);
     setTimeout(() => setDemoNotice(null), 4500);
   };
   const [activeTab, setActiveTab] = useState<
-    'PRODUCTION' | 'QUALITY' | 'WEEKLY_OQL' | 'SETUP' | 'MONTHLY' | 'FINISHING'
+    'PRODUCTION' | 'QUALITY' | 'WEEKLY_OQL' | 'MONTHLY' | 'FINISHING'
   >(
-    module === 'TARGET' ? 'SETUP'
-      : module === 'FINISHING' ? 'FINISHING'
+    module === 'FINISHING' ? 'FINISHING'
       : module === 'DHU' || module === 'AUDIT' ? 'QUALITY'
       : module === 'MONTHLY' ? 'MONTHLY'
       : module === 'WEEKLY' ? 'WEEKLY_OQL'
@@ -606,7 +602,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     }
     if (!canWriteAuditOrWeekly) {
       setWeeklyMsg(
-        `⚠️ Access Denied: Only Admin, Auditor, and IE roles can save Weekly BS OQL / ${aqcBrand} AQC.`
+        `Access Denied: Only Admin, Auditor, and IE roles can save Weekly BS OQL / ${aqcBrand} AQC.`
       );
       return;
     }
@@ -615,7 +611,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     const bsPass = bsPassRateInput.trim() !== '' ? Number(bsPassRateInput) : null;
     const aqcPass = nflPassRateInput.trim() !== '' ? Number(nflPassRateInput) : null;
     if (!selectedWeekKey || (bs === null && aqc === null && bsPass === null && aqcPass === null)) {
-      setWeeklyMsg(`⚠️ Please enter at least one OQL (%) or Pass Rate (%) value for ${selectedWeekKey}.`);
+      setWeeklyMsg(`Please enter at least one OQL (%) or Pass Rate (%) value for ${selectedWeekKey}.`);
       return;
     }
     onSaveWeeklyQuality?.({
@@ -707,8 +703,8 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-3 md:p-6 backdrop-blur-sm">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl max-h-[92vh]' : activeTab === 'SETUP' ? 'h-full max-w-none' : 'max-w-3xl max-h-[92vh]'} flex flex-col overflow-hidden border border-slate-200 transition-all`}>
-        <div className="bg-[#002D62] text-white px-5 py-3.5 flex items-center justify-between">
+      <div className={`bg-white rounded-2xl shadow-2xl w-full ${activeTab === 'MONTHLY' ? 'max-w-5xl max-h-[92vh]' : 'max-w-3xl max-h-[92vh]'} flex flex-col overflow-hidden border border-slate-200 transition-all`}>
+        <div className="bg-nfl-bar text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black tracking-wide">
               {module ? ENTRY_MODULES.find(m => m.id === module)?.label.replace(/NFL/g, aqcBrand) : 'Factory Floor Data Entry (12-Hour AM/PM Format)'}
@@ -728,9 +724,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
         {readOnlyDemo && (
           <div className="bg-amber-50 border-b border-amber-300 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
             <div className="font-bold">
-              👁️ <span className="font-black">CLIENT DEMO VIEW (READ-ONLY ENTRY PREVIEW):</span> You can explore all 7 entry forms, switch floors/lines, and test live calculators — saving to the database is disabled.
+              <span className="font-black">CLIENT DEMO VIEW (READ-ONLY ENTRY PREVIEW):</span> You can explore all 7 entry forms, switch floors/lines, and test live calculators — saving to the database is disabled.
             </div>
-            <span className="rounded-full bg-amber-300/80 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-950">
+            <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-950">
               Read-Only Mode
             </span>
           </div>
@@ -750,69 +746,65 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
             onClick={() => setActiveTab('PRODUCTION')}
             className={`pb-2.5 px-3 border-b-2 transition ${
               activeTab === 'PRODUCTION'
-                ? 'border-[#002D62] text-[#002D62] font-black'
+                ? 'border-nfl-mark text-nfl-heading font-black'
                 : 'border-transparent text-slate-500'
             }`}
           >
-            🧵 Production (12h AM/PM)
+            Production (12h AM/PM)
           </button>
           <button
-            onClick={() => setActiveTab('SETUP')}
-            className={`pb-2.5 px-3 border-b-2 transition ${
-              activeTab === 'SETUP'
-                ? 'border-[#002D62] text-[#002D62] font-black'
-                : 'border-transparent text-slate-500'
-            }`}
+            onClick={onOpenTargets}
+            className="pb-2.5 px-3 border-b-2 border-transparent text-slate-500 transition"
           >
-            ⚙️ Target Setting
+            Target Setting
           </button>
           <button
             onClick={() => setActiveTab('FINISHING')}
             className={`pb-2.5 px-3 border-b-2 transition ${
               activeTab === 'FINISHING'
-                ? 'border-[#002D62] text-[#002D62] font-black'
+                ? 'border-nfl-mark text-nfl-heading font-black'
                 : 'border-transparent text-slate-500'
             }`}
           >
-            📦 Iron &amp; Packing
+            Iron &amp; Packing
           </button>
           <button
             onClick={() => setActiveTab('QUALITY')}
             className={`pb-2.5 px-3 border-b-2 transition ${
               activeTab === 'QUALITY'
-                ? 'border-[#002D62] text-[#002D62] font-black'
+                ? 'border-nfl-mark text-nfl-heading font-black'
                 : 'border-transparent text-slate-500'
             }`}
           >
-            🔍 Quality &amp; Hourly OQL Audit
+            Quality &amp; Hourly OQL Audit
           </button>
           <button
             onClick={() => setActiveTab('WEEKLY_OQL')}
             className={`pb-2.5 px-3 border-b-2 transition ${
               activeTab === 'WEEKLY_OQL'
-                ? 'border-[#002D62] text-[#002D62] font-black'
+                ? 'border-nfl-mark text-nfl-heading font-black'
                 : 'border-transparent text-slate-500'
             }`}
           >
-            📈 Weekly BS OQL / {aqcBrand} AQC
+            Weekly BS OQL / {aqcBrand} AQC
           </button>
           <button
             onClick={() => setActiveTab('MONTHLY')}
             className={`pb-2.5 px-3 border-b-2 transition ${
               activeTab === 'MONTHLY'
-                ? 'border-[#002D62] text-[#002D62] font-black'
+                ? 'border-nfl-mark text-nfl-heading font-black'
                 : 'border-transparent text-slate-500'
             }`}
           >
-            📅 Monthly Data
+            Monthly Data
           </button>
         </div>
 
         )}
 
-        <div className="flex-1 overflow-y-auto p-5 bg-[#F8FAFC] space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 bg-nfl-bg space-y-4">
           {/* Shared Date / Floor / Line / Style bar (hidden on Weekly & Monthly tabs) */}
-          {activeTab !== 'WEEKLY_OQL' && activeTab !== 'SETUP' && activeTab !== 'FINISHING' && activeTab !== 'MONTHLY' && (
+          {activeTab !== 'WEEKLY_OQL' && activeTab !== 'FINISHING' && activeTab !== 'MONTHLY' && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-slate-200">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Date</label>
@@ -884,7 +876,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     onClick={() => setProdEntryMode('SINGLE')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${
                       prodEntryMode === 'SINGLE'
-                        ? 'bg-[#002D62] text-white'
+                        ? 'bg-nfl-nav text-white'
                         : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -895,11 +887,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     onClick={() => setProdEntryMode('BATCH')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${
                       prodEntryMode === 'BATCH'
-                        ? 'bg-[#002D62] text-white'
+                        ? 'bg-nfl-nav text-white'
                         : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    ⚡ All Lines Batch Matrix ({availableLines.length} Lines)
+                    All Lines Batch Matrix ({availableLines.length} Lines)
                   </button>
                 </div>
 
@@ -910,7 +902,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   <select
                     value={prodEntryMode === 'BATCH' ? Math.min(formHourNo, batchHourCount) : hourNoSafe}
                     onChange={e => setFormHourNo(Number(e.target.value))}
-                    className="text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-[#002D62]"
+                    className="text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-nfl-heading"
                   >
                     {Array.from({ length: prodEntryMode === 'BATCH' ? batchHourCount : lineHourOpts.length }, (_, i) => i + 1).map(n => {
                       if (prodEntryMode === 'BATCH') {
@@ -939,7 +931,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               {prodEntryMode === 'SINGLE' && existingProd && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    ✏️ Editing saved entry for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{hourLabel}</b> (Saved: <b>{existingProd.outputQty} pcs</b>) — change value below and tap Update to save correction.
+                    Editing saved entry for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{hourLabel}</b> (Saved: <b>{existingProd.outputQty} pcs</b>) — change value below and tap Update to save correction.
                   </span>
                 </div>
               )}
@@ -1002,7 +994,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-black text-[#002D62]">{deptFloor ? lineDisplayName(l.id) : `Line ${l.id}`}</span>
+                            <span className="text-xs font-black text-nfl-heading">{deptFloor ? lineDisplayName(l.id) : `Line ${l.id}`}</span>
                             {savedLine && (
                               <span className="rounded bg-amber-200 px-1 py-0.5 text-[9px] font-black text-amber-950">
                                 Saved
@@ -1037,14 +1029,14 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   type="submit"
                   className={`${
                     prodEntryMode === 'SINGLE' && existingProd
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-[#002D62] hover:bg-blue-900'
+                      ? 'bg-nfl-weak-fill hover:opacity-90'
+                      : 'bg-nfl-action hover:bg-nfl-action-hover'
                   } text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition`}
                 >
                   {prodEntryMode === 'BATCH'
                     ? 'Save / Update Batch Production Matrix'
                     : existingProd
-                    ? '✏️ Update Production Record (Correction)'
+                    ? 'Update Production Record (Correction)'
                     : 'Save Production Record'}
                 </button>
               </div>
@@ -1067,13 +1059,12 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-black border transition flex items-center gap-1.5 ${
                             isSelected
-                              ? 'bg-amber-600 text-white border-amber-700 shadow-sm'
+                              ? 'bg-nfl-weak-fill text-white border-nfl-weak-fill shadow-sm'
                               : 'bg-slate-50 text-slate-800 border-slate-300 hover:bg-amber-50 hover:border-amber-400'
                           }`}
                         >
                           <span>{ordinalHr(opt.no)} hr:</span>
                           <span>{rec.outputQty} pcs</span>
-                          <span className="text-[11px]">✏️</span>
                         </button>
                       );
                     })}
@@ -1096,11 +1087,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   onClick={() => setQaMode('HOURLY_DHU')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-black transition ${
                     qaMode === 'HOURLY_DHU'
-                      ? 'bg-[#002D62] text-white shadow'
+                      ? 'bg-nfl-nav text-white shadow'
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  🔍 Hourly DHU &amp; Rectification (1-Hr Slots)
+                  Hourly DHU &amp; Rectification (1-Hr Slots)
                 </button>
                 <button
                   type="button"
@@ -1111,13 +1102,13 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  📋 Hourly OQL Audit (Auditor &amp; Quality Controller)
+                  Hourly OQL Audit (Auditor &amp; Quality Controller)
                 </button>
               </div>
 
               {qaMode === 'BI_HOURLY_AUDIT' && !canWriteAuditOrWeekly && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
-                  🔒 Hourly OQL Audit entry is restricted strictly to <b>Admin</b>, <b>Auditor</b>, and <b>Quality Controller</b> roles.
+                  Hourly OQL Audit entry is restricted strictly to <b>Admin</b>, <b>Auditor</b>, and <b>Quality Controller</b> roles.
                 </div>
               )}
 
@@ -1125,7 +1116,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 <div role="group" aria-label="Where the check was done" className="grid grid-cols-2 gap-2">
                   {([['INLINE', 'In line'], ['END', 'End line']] as const).map(([id, label]) => (
                     <button key={id} type="button" aria-pressed={qaStation === id} onClick={() => setQaStation(id)}
-                      className={`rounded-xl py-3 text-sm font-black ${qaStation === id ? 'bg-[#0A2558] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                      className={`rounded-xl py-3 text-sm font-black ${qaStation === id ? 'bg-nfl-nav text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                       {label} DHU
                     </button>
                   ))}
@@ -1134,7 +1125,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
               {existingQa && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
-                  ✏️ Editing saved <b>{qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : deptFloor ? 'QC Pass' : qaKind === 'INLINE' ? 'In-line DHU' : 'End-line DHU'}</b> for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel}</b> — modify any number or defect count and tap Update to save correction.
+                  Editing saved <b>{qaMode === 'BI_HOURLY_AUDIT' ? 'Hourly OQL Audit' : deptFloor ? 'QC Pass' : qaKind === 'INLINE' ? 'In-line DHU' : 'End-line DHU'}</b> for <b>{deptFloor ? lineDisplayName(formLine) : `Line ${formLine}`}</b> · <b>{qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel}</b> — modify any number or defect count and tap Update to save correction.
                 </div>
               )}
 
@@ -1171,7 +1162,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     <select
                       value={hourNoSafe}
                       onChange={e => setFormHourNo(Number(e.target.value))}
-                      className="w-full text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-[#002D62]"
+                      className="w-full text-xs font-black border border-blue-400 rounded-lg p-2 bg-blue-50 text-nfl-heading"
                     >
                       {lineHourOpts.map(o => {
                         const saved = findSavedQa(formLine, o.key, qaKind);
@@ -1288,7 +1279,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               <div className="grid grid-cols-2 gap-3 bg-blue-50 p-3 rounded-lg border border-blue-200 text-center">
                 <div>
                   <div className="text-[10px] text-blue-700 font-bold">Computed OQL %</div>
-                  <div className="text-xl font-black text-[#002D62]">{liveOql}%</div>
+                  <div className="text-xl font-black text-nfl-heading">{liveOql}%</div>
                 </div>
                 <div>
                   <div className="text-[10px] text-blue-700 font-bold">Computed DHU %</div>
@@ -1350,7 +1341,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                         if (!exists) setCustomDefects(prev => [...prev, name]);
                         setCustomDefectInput('');
                       }}
-                      className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900"
+                      className="rounded-lg bg-nfl-nav px-3 py-2 text-xs font-black text-white hover:bg-nfl-action"
                     >
                       Add new
                     </button>
@@ -1382,7 +1373,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       </div>
                     );
                   })}
-                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { defectType: '', name: '', process: '', defects: '' }])} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-black text-white hover:bg-slate-900">
+                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { defectType: '', name: '', process: '', defects: '' }])} className="rounded-lg bg-nfl-nav px-3 py-2 text-xs font-black text-white hover:bg-nfl-action">
                     Add operator
                   </button>
                 </div>
@@ -1427,7 +1418,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
               {qaError && (
                 <div className="p-2.5 bg-red-50 text-red-800 text-xs font-bold rounded-lg border border-red-200">
-                  ⚠️ {qaError}
+                  {qaError}
                 </div>
               )}
 
@@ -1443,16 +1434,16 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   disabled={(qaMode === 'BI_HOURLY_AUDIT' && !canWriteAuditOrWeekly) || noQcFloor}
                   className={`${
                     existingQa
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-[#002D62] hover:bg-blue-900'
+                      ? 'bg-nfl-weak-fill hover:opacity-90'
+                      : 'bg-nfl-action hover:bg-nfl-action-hover'
                   } disabled:bg-slate-400 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition`}
                 >
                   {existingQa
                     ? deptFloor
-                      ? '✏️ Update Checked & QC Pass (Correction)'
+                      ? 'Update Checked & QC Pass (Correction)'
                       : qaMode === 'BI_HOURLY_AUDIT'
-                      ? '✏️ Update Hourly OQL Audit (Correction)'
-                      : `✏️ Update ${qaKind === 'INLINE' ? 'in-line' : 'end-line'} DHU (Correction)`
+                      ? 'Update Hourly OQL Audit (Correction)'
+                      : `Update ${qaKind === 'INLINE' ? 'in-line' : 'end-line'} DHU (Correction)`
                     : deptFloor
                     ? 'Save Checked & QC Pass'
                     : qaMode === 'BI_HOURLY_AUDIT'
@@ -1488,7 +1479,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                           const res = auditResultOf(rec.checkedGarments, rec.defectiveGarments, rec.auditResult) || 'PASS';
                           return (
                             <tr key={opt.key} className={isSelected ? 'bg-amber-50' : 'hover:bg-slate-50'}>
-                              <td className="p-2 font-black text-[#002D62]">{ordinalHr(opt.no)} hr</td>
+                              <td className="p-2 font-black text-nfl-heading">{ordinalHr(opt.no)} hr</td>
                               <td className="p-2 text-right font-bold">{rec.checkedGarments}</td>
                               <td className="p-2 text-right font-bold">{deptFloor ? passCount : rec.defectiveGarments}</td>
                               <td className="p-2 text-right font-black">
@@ -1520,11 +1511,11 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                                   }}
                                   className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
                                     isSelected
-                                      ? 'bg-amber-600 text-white'
-                                      : 'bg-blue-50 text-[#002D62] border border-blue-200 hover:bg-amber-100'
+                                      ? 'bg-nfl-weak-fill text-white'
+                                      : 'bg-blue-50 text-nfl-heading border border-blue-200 hover:bg-amber-100'
                                   }`}
                                 >
-                                  {isSelected ? '✏️ Editing' : '✏️ Edit'}
+                                  {isSelected ? 'Editing' : 'Edit'}
                                 </button>
                               </td>
                             </tr>
@@ -1546,8 +1537,8 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-[#002D62] flex items-center gap-2">
-                    <span>📊 Weekly Quality Entry: OQL % &amp; Pass Rate %</span>
+                  <h3 className="text-sm font-black text-nfl-heading flex items-center gap-2">
+                    <span>Weekly Quality Entry: OQL % &amp; Pass Rate %</span>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold uppercase tracking-wider">
                       Week 32 to 52
                     </span>
@@ -1563,7 +1554,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
 
               {!canWriteAuditOrWeekly && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
-                  🔒 Access Denied: Only Admin and Auditor roles can save Weekly Quality figures (View-only mode active).
+                  Access Denied: Only Admin and Auditor roles can save Weekly Quality figures (View-only mode active).
                 </div>
               )}
 
@@ -1619,7 +1610,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 {/* 1. Graph 1: OQL % */}
                 <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/40">
                   <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-xs font-black text-[#002D62] flex items-center gap-1.5">
+                    <h4 className="text-xs font-black text-nfl-heading flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
                       1. Weekly OQL % (Graph 1)
                     </h4>
@@ -1696,7 +1687,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                         value={nflPassRateInput}
                         onChange={e => setNflPassRateInput(e.target.value)}
                         placeholder="e.g. 96.2"
-                        className="w-full text-sm font-black border border-purple-300 rounded-lg p-2 bg-white focus:ring-2 focus:ring-purple-500"
+                        className="w-full text-sm font-black border border-blue-300 rounded-lg p-2 bg-white focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
@@ -1713,9 +1704,9 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 <button
                   type="submit"
                   disabled={!canWriteAuditOrWeekly}
-                  className="bg-[#002D62] disabled:bg-slate-400 hover:bg-blue-900 text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition"
+                  className="bg-nfl-action disabled:bg-slate-400 hover:bg-nfl-action-hover text-white font-black text-xs px-6 py-2.5 rounded-xl shadow transition"
                 >
-                  💾 Save Weekly Quality (OQL &amp; Pass Rate)
+                  Save Weekly Quality (OQL &amp; Pass Rate)
                 </button>
               </div>
 
@@ -1736,7 +1727,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                         <th className="p-2 text-right bg-blue-50 text-blue-900">BS OQL %</th>
                         <th className="p-2 text-right bg-orange-50 text-orange-900">{aqcBrand} AQC OQL %</th>
                         <th className="p-2 text-right bg-blue-50/60 text-blue-900">BS Pass %</th>
-                        <th className="p-2 text-right bg-purple-50 text-purple-900">{aqcBrand} Pass %</th>
+                        <th className="p-2 text-right bg-blue-50 text-blue-900">{aqcBrand} Pass %</th>
                         <th className="p-2">Updated By</th>
                       </tr>
                     </thead>
@@ -1745,7 +1736,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                         .sort((a, b) => b.weekKey.localeCompare(a.weekKey))
                         .map(r => (
                           <tr key={r.weekKey} className="hover:bg-slate-50 transition-colors">
-                            <td className="p-2 font-black text-[#002D62]">{r.weekKey}</td>
+                            <td className="p-2 font-black text-nfl-heading">{r.weekKey}</td>
                             <td className="p-2 font-mono text-[11px]">{r.weekStartIso}</td>
                             <td className="p-2 text-right font-black text-blue-700">
                               {r.bsOqlPct !== null && r.bsOqlPct !== undefined ? `${r.bsOqlPct.toFixed(2)}%` : '—'}
@@ -1756,7 +1747,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                             <td className="p-2 text-right font-black text-emerald-700">
                               {r.bsPassRatePct !== null && r.bsPassRatePct !== undefined ? `${r.bsPassRatePct.toFixed(1)}%` : '—'}
                             </td>
-                            <td className="p-2 text-right font-black text-purple-700">
+                            <td className="p-2 text-right font-black text-blue-700">
                               {r.nflAqcPassRatePct !== null && r.nflAqcPassRatePct !== undefined ? `${r.nflAqcPassRatePct.toFixed(1)}%` : '—'}
                             </td>
                             <td className="p-2 text-slate-500 text-[11px]">{r.lastUpdatedBy}</td>
@@ -1783,32 +1774,6 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   return;
                 }
                 onSaveProduction(entry);
-              }}
-            />
-          )}
-
-          {activeTab === 'SETUP' && (
-            <BulkTargetSetup
-              onlyFloor={lockedFloor}
-              lines={lines}
-              productions={productions}
-              targets={targets}
-              floorTotals={floorTotals}
-              date={formDate}
-              userName={currentUserName}
-              onSaveSetup={setup => {
-                if (readOnlyDemo) {
-                  triggerDemoReadOnlyNotice('Target Setting');
-                  return;
-                }
-                onSaveSetup(setup);
-              }}
-              onSaveFloorManpower={r => {
-                if (readOnlyDemo) {
-                  triggerDemoReadOnlyNotice('Floor Manpower Setup');
-                  return;
-                }
-                onSaveFloorManpower?.(r);
               }}
             />
           )}

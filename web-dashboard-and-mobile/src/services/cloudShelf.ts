@@ -212,19 +212,25 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
     };
     let checking = what.fullEveryHours === 'count' && !unknown && started - (shelf.checkedAt || 0) > CHECK_EVERY;
 
+    // Firestore names a change only once. When it came with its own copy, which is passed over here, the server's
+    // answer after it no longer calls it a change, so then every record of that answer is taken.
+    let passedOver = true;
     stop = onSnapshot(
       query(collection(db, what.name), where(what.changedField, '>', since - OVERLAP)),
       { includeMetadataChanges: true },
       async snap => {
         if (snap.metadata.fromCache) {
           report.cached();
+          passedOver = true;
           return;
         }
         const changes = snap.docChanges({ includeMetadataChanges: true });
+        const there = passedOver ? snap.docs : changes.filter(c => c.type !== 'removed').map(c => c.doc);
+        passedOver = false;
         // What this device itself is still sending is shown by the screen that saved it.
-        const settled = changes.filter(c => !c.doc.metadata.hasPendingWrites);
-        take(settled.filter(c => c.type !== 'removed').map(c => c.doc));
-        const lost = settled.filter(c => c.type === 'removed').map(c => c.doc);
+        const settled = (d: QueryDocumentSnapshot) => !d.metadata.hasPendingWrites;
+        take(there.filter(settled));
+        const lost = changes.filter(c => c.type === 'removed').map(c => c.doc).filter(settled);
         if (lost.length > 20) {
           // Many at once: the Admin has emptied the database.
           what.onRemoved?.(lost.map(d => shelf.records[d.id]?.id || d.id));
