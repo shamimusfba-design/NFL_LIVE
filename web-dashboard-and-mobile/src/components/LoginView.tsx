@@ -14,6 +14,7 @@ import {
   setDemoSession
 } from '../services/firebaseLiveSync';
 import { limitResetText } from '../services/cloudWatch';
+import { useErpSignIn, type ErpSignInAnswer } from '../services/erpFrame';
 import { accountFromRecord, saveSessionCache } from '../services/sessionUser';
 import { DESIGNATIONS, FLOOR_CHOICES } from '../data/designations';
 import {
@@ -181,26 +182,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
     onLogin(demoAccount);
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    const input = usernameInput.trim();
-    if (!input || !passwordInput.trim()) {
-      setErrorMessage('Enter your Employee ID and password.');
-      return;
-    }
-    if (matchesClientDemoCredentials(input, passwordInput)) {
+  const signIn = async (idOrEmail: string, password: string): Promise<ErpSignInAnswer> => {
+    const refuse = (refused: string, show = setErrorMessage): ErpSignInAnswer => { show(refused); return { refused }; };
+    if (busy) return { refused: 'A sign-in is already running.' };
+    const input = idOrEmail.trim();
+    if (!input || !password.trim()) return refuse('Enter your Employee ID and password.');
+    if (matchesClientDemoCredentials(input, password)) {
       await handleEnterClientDemo();
-      return;
+      return { user: createClientDemoAccount().name };
     }
     setBusy(true);
     setErrorMessage(null);
     setInfoMessage(null);
     try {
-      const signedIn = await signInWebEmployee(input, passwordInput);
+      const signedIn = await signInWebEmployee(input, password);
       if (!signedIn.ok) {
-        setErrorMessage(signedIn.message);
-        return;
+        return refuse(signedIn.message);
       }
       const ownerStyle = input.includes('@');
       const employeeId = ownerStyle ? OWNER_EMPLOYEE_ID : input;
@@ -209,51 +206,52 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, notice }) => {
       if (rec === undefined) {
         const cause = await whyNoCloud();
         await signOutWebCloudSession();
-        setErrorMessage(cause === 'limit'
+        return refuse(cause === 'limit'
           ? `Today's free cloud limit is used up, so nobody can sign in now. Your internet and password are fine. Try again after ${limitResetText()}.`
           : 'Could not reach the server. Check the internet and try again.');
-        return;
       }
       if (rec === null && ownerStyle) {
         rec = await bootstrapOwnerAdminRecord(uid, signedIn.user.email || '');
       }
       if (!rec) {
         await signOutWebCloudSession();
-        setErrorMessage(`No registration was found for Employee ID ${employeeId}. Register first, then wait for Admin approval.`);
-        return;
+        return refuse(`No registration was found for Employee ID ${employeeId}. Register first, then wait for Admin approval.`);
       }
       if (rec.firebaseUid && rec.firebaseUid !== uid) {
         await signOutWebCloudSession();
-        setErrorMessage('This password belongs to an older or replaced login. Please use your new password or ask the Administrator to reset it.');
-        return;
+        return refuse('This password belongs to an older or replaced login. Please use your new password or ask the Administrator to reset it.');
       }
       const status = String(rec.accountStatus || '');
       if (status === 'PENDING_APPROVAL') {
         await signOutWebCloudSession();
-        setInfoMessage('Your account is waiting for Admin approval. You can sign in after you are approved.');
-        return;
+        return refuse('Your account is waiting for Admin approval. You can sign in after you are approved.', setInfoMessage);
       }
       if (status !== 'APPROVED' || rec.isActive === false) {
         await signOutWebCloudSession();
-        setErrorMessage('This account is not approved or is not active. Please contact the Administrator.');
-        return;
+        return refuse('This account is not approved or is not active. Please contact the Administrator.');
       }
       const bound = await bindFirebaseUidToEmployee(uid, String(rec.id || employeeId), signedIn.user.email || '');
       if (!bound) {
         await signOutWebCloudSession();
-        setErrorMessage('Could not link this sign-in to your Employee ID. Please contact the Administrator.');
-        return;
+        return refuse('Could not link this sign-in to your Employee ID. Please contact the Administrator.');
       }
       setPasswordInput('');
       const account = accountFromRecord(rec, employeeId);
       saveSessionCache(uid, account);
       onLogin(account);
+      return { user: account.name };
     } catch (err: any) {
-      setErrorMessage(err?.message ? String(err.message) : 'Could not sign in. Check the internet connection.');
+      return refuse(err?.message ? String(err.message) : 'Could not sign in. Check the internet connection.');
     } finally {
       setBusy(false);
     }
   };
+
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void signIn(usernameInput, passwordInput);
+  };
+  useErpSignIn(signIn);
 
   const openForgotMode = () => {
     setErrorMessage(null);
