@@ -1,0 +1,189 @@
+/*
+ * NFL LIVE colour standard. Every colour of the app is named here once, for Dark and for Light.
+ * Pages use the names (--nfl-…), never a colour code of their own.
+ *
+ * A status has four steps of one hue:
+ *   --nfl-good        the colour itself: columns, dials, dots, progress bars, edges
+ *   --nfl-good-ink    the same hue for letters and figures on a card
+ *   --nfl-good-fill   a badge, with --nfl-good-on for the letters on it
+ */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  /* Surfaces */
+  --nfl-bg: #080d18; --nfl-sidebar: #0b1220; --nfl-header: #101a2b; --nfl-panel: #111c2d; --nfl-card: #172438; --nfl-raised: #1b2b40; --nfl-hover: #22354c;
+  --nfl-nav: #174a85; --nfl-bar: #101a2b; --nfl-mark: #3b82f6; --nfl-heading: #f1f5f9; --nfl-border: #293b52; --nfl-ghost: rgba(148, 163, 184, .16); --nfl-target-line: #a3b1c5;
+  /* Letters */
+  --nfl-text: #f1f5f9; --nfl-text-2: #b6c4d6; --nfl-text-3: #8292a8; --nfl-label: #a3b1c5; --nfl-figure: #f8fafc;
+  /* The sign-in page stands on the same dark ground in both themes. */
+  --nfl-login: #080d18; --nfl-login-ink: #60a5fa;
+  /* Buttons */
+  --nfl-action: #2563eb; --nfl-action-hover: #1d4ed8; --nfl-action-ink: #60a5fa;
+  /* Status */
+  --nfl-excellent: #3b82f6; --nfl-good: #22c55e; --nfl-fair: #fbbf24; --nfl-weak: #f97316; --nfl-bad: #ef4444; --nfl-none: #64748b;
+  --nfl-excellent-ink: #60a5fa; --nfl-good-ink: #4ade80; --nfl-fair-ink: #fcd34d; --nfl-weak-ink: #fb923c; --nfl-bad-ink: #f87171; --nfl-none-ink: #b6c4d6;
+  --nfl-excellent-fill: #1d4ed8; --nfl-good-fill: #15803d; --nfl-fair-fill: #33301f; --nfl-weak-fill: #c2410c; --nfl-bad-fill: #dc2626; --nfl-none-fill: #475569;
+  --nfl-excellent-on: #ffffff; --nfl-good-on: #ffffff; --nfl-fair-on: #fcd34d; --nfl-weak-on: #ffffff; --nfl-bad-on: #ffffff; --nfl-none-on: #ffffff;
+  /* White letters cannot be read on amber, so Fair is a dark badge with amber letters and an amber edge. */
+  --nfl-fair-edge: #fbbf24;
+  --nfl-audit-failed: #dc2626;
+  /* Charts */
+  --nfl-chart-production: #3b82f6; --nfl-chart-efficiency: #14b8a6; --nfl-chart-quality: #10b981; --nfl-chart-target: #64748b; --nfl-chart-warning: #f59e0b;
+  --nfl-chart-defects: #ef4444; --nfl-chart-compare: #a78bfa; --nfl-chart-second: #22d3ee;
+  /* Messages */
+  --nfl-critical-bg: #351820; --nfl-critical-text: #fca5a5; --nfl-critical-line: #7f1d1d;
+  --nfl-warning-bg: #352817; --nfl-warning-text: #fcd34d; --nfl-warning-line: #92400e;
+  --nfl-success-bg: #102c26; --nfl-success-text: #6ee7b7; --nfl-success-line: #065f46;
+  --nfl-info-bg: #132b46; --nfl-info-text: #93c5fd; --nfl-info-line: #1d4ed8;
+  /* Tables and fields */
+  --nfl-table-head: #1b2b40; --nfl-table-row: #111c2d; --nfl-table-alt: #152238; --nfl-table-hover: #20344d; --nfl-table-selected: #1b3b63; --nfl-table-text: #e2e8f0; --nfl-table-text-2: #94a3b8;
+  --nfl-field: #0b1220; --nfl-field-line: #3b5170;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --nfl-bg: #f1f4f8; --nfl-sidebar: #ffffff; --nfl-header: #ffffff; --nfl-panel: #ffffff; --nfl-card: #ffffff; --nfl-raised: #edf1f6; --nfl-hover: #e4eaf2;
+  --nfl-nav: #174a85; --nfl-bar: #14284a; --nfl-mark: #174a85; --nfl-heading: #14284a; --nfl-border: #d6dee8; --nfl-ghost: rgba(17, 26, 43, .08); --nfl-target-line: #475569;
+  --nfl-text: #0f1a2e; --nfl-text-2: #40506a; --nfl-text-3: #5b6a80; --nfl-label: #4f5e75; --nfl-figure: #0f1a2e;
+  --nfl-action: #2563eb; --nfl-action-hover: #1d4ed8; --nfl-action-ink: #1d4ed8;
+  --nfl-excellent: #3b82f6; --nfl-good: #22c55e; --nfl-fair: #fbbf24; --nfl-weak: #f97316; --nfl-bad: #ef4444; --nfl-none: #64748b;
+  --nfl-excellent-ink: #1d4ed8; --nfl-good-ink: #15803d; --nfl-fair-ink: #8a5a00; --nfl-weak-ink: #c2410c; --nfl-bad-ink: #c81e1e; --nfl-none-ink: #475569;
+  --nfl-fair-fill: #fff7dc; --nfl-fair-on: #7a4f00; --nfl-fair-edge: #e0a100;
+  --nfl-critical-bg: #fef2f2; --nfl-critical-text: #991b1b; --nfl-critical-line: #fca5a5;
+  --nfl-warning-bg: #fffbeb; --nfl-warning-text: #78350f; --nfl-warning-line: #fcd34d;
+  --nfl-success-bg: #ecfdf5; --nfl-success-text: #065f46; --nfl-success-line: #6ee7b7;
+  --nfl-info-bg: #eff6ff; --nfl-info-text: #1e40af; --nfl-info-line: #93c5fd;
+  --nfl-chart-second: #0891b2; --nfl-chart-compare: #7c5ce0; --nfl-chart-efficiency: #0d9488;
+  --nfl-table-head: #e8edf4; --nfl-table-row: #ffffff; --nfl-table-alt: #f6f8fb; --nfl-table-hover: #e8f0fb; --nfl-table-selected: #dbe8fb; --nfl-table-text: #0f1a2e; --nfl-table-text-2: #4f5e75;
+  --nfl-field: #ffffff; --nfl-field-line: #94a3b8;
+}
+
+/* The names the page frame has used so far */
+:root, [data-theme] {
+  --wb-bg: var(--nfl-bg); --wb-panel: var(--nfl-panel); --wb-line: var(--nfl-border); --wb-txt: var(--nfl-text); --wb-muted: var(--nfl-text-2);
+  --wb-red: var(--nfl-bad-ink); --wb-amber: var(--nfl-weak-ink); --wb-green: var(--nfl-good-ink); --wb-blue: var(--nfl-action); --wb-link: var(--nfl-action-ink); --wb-grey: var(--nfl-text-3); --wb-dim: var(--nfl-none);
+  --wb-on-selected: #ffffff;
+  --shell-side: var(--nfl-sidebar); --shell-side-txt: var(--nfl-text-2); --shell-line: var(--nfl-border); --shell-hover: var(--nfl-hover);
+  --shell-top: var(--nfl-header); --shell-top-txt: var(--nfl-text); --shell-top-btn: var(--nfl-raised); --shell-top-line: var(--nfl-border);
+}
+body { margin: 0; background: var(--nfl-bg); color: var(--nfl-text); }
+input, select:not(.page-choice), textarea { max-width: 100%; box-sizing: border-box; border-color: var(--nfl-field-line); background-color: var(--nfl-field) !important; color: var(--nfl-text) !important; }
+input::placeholder, textarea::placeholder { color: var(--nfl-text-3); }
+[data-theme="light"] [style*="var(--wb-panel)"] { box-shadow: 0 1px 3px rgba(15, 39, 64, .1), 0 6px 16px rgba(15, 39, 64, .06); }
+/* The page on screen, marked in the menu. The dashboard writes it on <html> because its pages also change by themselves. */
+[data-page="ALL"] [data-nav="ALL"], [data-page="PRODUCTION"] [data-nav="PRODUCTION"], [data-page="QUALITY"] [data-nav="QUALITY"], [data-page="TABLE"] [data-nav="TABLE"], [data-page="MOBILE"] [data-nav="MOBILE"] { background: var(--nfl-nav); color: #ffffff; }
+.nfl-scroll { scrollbar-width: thin; scrollbar-color: var(--nfl-none) transparent; }
+
+/* Tailwind's pale surfaces, dark letters and thin lines, as they are at night. index.html gives the classes these
+   names, with Tailwind's own value for the day. Strong colours (500 and up as a surface) stay as they are. */
+[data-theme="dark"] {
+  --bg-white: 23 36 56;
+  --bg-slate-50: 21 34 56;
+  --bg-slate-100: 27 43 64;
+  --bg-slate-200: 34 53 76;
+  --bg-slate-300: 49 70 95;
+  --bg-blue-50: 19 43 70;
+  --bg-blue-100: 27 59 99;
+  --bg-blue-200: 34 75 125;
+  --bg-sky-50: 19 43 70;
+  --bg-sky-100: 27 59 99;
+  --bg-sky-200: 34 75 125;
+  --bg-cyan-50: 19 43 70;
+  --bg-cyan-100: 27 59 99;
+  --bg-cyan-200: 34 75 125;
+  --bg-emerald-50: 16 44 38;
+  --bg-emerald-100: 18 61 49;
+  --bg-green-50: 16 44 38;
+  --bg-green-100: 18 61 49;
+  --bg-amber-50: 53 40 23;
+  --bg-amber-100: 74 52 22;
+  --bg-amber-200: 92 62 20;
+  --bg-orange-50: 53 40 23;
+  --bg-orange-100: 74 52 22;
+  --bg-orange-200: 92 62 20;
+  --bg-red-50: 53 24 32;
+  --bg-red-100: 78 28 38;
+  --bg-rose-50: 53 24 32;
+  --bg-rose-100: 78 28 38;
+  --tx-slate-950: 241 245 249;
+  --tx-slate-900: 241 245 249;
+  --tx-slate-800: 241 245 249;
+  --tx-slate-700: 226 232 240;
+  --tx-slate-600: 182 196 214;
+  --tx-slate-500: 163 177 197;
+  --tx-slate-400: 130 146 168;
+  --tx-blue-950: 147 197 253;
+  --tx-blue-900: 147 197 253;
+  --tx-blue-800: 147 197 253;
+  --tx-blue-700: 147 197 253;
+  --tx-blue-600: 147 197 253;
+  --tx-sky-950: 147 197 253;
+  --tx-sky-900: 147 197 253;
+  --tx-sky-800: 147 197 253;
+  --tx-sky-700: 147 197 253;
+  --tx-sky-600: 147 197 253;
+  --tx-cyan-950: 147 197 253;
+  --tx-cyan-900: 147 197 253;
+  --tx-cyan-800: 147 197 253;
+  --tx-cyan-700: 147 197 253;
+  --tx-cyan-600: 147 197 253;
+  --tx-emerald-950: 110 231 183;
+  --tx-emerald-900: 110 231 183;
+  --tx-emerald-800: 110 231 183;
+  --tx-emerald-700: 110 231 183;
+  --tx-emerald-600: 110 231 183;
+  --tx-green-950: 110 231 183;
+  --tx-green-900: 110 231 183;
+  --tx-green-800: 110 231 183;
+  --tx-green-700: 110 231 183;
+  --tx-green-600: 110 231 183;
+  --tx-amber-950: 252 211 77;
+  --tx-amber-900: 252 211 77;
+  --tx-amber-800: 252 211 77;
+  --tx-amber-700: 252 211 77;
+  --tx-amber-600: 252 211 77;
+  --tx-orange-900: 253 186 116;
+  --tx-orange-700: 253 186 116;
+  --tx-red-950: 252 165 165;
+  --tx-red-900: 252 165 165;
+  --tx-red-800: 252 165 165;
+  --tx-red-700: 252 165 165;
+  --tx-red-600: 252 165 165;
+  --tx-red-500: 252 165 165;
+  --tx-rose-950: 252 165 165;
+  --tx-rose-900: 252 165 165;
+  --tx-rose-800: 252 165 165;
+  --tx-rose-700: 252 165 165;
+  --tx-rose-600: 252 165 165;
+  --tx-rose-500: 252 165 165;
+  --ln-slate-100: 41 59 82;
+  --ln-slate-200: 41 59 82;
+  --ln-slate-300: 59 81 112;
+  --ln-slate-400: 59 81 112;
+  --ln-blue-200: 29 78 216;
+  --ln-blue-300: 29 78 216;
+  --ln-blue-400: 29 78 216;
+  --ln-sky-200: 29 78 216;
+  --ln-sky-300: 29 78 216;
+  --ln-sky-400: 29 78 216;
+  --ln-cyan-200: 29 78 216;
+  --ln-cyan-300: 29 78 216;
+  --ln-cyan-400: 29 78 216;
+  --ln-emerald-200: 6 95 70;
+  --ln-emerald-300: 6 95 70;
+  --ln-emerald-700: 34 197 94;
+  --ln-green-200: 6 95 70;
+  --ln-green-300: 6 95 70;
+  --ln-green-700: 34 197 94;
+  --ln-amber-200: 146 64 14;
+  --ln-amber-300: 146 64 14;
+  --ln-amber-400: 146 64 14;
+  --ln-orange-200: 146 64 14;
+  --ln-orange-300: 146 64 14;
+  --ln-orange-400: 146 64 14;
+  --ln-red-200: 127 29 29;
+  --ln-red-300: 127 29 29;
+  --ln-red-400: 127 29 29;
+  --ln-rose-200: 127 29 29;
+  --ln-rose-300: 127 29 29;
+  --ln-rose-400: 127 29 29;
+}
+/* end utilities */

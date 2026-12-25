@@ -63,7 +63,7 @@ export const SlideControl: React.FC<{ slides: ReturnType<typeof useSlides>; tall
     <div role="group" aria-label="Page change" className="flex shrink-0 items-stretch gap-1.5">
       <PauseButton running={s.running} note={s.running ? `${s.left} s` : undefined} onClick={s.toggle}
         className={`flex items-center gap-1.5 rounded-lg font-black tabular-nums [&>small]:min-w-[2em] [&>small]:text-right [&>small]:font-bold ${size}`}
-        style={s.running ? { backgroundColor: 'var(--wb-blue)', color: 'var(--wb-on-selected)' } : { backgroundColor: 'var(--wb-amber)', color: '#1c1300' }} />
+        style={s.running ? { backgroundColor: 'var(--wb-blue)', color: 'var(--wb-on-selected)' } : { backgroundColor: 'var(--wb-bg)', color: 'var(--wb-txt)', boxShadow: 'inset 0 0 0 1px var(--wb-muted)' }} />
       <button type="button" onClick={s.changeTime} title="Change how long each page stays" className={`rounded-lg border font-bold ${size}`} style={{ backgroundColor: 'var(--wb-bg)', borderColor: 'var(--wb-line)', color: 'var(--wb-txt)' }}>Every {s.sec} s</button>
     </div>
   );

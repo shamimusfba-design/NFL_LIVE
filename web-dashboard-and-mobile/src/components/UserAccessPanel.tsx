@@ -67,7 +67,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
         const on = chosen.includes(l.id);
         return (
           <button key={l.id} type="button" aria-pressed={on} onClick={() => choose(on ? chosen.filter(x => x !== l.id) : [...chosen, l.id])}
-            className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-[#1976D2] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
+            className={`rounded-md px-2 py-1 text-[11px] font-black ${on ? 'bg-nfl-action text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
             {lineDisplayName(l.id)}
           </button>
         );
@@ -136,14 +136,14 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                         </div>
                       )}
                       <button type="button" onClick={async () => { if (await onSaveProfile(u, desig, fkey)) setMsg(`${u.name} is now ${desig}. It applies the next time they open the app.`); }}
-                        className="rounded-lg bg-[#1976D2] px-3 py-2 text-xs font-black text-white">Save designation</button>
+                        className="rounded-lg bg-nfl-action px-3 py-2 text-xs font-black text-white">Save designation</button>
                     </div>
                   </div>
 
                   {onResetPassword && (
                     <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
                       <div>
-                        <div className="text-xs font-black text-amber-950">🔑 Password Management (Reset Employee Password)</div>
+                        <div className="text-xs font-black text-amber-950">Password Management (Reset Employee Password)</div>
                         <div className="text-[11px] text-amber-900/80 mt-0.5">
                           For account security, existing passwords are encrypted and cannot be viewed. If {u.name} forgot their password, set a new password below and share it with them.
                         </div>
@@ -190,7 +190,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                               setResetBusy(false);
                             }
                           }}
-                          className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-400 px-3 py-2 text-xs font-black text-white shrink-0"
+                          className="rounded-lg bg-nfl-weak-fill hover:opacity-90 disabled:bg-slate-400 px-3 py-2 text-xs font-black text-white shrink-0"
                         >
                           {resetBusy ? 'Updating...' : 'Set New Password'}
                         </button>
@@ -250,7 +250,7 @@ export const UserAccessPanel: React.FC<Props> = ({ users, lines, onSaveAccess, o
                       const lns = lineSel && lineSel.length > 0 ? lineSel : null;
                       if (await onSaveAccess(u, mods, lns, alertSel && alertSel.length > 0 ? alertSel : null)) { setMsg(`Access saved for ${u.name}.`); setOpenId(null); }
                     }}
-                    className="w-full rounded-lg bg-[#0A2558] py-2 text-xs font-black text-white">Save access for {u.name}</button>
+                    className="w-full rounded-lg bg-nfl-nav py-2 text-xs font-black text-white">Save access for {u.name}</button>
                 </div>
               )}
             </div>

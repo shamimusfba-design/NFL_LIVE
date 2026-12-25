@@ -15,6 +15,7 @@ import { BoardData, add, minutesOf, unitName } from '../services/floorFigures';
 import { auditResultOf, floorMatches, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine, isAuditEntry, isDepartmentFloor, nptName, unitWord } from '../data/masterData';
 import { isClientDemoSession } from '../data/clientDemo';
 import { PhoneFilters } from './PhoneFilters';
+import { KEPT_VIEW } from '../services/newVersion';
 import { SlideControl, useSlides } from './SlideControl';
 import { FloorOverview } from './FloorOverview';
 import { DepartmentPage, FinishingPage, ProductionPage, QualityPage } from './FloorPages';
@@ -45,8 +46,9 @@ const WB_THEME = {
   DIM: 'var(--wb-dim)'
 };
 
-/** How the lines are doing: strong colours that white text can be read on, by day and by night */
-const STATUS = { GREEN: '#08703f', AMBER: '#c25405', RED: '#bd1722', GREY: '#44576e' };
+/** How the lines are doing */
+const state = (name: 'good' | 'weak' | 'bad' | 'none') => ({ backgroundColor: `var(--nfl-${name}-fill)`, color: `var(--nfl-${name}-on)` });
+const STATUS = { GREEN: state('good'), AMBER: state('weak'), RED: state('bad'), GREY: state('none') };
 
 interface TvDesktopDashboardProps {
   /** The cloud is answering, so the numbers are up to date */
@@ -84,16 +86,17 @@ interface TvDesktopDashboardProps {
 }
 
 /** Kept while a line's page covers the dashboard, so coming back shows the same page. */
-let lastPage: WbPageId = 'ALL';
+let lastPage: WbPageId = (KEPT_VIEW.page as WbPageId) || 'ALL';
+export const shownPage = (): string => lastPage;
 let lastRequest = 0;
 
 /** The pages in the order of the page switcher */
-const PAGES: Array<{ id: WbPageId; label: string; icon: string }> = [
-  { id: 'ALL', label: 'Overview', icon: '⚡' },
-  { id: 'PRODUCTION', label: 'Production', icon: '🏭' },
-  { id: 'QUALITY', label: 'Quality', icon: '🛡️' },
-  { id: 'FINISHING', label: 'Finishing', icon: '👔' },
-  { id: 'TABLE', label: 'Table', icon: '📋' }
+const PAGES: Array<{ id: WbPageId; label: string }> = [
+  { id: 'ALL', label: 'Overview' },
+  { id: 'PRODUCTION', label: 'Production' },
+  { id: 'QUALITY', label: 'Quality' },
+  { id: 'FINISHING', label: 'Finishing' },
+  { id: 'TABLE', label: 'Table' }
 ];
 
 /** The pages that follow one another by themselves. The table stays until another page is chosen. */
@@ -125,7 +128,12 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
   onOpenLine
 }) => {
   const [page, setPage] = useState<WbPageId>(lastPage);
-  useEffect(() => { lastPage = page; }, [page]);
+  useEffect(() => {
+    lastPage = page;
+    // The side menu marks the page on screen (theme.css).
+    document.documentElement.dataset.page = compact ? 'MOBILE' : page;
+    return () => { delete document.documentElement.dataset.page; };
+  }, [page, compact]);
   // A page chosen in the side menu is shown at once.
   useEffect(() => {
     if (!pageRequest || pageRequest.n === lastRequest) return;
@@ -287,10 +295,10 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           page={page}
           onPage={setPage}
           counts={selectedPeriod === 'Today' ? [
-            { label: 'On target', count: onTargetCount, color: STATUS.GREEN, text: '#fff' },
-            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER, text: '#fff' },
-            { label: 'Critical', count: farBehindCount, color: STATUS.RED, text: '#fff' },
-            { label: 'No output', count: noOutputCount, color: STATUS.GREY, text: '#fff' }
+            { label: 'On target', count: onTargetCount, color: STATUS.GREEN.backgroundColor, text: STATUS.GREEN.color },
+            { label: 'Behind', count: slightBehindCount, color: STATUS.AMBER.backgroundColor, text: STATUS.AMBER.color },
+            { label: 'Critical', count: farBehindCount, color: STATUS.RED.backgroundColor, text: STATUS.RED.color },
+            { label: 'No output', count: noOutputCount, color: STATUS.GREY.backgroundColor, text: STATUS.GREY.color }
           ] : []}
           live={live}
         />
@@ -312,7 +320,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 key={fl}
                 onClick={() => onSelectFloor(fl)}
                 style={{
-                  backgroundColor: selectedFloor === fl ? WB_THEME.BLUE : 'transparent',
+                  backgroundColor: selectedFloor === fl ? 'var(--nfl-nav)' : 'transparent',
                   color: selectedFloor === fl ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                 }}
                 className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center"
@@ -336,12 +344,12 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                   key={item.id}
                   onClick={() => setPage(item.id)}
                   style={{
-                    backgroundColor: page === item.id ? WB_THEME.BLUE : 'transparent',
+                    backgroundColor: page === item.id ? 'var(--nfl-nav)' : 'transparent',
                     color: page === item.id ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                   }}
                   className="shrink-0 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black transition text-center whitespace-nowrap"
                 >
-                  {item.icon} {item.label}
+                  {item.label}
                 </button>
               ))}
             </div>
@@ -355,12 +363,11 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               title="TV Fit Mode: Fits all charts & cards into a single screen height (zero scrolling)"
               className="px-2.5 py-1 rounded-lg border text-[11px] font-black transition flex items-center gap-1.5 shadow-xs"
               style={{
-                backgroundColor: tvFit ? (theme === 'light' ? '#002D62' : '#1D4ED8') : WB_THEME.BG,
-                borderColor: tvFit ? '#002D62' : WB_THEME.LINE,
+                backgroundColor: tvFit ? 'var(--nfl-nav)' : WB_THEME.BG,
+                borderColor: tvFit ? 'var(--nfl-nav)' : WB_THEME.LINE,
                 color: tvFit ? '#FFFFFF' : WB_THEME.TXT
               }}
             >
-              <span>📺</span>
               <span>{tvFit ? 'TV Fit: ON' : 'TV Fit: OFF'}</span>
             </button>
 
@@ -378,12 +385,10 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
               >
                 {theme === 'light' ? (
                   <>
-                    <span className="text-amber-500 font-bold">☼</span>
                     <span>Day</span>
                   </>
                 ) : (
                   <>
-                    <span className="text-blue-400 font-bold">☾</span>
                     <span>Night</span>
                   </>
                 )}
@@ -394,7 +399,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
 
             {/* Live Sync Badge */}
             <span
-              style={live ? { backgroundColor: '#10B98118', color: WB_THEME.GREEN, borderColor: '#10B98140' } : { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#F59E0B' }}
+              style={live ? { backgroundColor: 'transparent', color: WB_THEME.GREEN, borderColor: WB_THEME.LINE } : { backgroundColor: 'var(--nfl-warning-bg)', color: 'var(--nfl-warning-text)', borderColor: 'var(--nfl-warning-line)' }}
               className="px-2 py-1 rounded-lg border font-black text-[11px] flex items-center gap-1 shadow-xs"
             >
               <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
@@ -415,7 +420,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: WB_THEME.BLUE }}></span>
             <span>{FLOOR_LABEL[selectedFloor]}</span>
             <span style={{ color: WB_THEME.MUTED }}>·</span>
-            <span style={{ color: WB_THEME.BLUE }}>
+            <span style={{ color: 'var(--wb-link)' }}>
               {isDept
                 ? 'All figures'
                 : page === 'PRODUCTION'
@@ -440,7 +445,7 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
                 key={p}
                 onClick={() => onSelectPeriod(p)}
                 style={{
-                  backgroundColor: selectedPeriod === p ? WB_THEME.BLUE : 'transparent',
+                  backgroundColor: selectedPeriod === p ? 'var(--nfl-nav)' : 'transparent',
                   color: selectedPeriod === p ? 'var(--wb-on-selected)' : WB_THEME.MUTED
                 }}
                 className="px-2.5 py-0.5 rounded-md text-[11px] font-black transition text-center"
@@ -456,28 +461,28 @@ export const TvDesktopDashboard: React.FC<TvDesktopDashboardProps> = ({
           {selectedPeriod === 'Today' ? (
             <>
               <span
-                style={{ backgroundColor: STATUS.GREEN, color: '#fff' }}
+                style={STATUS.GREEN}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{onTargetCount} On Target (≥95%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.AMBER, color: '#fff' }}
+                style={STATUS.AMBER}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{slightBehindCount} Behind (80-95%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.RED, color: '#fff' }}
+                style={STATUS.RED}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>
                 <span>{farBehindCount} Critical (&lt;80%)</span>
               </span>
               <span
-                style={{ backgroundColor: STATUS.GREY, color: '#fff' }}
+                style={STATUS.GREY}
                 className="px-2 py-0.5 rounded-md text-[11px] font-black flex items-center gap-1 shadow-xs"
               >
                 <span>●</span>

@@ -93,14 +93,14 @@ export const FinishingEntry: React.FC<Props> = ({ onlyFloor = null, date, userNa
         <div className="mt-3 grid grid-cols-3 gap-1.5 sm:inline-grid">
           {(fixed ? [fixed] : (['Sew 1', 'Sew 2', 'Sew 3'] as SewFloor[])).map(f => (
             <button key={f} type="button" onClick={() => { setFloor(f); setMsg(null); }}
-              className={`rounded-lg px-4 py-2 text-xs font-black ${floor === f ? 'bg-[#1976D2] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+              className={`rounded-lg px-4 py-2 text-xs font-black ${floor === f ? 'bg-nfl-action text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
               {f}
             </button>
           ))}
         </div>
         <label className="mt-3 block">
           <span className="mb-1 block text-xs font-bold text-slate-600">Hour</span>
-          <select value={hourNo} onChange={e => { setHourNo(Number(e.target.value)); setMsg(null); }} className="w-full rounded-lg border border-blue-400 bg-blue-50 p-2 text-sm font-black text-[#002D62]">
+          <select value={hourNo} onChange={e => { setHourNo(Number(e.target.value)); setMsg(null); }} className="w-full rounded-lg border border-blue-400 bg-blue-50 p-2 text-sm font-black text-nfl-heading">
             {hours.map(h => {
               const ir = findSaved(ironId, h.key);
               const pk = findSaved(packId, h.key);
@@ -111,7 +111,7 @@ export const FinishingEntry: React.FC<Props> = ({ onlyFloor = null, date, userNa
         </label>
         {isEditing && (
           <div className="mt-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-            ✏️ Editing saved entry for {floor} · {ordinalHr(hourNo)} hr — change any value and tap Update to save correction.
+            Editing saved entry for {floor} · {ordinalHr(hourNo)} hr — change any value and tap Update to save correction.
           </div>
         )}
       </div>
@@ -131,11 +131,11 @@ export const FinishingEntry: React.FC<Props> = ({ onlyFloor = null, date, userNa
       </div>
       {msg && (
         <div className={`rounded-lg border px-3 py-2 text-xs font-bold ${msg.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-800'}`}>
-          {msg.ok ? '✓ ' : '⚠️ '}{msg.text}
+          {msg.ok ? '✓ ' : ''}{msg.text}
         </div>
       )}
-      <button type="button" onClick={save} className={`w-full rounded-xl py-3 text-sm font-black text-white ${isEditing ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#1976D2] hover:bg-blue-700'}`}>
-        {isEditing ? `✏️ Update ${floor} · ${ordinalHr(hourNo)} hr (Correction)` : `Save ${floor} · ${ordinalHr(hourNo)} hr`}
+      <button type="button" onClick={save} className={`w-full rounded-xl py-3 text-sm font-black text-white ${isEditing ? 'bg-nfl-weak-fill hover:opacity-90' : 'bg-nfl-action hover:bg-nfl-action-hover'}`}>
+        {isEditing ? `Update ${floor} · ${ordinalHr(hourNo)} hr (Correction)` : `Save ${floor} · ${ordinalHr(hourNo)} hr`}
       </button>
 
       {savedHours.length > 0 && (
@@ -159,7 +159,7 @@ export const FinishingEntry: React.FC<Props> = ({ onlyFloor = null, date, userNa
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-blue-50 hover:border-blue-300'
                 }`}
               >
-                <span className="font-black text-[#002D62]">{h.label}:</span> Iron {h.iron ?? '—'} · Pack {h.pack ?? '—'} <span className="ml-1 text-blue-700">✏️</span>
+                <span className="font-black text-nfl-heading">{h.label}:</span> Iron {h.iron ?? '—'} · Pack {h.pack ?? '—'} <span className="ml-1 text-blue-700"></span>
               </button>
             ))}
           </div>

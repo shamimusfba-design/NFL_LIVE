@@ -7,7 +7,7 @@ import { LineLiveData, startLineListeners } from '../services/firebaseLiveSync';
 import { CloudState, limitResetText } from '../services/cloudWatch';
 import { DHU_LIMIT, Tone, auditTone, auditsTone, balanceTone, dhuTone, OQL_LIMIT, dhuZones, effToneFor, effVerdict, effZones, itemTone, neededTone, nptItemTone, nptTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
 import { LineTvTicker } from './LineTvTicker';
-import { Count, Donut, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
+import { Count, Donut, Fit, Gauge, Icon, IconName, TrendChart } from './LineTvCharts';
 import { NflLogo } from './NflLogo';
 import { PauseButton } from './SlideControl';
 import './LineTv.css';
@@ -29,7 +29,6 @@ const SLIDES: Array<{ sec: LineTvSlide; label: string }> = [
 ];
 
 /** For plain quantities that are neither good nor bad. None of them is on the red to blue scale. */
-type Hue = 'violet' | 'plum' | 'indigo' | 'slate';
 
 interface TileProps {
   label: string;
@@ -38,7 +37,6 @@ interface TileProps {
   text?: string;
   note?: string;
   tone?: Tone;
-  hue?: Hue;
   icon?: IconName;
   /** Draws a bar along the foot, filled to this percentage */
   bar?: number | null;
@@ -46,14 +44,14 @@ interface TileProps {
   onOpen?: () => void;
 }
 
-export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, hue = 'slate', icon, bar, onOpen }) => {
+export const Tile: React.FC<TileProps> = ({ label, value, format = num, text, note, tone, icon, bar, onOpen }) => {
   const Box = onOpen ? 'button' : 'div';
   return (
-  <Box {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`ltv-tile ltv-${tone || hue}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
+  <Box {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`ltv-tile ltv-${tone || 'slate'}${typeof bar === 'number' ? ' ltv-has-bar' : ''}`}>
     <i key={text ?? value} className="ltv-sheen" />
     <div className="ltv-words">
       <span>{label}</span>
-      <b>{text ?? <Count value={value} format={format} />}</b>
+      <b><Fit text={text ?? format(value)} room={icon ? 4.9 : 5.6}>{text ?? <Count value={value} format={format} />}</Fit></b>
       {note && <small>{note}</small>}
     </div>
     {icon && <Icon name={icon} />}
@@ -146,7 +144,7 @@ export const HourChart: React.FC<{ title: string; lineLabel: string; rows: Array
   return (
     <div className="ltv-chart">
       <h2>{title}{mark !== null && <span><i />{lineLabel} {format(mark)}</span>}</h2>
-      <div className="ltv-plot">
+      <div className={`ltv-plot${rows.length > 8 || (rows.length > 5 && rows.some(r => (r.value ?? 0) > 999)) ? ' ltv-dense' : ''}`}>
         {mark !== null && <div className="ltv-mark" style={{ bottom: `${(mark / top) * 100}%` }} />}
         {rows.map((r, i) => (
           <div key={r.no} className="ltv-col">
@@ -202,7 +200,7 @@ const StationSwitch: React.FC<Omit<ListProps, 'stats'>> = ({ station, onStation 
 );
 
 /** A name in a list. One that is longer than its column goes on two smaller lines instead of losing its end. */
-const Name: React.FC<{ text: string; room: number; grow?: number }> = ({ text, room, grow }) => <em className={text.length > room ? 'ltv-long' : undefined} style={{ flexGrow: grow }}>{text}</em>;
+export const Name: React.FC<{ text: string; room: number; grow?: number }> = ({ text, room, grow }) => <em className={text.length > room ? 'ltv-long' : undefined} style={{ flexGrow: grow }}>{text}</em>;
 
 const TopDefects: React.FC<ListProps> = ({ stats, station, onStation, wide }) => {
   const s = stats.stations[station];
@@ -285,12 +283,12 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   const wip = minus(s.inputQty, s.outputQty);
 
   const achieved = <Tile icon="flag" bar={partOf(s.todayOutput, s.dayTarget)} label="Total achieved" value={s.todayOutput} tone={outputTone(s.todayOutput, s.todayTargetDue)} note={`Day target ${num(s.dayTarget)}`} />;
-  const dueTarget = <Tile icon="target" label="Total target" value={s.todayTargetDue} hue="indigo" note="Up to last entry" onOpen={onTarget} />;
+  const dueTarget = <Tile icon="target" label="Total target" value={s.todayTargetDue} note="Up to last entry" onOpen={onTarget} />;
   const quantities = (
     <>
-      <Tile icon="order" label="Order quantity" value={s.orderQty} hue="slate" note="Whole job" />
-      <Tile icon="input" label="Input quantity" value={s.inputQty} hue="violet" bar={partOf(s.inputQty, s.orderQty)} note={s.inputQty !== null && s.orderQty ? `${pc(0)(partOf(s.inputQty, s.orderQty))} of order` : undefined} />
-      <Tile icon="output" label="Output quantity" value={s.outputQty} hue="plum" bar={partOf(s.outputQty, s.orderQty)} note={s.outputQty !== null && s.orderQty ? `${pc(0)(partOf(s.outputQty, s.orderQty))} of order` : 'Of this job'} />
+      <Tile icon="order" label="Order quantity" value={s.orderQty} note="Whole job" />
+      <Tile icon="input" label="Input quantity" value={s.inputQty} bar={partOf(s.inputQty, s.orderQty)} note={s.inputQty !== null && s.orderQty ? `${pc(0)(partOf(s.inputQty, s.orderQty))} of order` : undefined} />
+      <Tile icon="output" label="Output quantity" value={s.outputQty} bar={partOf(s.outputQty, s.orderQty)} note={s.outputQty !== null && s.orderQty ? `${pc(0)(partOf(s.outputQty, s.orderQty))} of order` : 'Of this job'} />
     </>
   );
   const upToDateNote = s.upToDateScope === 'JOB' ? 'Since this job started' : 'This month';
@@ -308,11 +306,11 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
   const audits = s.auditPass + s.auditFail;
   const repair = (size: number) => (
     <Row size={size} columns="repeat(6, minmax(0, 1fr)) repeat(2, minmax(0, 1.2fr))" className="ltv-strip">
-      <Tile icon="repair" label="Total defect sent" value={s.defectSent} hue="violet" />
-      <Tile icon="check" label="Defect rectified" value={s.defectReceived} hue="indigo" />
+      <Tile icon="repair" label="Total defect sent" value={s.defectSent} />
+      <Tile icon="check" label="Defect rectified" value={s.defectReceived} />
       <Tile icon="cross" label="Defect balance" value={s.defectBalance} tone={balanceTone(s.defectBalance, s.defectSent)} />
-      <Tile icon="spot" label="Spot sent" value={s.spotSent} hue="violet" />
-      <Tile icon="check" label="Spot rectified" value={s.spotReceived} hue="indigo" />
+      <Tile icon="spot" label="Spot sent" value={s.spotSent} />
+      <Tile icon="check" label="Spot rectified" value={s.spotReceived} />
       <Tile icon="cross" label="Spot balance" value={s.spotBalance} tone={balanceTone(s.spotBalance, s.spotSent)} />
       <Tile label="Audit pass" value={s.auditPass} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={audits === 0 ? '' : s.auditPass > 0 ? 'good' : 'bad'} />
       <Tile label="Audit fail" value={s.auditFail} text={audits === 0 ? '—' : undefined} note={audits === 0 ? 'No audit yet' : `of ${audits} audits`} tone={auditsTone(s.auditPass, s.auditFail)} />
@@ -364,14 +362,14 @@ export const LineTvBoard: React.FC<{ stats: LineTvStats; mode: LineTvMode; curre
             </Row>
             <Row size={8} columns={equal(5)} className="ltv-narrow">
               {quantities}
-              <Tile icon="layers" label="In line (input − output)" value={wip} hue="slate" note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
-              <Tile icon="balance" label="Order balance" value={minus(s.orderQty, s.outputQty)} hue="indigo" note="Still to sew" />
+              <Tile icon="layers" label="In line (input − output)" value={wip} note={wip !== null && wip < 0 ? 'Input quantity needs updating' : undefined} />
+              <Tile icon="balance" label="Order balance" value={minus(s.orderQty, s.outputQty)} note="Still to sew" />
             </Row>
             <Row size={4.2} columns={equal(5)} className="ltv-slim">
-              <Tile icon="target" label="Day target" value={s.dayTarget} hue="indigo" onOpen={onTarget} />
-              <Tile icon="trend" label="Needed per hour" value={s.neededPerHour} hue="violet" tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
+              <Tile icon="target" label="Day target" value={s.dayTarget} onOpen={onTarget} />
+              <Tile icon="trend" label="Needed per hour" value={s.neededPerHour} tone={neededTone(s.neededPerHour, s.hours[0]?.target ?? null)} />
               <Tile icon="flag" label="Expected today" value={s.expectedDayOutput} tone={outputTone(s.expectedDayOutput, s.dayTarget)} />
-              <Tile icon="check" label="Checked by QC" value={s.checkedPcs} hue="slate" />
+              <Tile icon="check" label="Checked by QC" value={s.checkedPcs} />
               {stoppage}
             </Row>
             <Row size={22.6} columns="minmax(0, 9fr) minmax(0, 11fr)">

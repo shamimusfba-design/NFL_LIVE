@@ -5,8 +5,8 @@ import { isClientDemoSession } from '../data/clientDemo';
 import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
 import { BoardData, FloorFigures, passTone, share, weekName } from '../services/floorFigures';
-import { HourChart, Row, Tile } from './LineTv';
-import { Donut, Gauge } from './LineTvCharts';
+import { HourChart, Name, Row, Tile } from './LineTv';
+import { Donut, Fit, Gauge, digitsWide } from './LineTvCharts';
 import { News, NewsTicker } from './LineTvTicker';
 import { NflLogo } from './NflLogo';
 import { DHU_LIMIT, OQL_LIMIT, Tone, dhuTone, dhuZones, effVerdict, effZones, itemTone, nptItemTone, num, oqlTone, oqlZones, outputTone, pc, pc1, pc2, perfTone, perfZones, verdictOf } from './lineTvTones';
@@ -106,9 +106,9 @@ const FactoryRow: React.FC<{ factory: NonNullable<BoardData['factory']>; at: Lay
         <Tile key={d.name} label={d.name} value={d.units > 0 ? d.output : null} tone={d.output > 0 ? outputTone(d.output, d.target) : ''} onOpen={d.onOpen}
           note={d.units > 0 ? `of ${num(d.target)}, ${pc(0)(share(d.output, d.target))}` : 'No target set'} />
       ))}
-      <Tile label="Factory QC pass" value={pass} format={pc1} tone={passTone(pass)} note={f.checked > 0 ? `${num(f.passed)} of ${num(f.checked)}` : 'No entry yet'} />
-      <Tile label="Factory DHU" value={dhu} format={pc2} tone={dhuTone(dhu)} note={f.checked > 0 ? `${num(f.defects)} defects` : 'No entry yet'} />
-      <Tile label="Factory OQL" value={oql} format={pc2} tone={oqlTone(oql)} note={f.auditChecked > 0 ? `${num(f.auditDefective)} of ${num(f.auditChecked)} audited` : 'No audit yet'} />
+      <Tile icon="check" label="Factory QC pass" value={pass} format={pc1} tone={passTone(pass)} note={f.checked > 0 ? `${num(f.passed)} of ${num(f.checked)}` : 'No entry yet'} />
+      <Tile icon="layers" label="Factory DHU" value={dhu} format={pc2} tone={dhuTone(dhu)} note={f.checked > 0 ? `${num(f.defects)} defects` : 'No entry yet'} />
+      <Tile icon="layers" label="Factory OQL" value={oql} format={pc2} tone={oqlTone(oql)} note={f.auditChecked > 0 ? `${num(f.auditDefective)} of ${num(f.auditChecked)} audited` : 'No audit yet'} />
     </Row>
   );
 };
@@ -199,7 +199,7 @@ export const OqlGauge: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data:
 );
 
 export const NptTile: React.FC<{ data: BoardData; f: FloorFigures }> = ({ data: { incidents }, f: { lost, stopped, workMinutes } }) => (
-  <Tile label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'}
+  <Tile icon="clock" label="NPT" value={lost} format={v => `${num(v)} min`} tone={stopped.length > 0 ? 'bad' : lost === 0 ? '' : nptItemTone(share(lost, workMinutes)) || 'warn'}
     note={stopped.length > 0 ? `${stopped.length} stopped now` : lost === 0 ? 'None entered' : `${incidents.length} ${incidents.length === 1 ? 'stoppage' : 'stoppages'}`} />
 );
 
@@ -218,15 +218,18 @@ export const NptPanel: React.FC<{ f: FloorFigures }> = ({ f: { causes, lost } })
 
 export const DefectList: React.FC<{ defects: BoardData['topDefects'] }> = ({ defects }) => {
   const most = Math.max(1, ...defects.map(d => d.count));
+  // The figures get the width they need, so a busy day's "1,020" never runs into the rate beside it.
+  const widest = (texts: string[]) => Math.max(3, ...texts.map(digitsWide));
+  const widths = { ['--count' as any]: widest(defects.map(d => num(d.count))), ['--rate' as any]: widest(defects.map(d => pc2(d.dhu))) };
   return (
-    <div className="ltv-list">
+    <div className="ltv-list fov-defects" style={widths}>
       <h2>Top 5 defects</h2>
       <div className="ltv-line ltv-line-head"><i /><em>Defect</em><b>Defects</b><b>DHU</b></div>
       {defects.length === 0 ? <p>No defects entered yet.</p> : (
         <ol>{defects.slice(0, 5).map((d, i) => (
           <li key={d.defect} className="ltv-line">
             <u className={`ltv-${itemTone(d.dhu)}`} style={{ width: `${(d.count / most) * 100}%` }} />
-            <i className={`ltv-${itemTone(d.dhu)}`}>{i + 1}</i><em>{d.defect}</em><b>{num(d.count)}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhu)}`}>{pc2(d.dhu)}</span></b>
+            <i className={`ltv-${itemTone(d.dhu)}`}>{i + 1}</i><Name text={d.defect} room={22} /><b>{num(d.count)}</b><b><span className={`ltv-pill ltv-${itemTone(d.dhu)}`}>{pc2(d.dhu)}</span></b>
           </li>
         ))}</ol>
       )}
@@ -237,7 +240,7 @@ export const DefectList: React.FC<{ defects: BoardData['topDefects'] }> = ({ def
 /** Up to five lines worth going to, with the reason. Choosing one opens it. */
 export const FocusList: React.FC<{ title: string; empty: string; items: Array<{ id: string; name: string; what: string; value: string; tone: Tone; onOpen: () => void }> }> = ({ title, empty, items }) => (
   <div className="ltv-list fov-focus">
-    <h2>{title}</h2>
+    <h2 className={title.length > 30 ? 'fov-longer' : undefined}>{title}</h2>
     {items.length === 0 ? <p>{empty}</p> : (
       <ol>{items.slice(0, 5).map(x => (
         <li key={x.id}><button type="button" onClick={x.onOpen}><strong className={`ltv-${x.tone || 'slate'}`}>{x.name}</strong><em>{x.what}</em><b>{x.value}</b></button></li>
@@ -259,8 +262,8 @@ export const Flow: React.FC<{ title: string; steps: Step[] }> = ({ title, steps 
         const tone = s.output > 0 && s.target > 0 ? outputTone(s.output, s.target) : 'slate';
         return (
           <React.Fragment key={s.name}>
-            {before && <div className="fov-gap"><b>{num(Math.abs(waiting))}</b><small>{waiting >= 0 ? `waiting for ${s.name.toLowerCase()}` : `more than ${before.name.toLowerCase()}`}</small><i /></div>}
-            <div className={`fov-step ltv-${tone}`}><span>{s.name}</span><b>{num(s.output)}</b><small>{s.target > 0 ? `of ${num(s.target)}, ${pc(0)(share(s.output, s.target))}` : 'No target set'}</small></div>
+            {before && <div className="fov-gap"><b><Fit text={num(Math.abs(waiting))} room={4.6} /></b><small>{waiting >= 0 ? `waiting for ${s.name.toLowerCase()}` : `more than ${before.name.toLowerCase()}`}</small><i /></div>}
+            <div className={`fov-step ltv-${tone}`}><span>{s.name}</span><b><Fit text={num(s.output)} room={4.6} /></b><small>{s.target > 0 ? `of ${num(s.target)}, ${pc(0)(share(s.output, s.target))}` : 'No target set'}</small></div>
           </React.Fragment>
         );
       })}

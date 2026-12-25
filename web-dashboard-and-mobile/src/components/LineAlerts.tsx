@@ -138,7 +138,7 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
 
   if (writing) {
     return (
-      <div role="dialog" aria-label={`Comments, ${nameOf(writing)}`} className="fixed inset-x-2 top-2 z-[85] mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-xl bg-white p-3 text-slate-900 shadow-2xl ring-2 ring-[#0A2558] md:bottom-4 md:left-auto md:right-4 md:top-auto md:mx-0 md:w-[420px]">
+      <div role="dialog" aria-label={`Comments, ${nameOf(writing)}`} className="fixed inset-x-2 top-2 z-[85] mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-xl bg-white p-3 text-slate-900 shadow-2xl ring-2 ring-nfl-mark md:bottom-4 md:left-auto md:right-4 md:top-auto md:mx-0 md:w-[420px]">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-lg font-black leading-tight">{nameOf(writing)}</p>
@@ -175,19 +175,19 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
         <button type="button" disabled={!onOpenList} onClick={onOpenList} className="min-h-[44px] w-full rounded-xl bg-red-900 px-4 text-sm font-black text-white shadow-2xl">{shown.length - 2} more</button>
       )}
       {talks.slice(0, shown.length > 0 ? 1 : 2).map(({ alert, comment }) => (
-        <div key={comment.id} className="rounded-xl bg-[#0A2558] p-3 text-white shadow-2xl ring-2 ring-white/70">
+        <div key={comment.id} className="rounded-xl bg-nfl-nav p-3 text-white shadow-2xl ring-2 ring-white/70">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-blue-100">New comment, {alert.floor}, {formatCommentAgo(comment.createdMillis)}</p>
               <p className="text-base font-black leading-tight">{nameOf(alert)}</p>
               <p className="mt-1 line-clamp-3 break-words text-sm font-semibold"><b className="font-black">{comment.authorName}, {resolveCommentDesignation(comment)}:</b> {comment.text}</p>
             </div>
-            <button type="button" aria-label="Close" onClick={() => markRead(alert.key)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-white/15 text-lg font-black">✕</button>
+            <button type="button" aria-label="Close" onClick={() => markRead(alert.key)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[#ffffff26] text-lg font-black">✕</button>
           </div>
-          <button type="button" onClick={() => write(alert)} className="mt-2 min-h-[44px] w-full rounded-lg bg-white px-3 text-sm font-black text-[#0A2558]">Read and reply</button>
+          <button type="button" onClick={() => write(alert)} className="mt-2 min-h-[44px] w-full rounded-lg bg-white px-3 text-sm font-black text-nfl-heading">Read and reply</button>
         </div>
       ))}
-      {!ready && shown.length > 0 && <p className="rounded-xl bg-amber-300 p-2 text-center text-sm font-black text-slate-900">The alarm sound is off. Touch the page once to turn it on.</p>}
+      {!ready && shown.length > 0 && <p className="rounded-xl border border-amber-300 bg-amber-50 p-2 text-center text-sm font-black text-amber-950">The alarm sound is off. Touch the page once to turn it on.</p>}
     </div>
   );
 };
@@ -274,7 +274,7 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
           <h2 className="text-xl font-black">My alerts</h2>
           <div className="flex gap-2">
             <button type="button" onClick={onQuickEntry} className="min-h-[44px] rounded-xl bg-blue-700 px-4 text-sm font-black text-white">Quick entry</button>
-            <button type="button" onClick={onDashboard} className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-black text-white">Dashboard</button>
+            <button type="button" onClick={onDashboard} className="min-h-[44px] rounded-xl bg-nfl-nav px-4 text-sm font-black text-white">Dashboard</button>
           </div>
         </div>
 
@@ -283,7 +283,7 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
         </p>
         {duties.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className={`rounded-lg px-3 py-2 text-sm font-black ${ready ? 'bg-emerald-800 text-white' : 'bg-amber-300 text-slate-900'}`}>{ready ? 'Alarm sound is on' : 'Touch the page once to turn the alarm sound on'}</span>
+            <span className={`rounded-lg px-3 py-2 text-sm font-black ${ready ? 'bg-emerald-800 text-white' : 'border border-amber-300 bg-amber-50 text-amber-950'}`}>{ready ? 'Alarm sound is on' : 'Touch the page once to turn the alarm sound on'}</span>
             {canStayOn && (
               <label className="flex min-h-[44px] items-center gap-2 rounded-lg bg-white px-3 text-sm font-black">
                 <input type="checkbox" checked={screenOn} onChange={e => setScreenOn(e.target.checked)} className="h-5 w-5" />
@@ -293,7 +293,7 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
           </div>
         )}
         {duties.length > 0 && <p className="mt-2 text-sm font-semibold text-slate-700">Alerts come only while the app is open on the screen. A locked phone gets none.</p>}
-        {problem && <p role="status" className="mt-3 rounded-xl bg-amber-300 p-3 text-sm font-black">{problem}</p>}
+        {problem && <p role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 p-3 text-sm font-black">{problem}</p>}
 
         {loading && mine.length === 0 && !problem ? <p className="mt-4 rounded-xl bg-white p-4 text-base font-bold">Loading today's alerts</p>
           : mine.length === 0 && duties.length > 0 && !problem && <p className="mt-4 rounded-xl bg-white p-4 text-base font-bold">No problem on your lines now.</p>}
