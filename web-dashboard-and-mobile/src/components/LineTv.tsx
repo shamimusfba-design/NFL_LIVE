@@ -84,8 +84,8 @@ function columnsFor(mode: LineTvMode, effTone: (v: number | null) => Tone): { pr
   const rates: Column[] = [
     { label: 'DHU in line', cell: h => pc2(h.dhuPct.INLINE), total: s => pc2(s.stations.INLINE.todayDhuPct), tone: h => dhuTone(h.dhuPct.INLINE), totalTone: s => dhuTone(s.stations.INLINE.todayDhuPct) },
     { label: 'DHU end line', cell: h => pc2(h.dhuPct.END), total: s => pc2(s.stations.END.todayDhuPct), tone: h => dhuTone(h.dhuPct.END), totalTone: s => dhuTone(s.stations.END.todayDhuPct) },
-    { label: 'OQL', cell: h => pc2(h.oqlPct), total: s => pc2(s.todayOqlPct), tone: h => (h.audit?.result === 'FAIL' ? 'bad' : oqlTone(h.oqlPct)), totalTone: s => oqlTone(s.todayOqlPct) },
-    { label: 'OQL audit', cell: h => (h.audit ? (h.audit.result === 'PASS' ? 'Pass' : 'Fail') : '—'), total: s => (s.auditPass + s.auditFail > 0 ? `${s.auditPass}P ${s.auditFail}F` : '—'), tone: h => auditTone(h.audit?.result ?? null), totalTone: s => auditsTone(s.auditPass, s.auditFail) }
+    { label: 'Audit OQL', cell: h => pc2(h.oqlPct), total: s => pc2(s.todayOqlPct), tone: h => (h.audit?.result === 'FAIL' ? 'bad' : oqlTone(h.oqlPct)), totalTone: s => oqlTone(s.todayOqlPct) },
+    { label: 'Audit pass / fail', cell: h => (h.audit ? (h.audit.result === 'PASS' ? 'Pass' : 'Fail') : '—'), total: s => (s.auditPass + s.auditFail > 0 ? `${s.auditPass}P ${s.auditFail}F` : '—'), tone: h => auditTone(h.audit?.result ?? null), totalTone: s => auditsTone(s.auditPass, s.auditFail) }
   ];
   const repair: Column[] = [
     { label: 'Defect sent', cell: h => num(h.defectSent), total: s => num(s.defectSent) },

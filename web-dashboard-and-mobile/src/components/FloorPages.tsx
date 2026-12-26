@@ -91,7 +91,7 @@ export const QualityPage: React.FC<{ data: BoardData; brand: string }> = ({ data
             : <Tile icon="cross" label="Lines over limit" value={checkedLines.filter(l => (l.dhu ?? 0) > DHU_LIMIT).length} tone={checkedLines.some(l => (l.dhu ?? 0) > DHU_LIMIT) ? 'bad' : ''} note={`DHU over ${DHU_LIMIT}%`} />}
         </Row>
 
-        <LineBars size={2.9} title="DHU of every line, with its OQL and audits" mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} empty="No quality entry yet." rows={['DHU', 'OQL', 'Audit pass']}
+        <LineBars size={2.9} title="DHU of every line, with its audits" mark={DHU_LIMIT} markLabel={`DHU limit ${DHU_LIMIT}%`} empty="No quality entry yet." rows={['DHU', 'Audit OQL', 'Audit pass/fail']}
           bars={checkedLines.map(l => {
             const [pass, fail] = [l.auditPassCount || 0, l.auditFailCount || 0];
             return {
@@ -99,9 +99,9 @@ export const QualityPage: React.FC<{ data: BoardData; brand: string }> = ({ data
               figures: [
                 { text: pc1(l.dhu), tone: dhuTone(l.dhu) },
                 { text: pc1(l.todayOqlPct), tone: oqlTone(l.todayOqlPct) },
-                { text: pass + fail > 0 ? `${pass}/${pass + fail}` : '—', tone: auditsTone(pass, fail) }
+                { text: pass + fail > 0 ? `${pass}/${fail}` : '—', tone: auditsTone(pass, fail) }
               ],
-              title: `${l.lineId}: DHU ${pc2(l.dhu)}, OQL ${pc2(l.todayOqlPct)}, ${pass} of ${pass + fail} audits passed`,
+              title: `${l.lineId}: DHU ${pc2(l.dhu)}, audit OQL ${pc2(l.todayOqlPct)}, audits: ${pass} pass, ${fail} fail`,
               onOpen: () => onOpenLine(l)
             };
           })} />
