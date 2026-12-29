@@ -4,6 +4,7 @@ import type {
 } from '../types';
 import { jobInHour, PlannedJob, planJob, setupFromJobs } from '../services/lineJobs';
 import { alertKeyOf, isFailedAudit, TAKEN_TEXT } from '../services/lineAlerts';
+import { OperatorList, listOf } from '../services/operatorList';
 import { monthlyKey } from '../services/firebaseLiveSync';
 import { designationFields } from './designations';
 import { generateRecentIsoWeeks, hourOptionsForLine, isDepartmentFloor, isFinishingUnit, lineDisplayName, lineShiftType, normalHours, parseSlotHours24, SEWING_FLOORS } from './masterData';
@@ -45,6 +46,10 @@ const ITEMS: Array<{ item: string; smv: number; operators: number; helpers: numb
 const DEFECTS = ['Broken Stitch', 'Skip Stitch', 'Open Seam', 'Uncut Thread', 'Part Up Down / Uneven', 'Pleat', 'Puckering / Roping', 'Dirty Spot', 'Oil Spot', 'Rawedge'];
 const OPERATORS = ['Shirin Akter', 'Rubina Begum', 'Jahanara Khatun', 'Moushumi Akter', 'Selina Parvin', 'Kohinur Begum', 'Sohel Rana', 'Nazma Akter', 'Taslima Khatun', 'Rokeya Begum', 'Alamin Hossain', 'Parul Akter'];
 const PROCESSES = ['Neck join', 'Side seam', 'Sleeve join', 'Bottom hem', 'Shoulder join', 'Cuff attach', 'Label attach', 'Zipper attach'];
+
+const demoOperatorId = (no: number) => String(810001 + no);
+/** The made-up operators with their IDs */
+export const demoOperators = (): OperatorList => listOf(OPERATORS.map((name, i) => ({ id: demoOperatorId(i), name, process: PROCESSES[i % PROCESSES.length] })));
 
 const PEOPLE: Array<[name: string, designation: string, floor: string]> = [
   ['Mahbub Alam', 'GM (Production)', 'SEW_1'], ['Farzana Haque', 'GM (Quality)', 'SEW_1'], ['Tanvir Ahmed', 'IEM', 'SEW_1'],
@@ -137,7 +142,8 @@ export function demoRecords(lines: LineMasterItem[], todayIso: string, now = Dat
     const crew = Math.floor(dice(`crew ${line.id}`)() * OPERATORS.length);
     const people: DefectiveOperatorItem[] = Array.from(found).slice(0, 3).map(([defectType, count]) => {
       const who = Math.floor(r() * r() * 6);
-      return { name: OPERATORS[(crew + who) % OPERATORS.length], process: PROCESSES[(crew + who) % PROCESSES.length], defects: count, defectType };
+      const no = (crew + who) % OPERATORS.length;
+      return { employeeId: demoOperatorId(no), name: OPERATORS[no], process: PROCESSES[(crew + who) % PROCESSES.length], defects: count, defectType };
     });
     const sent = kind === 'END' ? Math.round(defective * 0.8) : 0;
     const spots = kind === 'END' ? defective - sent : 0;

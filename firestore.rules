@@ -474,6 +474,16 @@ service cloud.firestore {
         || (isApprovedCaller() && resource.data.get('authorId', '') == boundEmployeeId());
     }
 
+    // Everybody in the factory with their ID, as one text in one document: the entry pages put the name to a typed ID.
+    // Everyone approved reads it; only Admin and IE change it.
+    match /operator_list/{docId} {
+      allow get: if isApprovedCaller() || isOwner();
+      allow create, update: if docId == 'all'
+        && (isAdmin() || (isApprovedCaller() && callerRole() == 'IE'))
+        && request.resource.data.get('people', null) is string;
+      allow list, delete: if false;
+    }
+
     // Shared app settings. For now: the demo-data switch. Everyone approved reads it; only the Admin changes it.
     match /app_settings/{docId} {
       allow read: if isApprovedCaller();

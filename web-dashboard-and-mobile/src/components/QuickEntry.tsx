@@ -11,6 +11,7 @@ import {
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
 import { deviceKey } from '../services/demoMode';
+import { OperatorList, idKey, isUnknownId, personOf, withId, asInList } from '../services/operatorList';
 import { PlannedJob, expectedJobAt, jobInHour, jobsOf, sameJob, withInput } from '../services/lineJobs';
 
 type Job = 'OUTPUT' | 'IRON' | 'PACK' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
@@ -55,6 +56,8 @@ interface QuickEntryProps {
   onSaveNpt: (incident: NewIncident, minutes: number | null) => void;
   onResolveNpt: (id: string, by: string, note: string) => void;
   onOpenTarget: () => void;
+  /** The factory's manpower list, for the names of the operators */
+  staff: OperatorList;
   readOnlyDemo: boolean;
   /** Entries the server refused, so the page must not say they were saved */
   refused?: string[];
@@ -218,13 +221,16 @@ interface QualityFormProps {
   /** Defect names in the order this line uses them most */
   defectNames: string[];
   operators: DefectiveOperatorItem[];
+  /** Everybody in the factory with their ID. Empty as long as nobody has loaded the list. */
+  staff: OperatorList;
   onSave: (values: Pick<NewQuality, 'checkedGarments' | 'defectiveGarments' | 'defects' | 'totalDefects' | 'defectiveOperators' | 'defectSent' | 'defectReceived' | 'spotSent' | 'spotReceived' | 'auditResult' | 'lotSize'>) => void;
 }
 
-const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
-const personKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
+const nobody = (defectType: string): OperatorDraft => ({ defectType, employeeId: '', name: '', process: '', defects: '' });
+const nameKey = (o: { name: string; process: string }) => `${o.name}|${o.process}`.trim().toLowerCase();
+const personKey = (o: { employeeId?: string; name: string; process: string }) => (o.employeeId ? `${idKey(o.employeeId)}|${nameKey(o)}` : nameKey(o));
 
-const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, defectNames, operators, onSave }) => {
+const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, defectNames, operators, staff, onSave }) => {
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
@@ -243,7 +249,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   const totalDefects = Object.values(counts).reduce((a, c) => a + c, 0);
   const shownDefects = showAll ? defectNames : defectNames.filter((d, i) => i < COMMON_DEFECTS || d in counts);
   /** A defect that is taken away leaves its typed operators, and they ask for the right defect. */
-  const freeOperators = (name: string) => setPeople(prev => prev.filter(p => p.defectType !== name || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
+  const freeOperators = (name: string) => setPeople(prev => prev.filter(p => p.defectType !== name || p.employeeId || p.name.trim() || p.process.trim()).map(p => (p.defectType === name ? { ...p, defectType: '' } : p)));
   const setCount = (name: string, count: number) => {
     setProblem(null);
     setCounts(prev => ({ ...prev, [name]: count }));
@@ -265,12 +271,17 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   };
   const tapped = Object.keys(counts).filter(d => counts[d] > 0);
   /** People of this line's latest entries, to choose with one tap */
-  const recent = useMemo(() => Array.from(new Map([...operators].reverse().map(o => [personKey(o), o])).values()).reverse(), [operators]);
+  const recent = useMemo(() => {
+    const all = Array.from(new Map([...operators].reverse().map(o => [personKey(o), o])).values()).reverse();
+    // An entry from before the IDs is not offered beside the same person with an ID.
+    return all.filter(o => o.employeeId || !all.some(x => x.employeeId && nameKey(x) === nameKey(o)));
+  }, [operators]);
+  const numbersOnly = useMemo(() => [...staff.keys()].every(id => /^\d+$/.test(id)), [staff]);
   const choose = (type: string, who: DefectiveOperatorItem) => {
     setProblem(null);
     setPeople(prev => {
-      const filled = { ...nobody(type), name: who.name, process: who.process };
-      const empty = prev.findIndex(p => p.defectType === type && !p.name.trim() && !p.process.trim());
+      const filled = { ...nobody(type), employeeId: who.employeeId || '', name: who.name, process: who.process };
+      const empty = prev.findIndex(p => p.defectType === type && !p.employeeId && !p.name.trim() && !p.process.trim());
       return empty < 0 ? [...prev, filled] : prev.map((p, n) => (n === empty ? { ...filled, defects: p.defects } : p));
     });
   };
@@ -278,6 +289,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
     setProblem(null);
     setPeople(prev => prev.map((p, n) => {
       if (n !== i) return p;
+      if (key === 'employeeId') return withId(p, value, staff, operators);
       // The same person usually sews the same process, so it is filled in from the last entry.
       const known = key === 'name' && !p.process ? operators.find(o => o.name.toLowerCase() === value.trim().toLowerCase()) : undefined;
       return { ...p, [key]: value, ...(known ? { process: known.process } : {}) };
@@ -286,6 +298,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const named = asInList(people, staff);
     const wrong =
       // An audit from before this box existed can be corrected without it.
       kind === 'AUDIT' && !whole(lot) && (!saved || saved.lotSize) ? 'Enter the lot size: how many pieces the lot has.'
@@ -295,7 +308,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
         : totalDefects < bad ? 'Enter at least one defect for each defective piece.'
         : bad === 0 && totalDefects > 0 ? 'Defects are entered but defective pieces is 0. Correct one of them.'
-        : problemWithOperators(people, counts);
+        : problemWithOperators(named, counts);
     setProblem(wrong);
     if (wrong) return;
     const moved = (v: string) => (kind === 'END' ? whole(v) ?? 0 : 0);
@@ -304,7 +317,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
       defectiveGarments: bad!,
       defects: Object.entries(counts).filter(([, c]) => c > 0).map(([defectType, count]) => ({ defectType, count })),
       totalDefects,
-      defectiveOperators: toOperators(people, counts),
+      defectiveOperators: toOperators(named, counts),
       defectSent: moved(moves.defectSent),
       defectReceived: moved(moves.defectReceived),
       spotSent: moved(moves.spotSent),
@@ -317,9 +330,22 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
     const at = p.defectType ? ` of ${p.defectType}` : '';
     // An empty box takes what the others left, so one operator needs no number.
     const left = p.defectType ? defectsLeft(p.defectType, counts, people) : 0;
+    const withIds = staff.size > 0 || Boolean(p.employeeId);
+    const known = personOf(staff, p.employeeId);
+    const unknown = !p.name.trim() && isUnknownId(staff, p.employeeId);
+    const nameBox = (place: string) => <input list="qe-names" aria-label={`Operator name${at}`} placeholder="Operator name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} ${place}`} />;
     return (
-      <div key={i} className="grid grid-cols-[1fr_64px_44px] gap-2 sm:grid-cols-[1fr_1fr_64px_44px]">
-        <input list="qe-names" aria-label={`Operator name${at}`} placeholder="Operator name" value={p.name} onChange={e => setPerson(i, 'name', e.target.value)} className={`${textInput} col-span-3 sm:col-span-1`} />
+      <div key={i} className={`grid grid-cols-[1fr_64px_44px] gap-2 ${withIds ? 'sm:grid-cols-[7rem_1fr_1fr_64px_44px]' : 'sm:grid-cols-[1fr_1fr_64px_44px]'}`}>
+        {withIds && (
+          <div className="col-span-3 grid grid-cols-[7rem_1fr] gap-2 sm:contents">
+            <input inputMode={numbersOnly ? 'numeric' : 'text'} autoComplete="off" maxLength={30} aria-label={`Operator ID${at}`} placeholder="ID no" value={p.employeeId} onChange={e => setPerson(i, 'employeeId', e.target.value)} className={textInput} />
+            {known
+              ? <output aria-label={`Operator name${at}`} className="flex min-h-[48px] min-w-0 items-center break-words rounded-xl border-2 border-emerald-700 bg-emerald-50 px-3 text-base font-black leading-tight text-emerald-900">{known.name}</output>
+              : nameBox('')}
+          </div>
+        )}
+        {!withIds && nameBox('col-span-3 sm:col-span-1')}
+        {unknown && <p role="status" className="col-span-3 text-sm font-bold text-amber-900 sm:order-last sm:col-span-5">ID {p.employeeId} is not in the operator list. Check it, or type the name.</p>}
         <input list="qe-processes" aria-label={`Process${at}`} placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
         <input inputMode="numeric" aria-label={`Quantity${at}`} placeholder={left > 0 ? String(left) : 'Qty'} value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
         <button type="button" aria-label={`Remove operator${at}`} onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
@@ -402,7 +428,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
                   <div className="space-y-3 p-3">
                     {offers.length > 0 && (
                       <div className="flex flex-wrap gap-2" role="group" aria-label={`Choose the operator of ${type}`}>
-                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}, {o.process}</button>)}
+                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}{o.employeeId ? ` (${o.employeeId})` : ''}, {o.process}</button>)}
                       </div>
                     )}
                     {people.map((p, i) => p.defectType === type && personRow(p, i))}
@@ -502,7 +528,7 @@ const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: In
 
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, staff, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const openLines = useMemo(() => lines.filter(l =>
@@ -847,7 +873,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
             )}
 
             {!closedHour && hasDefects && (
-              <QualityForm key={formKey} view={view} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators}
+              <QualityForm key={formKey} view={view} kind={kind} saved={record as QualityEntryRecord | undefined} output={outputIn(hour)?.outputQty ?? null} defectNames={defectNames} operators={operators} staff={staff}
                 onSave={v => {
                   const entry: NewQuality = { ...base(), ...v, isConfirmedZero: v.defectiveGarments === 0, entryType: kind === 'END' ? 'DHU' : kind };
                   void saveSafely({ qualities: record ? [] : [entry] }, () => {

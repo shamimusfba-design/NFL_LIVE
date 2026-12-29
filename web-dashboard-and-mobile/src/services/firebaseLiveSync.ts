@@ -30,6 +30,7 @@ import {
   getDocsFromServer,
   writeBatch,
   onSnapshot,
+  runTransaction,
   query,
   orderBy,
   limit,
@@ -58,6 +59,7 @@ import { ManyReads, follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevi
 import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
 import { jobsOf, sameJob } from './lineJobs';
 import { needsAlert } from './lineAlerts';
+import { LARGEST_LIST, OperatorList, listFromText, listToText } from './operatorList';
 import { DEMO_MODE } from './demoMode';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
@@ -809,6 +811,7 @@ function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
     defectiveOperators: Array.isArray(counts.defectiveOperators)
       ? counts.defectiveOperators.map((o: any) => ({
           name: String(o.name || ''),
+          ...(o.employeeId ? { employeeId: String(o.employeeId) } : {}),
           process: String(o.process || ''),
           defects: Number(o.defects || 0),
           ...(o.defectType ? { defectType: String(o.defectType) } : {})
@@ -1885,6 +1888,52 @@ export async function pushFloorManpowerToCloud(e: FloorManpowerRecord): Promise<
   } catch (err) {
     console.warn('pushFloorManpowerToCloud error:', err);
     return false;
+  }
+}
+
+const operatorListDoc = (db: Firestore) => doc(db, 'operator_list', 'all');
+
+/** The names of all operators. One read of the free limit, however many people there are; without a connection the names of last time. */
+export function followOperatorList(onList: (list: OperatorList) => void, onProblem?: (text: string) => void): () => void {
+  const db = getDb();
+  if (!db) return () => {};
+  return onSnapshot(operatorListDoc(db), snap => {
+    // Nothing on this device yet is not the same as an empty list.
+    if (!snap.exists() && snap.metadata.fromCache) return onProblem?.('The list is not on this device yet, and the cloud does not answer. It comes by itself when the connection is back.');
+    onList(listFromText(String(snap.data()?.people || '')));
+  }, err => {
+    console.warn('followOperatorList error:', err);
+    onProblem?.(operatorListProblem(err));
+  });
+}
+
+const operatorListProblem = (err: unknown): string => {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === 'permission-denied') return 'The database does not allow this account to use the operator list.';
+  if (isLimitError(err)) return "Today's free cloud limit is used up.";
+  return 'No answer from the cloud. Check the internet and try again.';
+};
+
+/**
+ * Changes the list as it is in the cloud at that moment, so two people working on it do not undo each other.
+ * Gives back why it was not saved, or null.
+ */
+export async function changeOperatorList(change: (list: OperatorList) => OperatorList, by: string): Promise<string | null> {
+  const db = getDb();
+  if (!db) return 'The cloud is not available. Check the internet and try again.';
+  if (!navigator.onLine) return 'There is no internet connection. Try again when it is back.';
+  try {
+    return await runTransaction(db, async t => {
+      const snap = await t.get(operatorListDoc(db));
+      const list = change(listFromText(String(snap.data()?.people || '')));
+      const people = listToText(list);
+      if (new TextEncoder().encode(people).length > LARGEST_LIST) return 'The list is too long for one record. Leave out people who have left the factory.';
+      t.set(operatorListDoc(db), { people, count: list.size, updatedBy: by, updatedAtMillis: Date.now() });
+      return null;
+    });
+  } catch (err) {
+    console.warn('changeOperatorList error:', err);
+    return operatorListProblem(err);
   }
 }
 

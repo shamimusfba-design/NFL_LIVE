@@ -385,4 +385,26 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
       })
     );
   });
+
+  test('6. Operator list: approved people read it, only Admin and IE change it', async () => {
+    await seedIdentity('1015198', 'uid_admin', 'ADMIN', 'All Floor');
+    await seedIdentity('2001', 'uid_ie', 'IE', 'Sew-2');
+    await seedIdentity('2002', 'uid_quality', 'QUALITY_REPORTER', 'Sew-2');
+    await seedIdentity('2003', 'uid_new_ie', 'IE', 'Sew-2', 'PENDING_APPROVAL');
+    const dbOf = uid => testEnv.authenticatedContext(uid).firestore();
+    const list = { people: '1001\tTest Person\tNeck join', count: 1, updatedBy: 'Test', updatedAtMillis: Date.now() };
+    const all = db => doc(db, 'operator_list', 'all');
+
+    await assertSucceeds(setDoc(all(dbOf('uid_admin')), list));
+    await assertSucceeds(setDoc(all(dbOf('uid_ie')), list));
+    await assertSucceeds(getDoc(all(dbOf('uid_quality'))));
+
+    await assertFails(setDoc(all(dbOf('uid_quality')), list));
+    await assertFails(setDoc(all(dbOf('uid_new_ie')), list));
+    await assertFails(getDoc(all(dbOf('uid_new_ie'))));
+    await assertFails(getDoc(all(testEnv.unauthenticatedContext().firestore())));
+    await assertFails(setDoc(all(dbOf('uid_admin')), { people: 5 }));
+    await assertFails(setDoc(doc(dbOf('uid_admin'), 'operator_list', 'other'), list));
+    await assertFails(deleteDoc(all(dbOf('uid_admin'))));
+  });
 });

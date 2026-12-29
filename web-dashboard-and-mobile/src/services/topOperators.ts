@@ -1,4 +1,5 @@
-import { QualityEntryRecord } from '../types';
+import { DefectiveOperatorItem, QualityEntryRecord } from '../types';
+import { idKey } from './operatorList';
 
 /** One operator with the defects found in their work */
 export interface OperatorFigures {
@@ -18,6 +19,12 @@ export interface OperatorFigures {
  */
 export function topOperators(checks: QualityEntryRecord[]): OperatorFigures[] {
   const checked = new Map<string, number>();
+  // The ID tells two people of one name apart. An entry without an ID still counts for the one person of that name.
+  const nameKey = (lineId: string, o: DefectiveOperatorItem) => `${lineId}|${o.name}|${o.process}`.toLowerCase().replace(/\s+/g, ' ');
+  const idsOf = new Map<string, Set<string>>();
+  checks.forEach(q => (q.defectiveOperators || []).forEach(o => {
+    if (o.employeeId) idsOf.set(nameKey(q.lineId, o), (idsOf.get(nameKey(q.lineId, o)) || new Set()).add(idKey(o.employeeId)));
+  }));
   const people = new Map<string, OperatorFigures & { types: Map<string, number> }>();
   checks.forEach(q => {
     checked.set(q.lineId, (checked.get(q.lineId) || 0) + (q.checkedGarments || 0));
@@ -26,8 +33,9 @@ export function topOperators(checks: QualityEntryRecord[]): OperatorFigures[] {
     const onlyKind = kinds.length === 1 ? kinds[0].defectType : undefined;
     (q.defectiveOperators || []).forEach(o => {
       if (!o.name || !(o.defects > 0)) return;
-      // Without an ID on the form, the same name on the same process of a line is taken as the same person.
-      const key = `${q.lineId}|${o.name}|${o.process}`.toLowerCase().replace(/\s+/g, ' ');
+      // The same name on the same process of a line is taken as the same person, unless the IDs say otherwise.
+      const byName = nameKey(q.lineId, o);
+      const key = o.employeeId && idsOf.get(byName)!.size > 1 ? `${byName}|${idKey(o.employeeId)}` : byName;
       const cur = people.get(key) || { name: o.name, process: o.process, lineId: q.lineId, made: [], defects: 0, dhuPct: 0, types: new Map<string, number>() };
       const type = o.defectType || onlyKind;
       if (type) cur.types.set(type, (cur.types.get(type) || 0) + o.defects);
