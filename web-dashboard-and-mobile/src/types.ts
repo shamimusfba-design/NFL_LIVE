@@ -199,6 +199,8 @@ export interface QualityEntryRecord {
   revision: number;
   isDemo?: boolean;
   auditResult?: 'PASS' | 'FAIL';
+  /** Audits only: how many pieces the lot had from which the sample was taken */
+  lotSize?: number;
   /** 'AUDIT' = hourly OQL audit, 'INLINE' = hourly in-line DHU check, 'DHU' (or missing) = hourly end-line DHU check. */
   entryType?: 'DHU' | 'AUDIT' | 'INLINE';
 }

@@ -104,12 +104,12 @@ export function exportSheets(all: ExportRecords, choice: ExportChoice): Sheet[] 
     },
     {
       name: 'Hourly quality',
-      columns: [DATE, ...plain('Floor', 'Line', 'Hour', 'Check', 'Checked', 'Defective', 'Defects', 'DHU %', 'Defective %', 'Audit result', 'Sent for sewing repair', 'Received from sewing', 'Sent for spot', 'Received from spot'), wide('Remarks', 28), wide('Entered by', 20), wide('Entered at', 18)],
+      columns: [DATE, ...plain('Floor', 'Line', 'Hour', 'Check', 'Checked', 'Defective', 'Defects', 'DHU %', 'Defective %', 'Audit result', 'Lot size', 'Sent for sewing repair', 'Received from sewing', 'Sent for spot', 'Received from spot'), wide('Remarks', 28), wide('Entered by', 20), wide('Entered at', 18)],
       rows: qualities.map(q => {
         const audit = qualityKindOf(q) === 'AUDIT';
         return [
           ...checkOf(q), q.checkedGarments, q.defectiveGarments, q.totalDefects, audit ? null : share(q.totalDefects, q.checkedGarments), share(q.defectiveGarments, q.checkedGarments),
-          audit ? auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) : null, q.defectSent || null, q.defectReceived || null, q.spotSent || null, q.spotReceived || null, q.remarks, q.reportedBy, timeOf(q.timestamp)
+          audit ? auditResultOf(q.checkedGarments, q.defectiveGarments, q.auditResult) : null, q.lotSize, q.defectSent || null, q.defectReceived || null, q.spotSent || null, q.spotReceived || null, q.remarks, q.reportedBy, timeOf(q.timestamp)
         ];
       })
     },

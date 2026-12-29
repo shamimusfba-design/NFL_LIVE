@@ -21,6 +21,7 @@ import {
 import { isClientDemoSession } from '../data/clientDemo';
 import { DEMO_MODE } from '../services/demoMode';
 import { WeeklyBsOqlChart } from './WeeklyBsOqlChart';
+import { CompanyReports } from './CompanyReports';
 import { ExportPanel } from './ExportPanel';
 import { ExportRecords } from '../services/exportData';
 import { downloadFile } from '../services/excelFile';
@@ -42,6 +43,8 @@ interface ReportsViewProps {
   incidents: IncidentRecord[];
   topDefects: Array<{ defect: string; count: number; dhu: number }>;
   currentUserRole?: UserRole;
+  /** Offered as "Prepared by" in the company's reports */
+  currentUserName?: string;
   canEditQuality?: (q: QualityEntryRecord) => boolean;
   onEditQuality?: (q: QualityEntryRecord) => void;
   onDeleteProduction?: (id: string, reason: string) => void;
@@ -63,6 +66,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   weeklyQuality = [],
   incidents,
   currentUserRole = 'ADMIN',
+  currentUserName = '',
   canEditQuality,
   onEditQuality,
   onDeleteProduction,
@@ -369,6 +373,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
         {/* Report Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-nfl-bg">
+          <CompanyReports lockedFloor={lockedFloor} loaded={exportRecords} userName={currentUserName} demo={isClientDemoSession() || DEMO_MODE} />
+
           <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession() || DEMO_MODE} />
 
           {/* Executive Summary Card */}
