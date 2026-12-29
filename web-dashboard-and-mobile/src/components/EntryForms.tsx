@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { OperatorList, isUnknownId, personOf, withId, asInList } from '../services/operatorList';
 import { OperatorDraft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
 import {
   LineMasterItem,
@@ -62,6 +63,8 @@ interface EntryFormsProps {
   allowedLines?: string[] | null;
   /** A floor-bound person can only use their own floor */
   lockedFloor?: PhysicalFloor | null;
+  /** The factory's manpower list, for the names of the operators */
+  staff: OperatorList;
   /** Target Setting is a page of its own */
   onOpenTargets: () => void;
   readOnlyDemo?: boolean;
@@ -86,6 +89,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   qualities = [],
   allowedLines = null,
   lockedFloor = null,
+  staff,
   onOpenTargets,
   readOnlyDemo = false,
   onClose
@@ -112,6 +116,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   // The hour is chosen by number (1st hr, 2nd hr...). The stored slot of each line is worked out from it.
   const [formHourNo, setFormHourNo] = useState(1);
   // The item / style of a line comes from today's Target Setting. Nothing is chosen from a made-up list.
+  const latestOperators = () => qualities.filter(q => q.lineId === formLine).sort((a, b) => b.timestamp - a.timestamp).flatMap(q => q.defectiveOperators || []);
   const styleOf = (lineId: string): string =>
     targets.find(t => t.lineId === lineId && t.date === formDate && (readOnlyDemo || !t.isDemo))?.styleNumber || '';
 
@@ -569,7 +574,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       .filter(([, count]) => count > 0)
       .map(([defectType, count]) => ({ defectType, count }));
 
-    const operatorProblem = problemWithOperators(badOperators, defectCounts);
+    const operatorProblem = problemWithOperators(asInList(badOperators, staff), defectCounts);
     if (operatorProblem) {
       setQaError(operatorProblem);
       return;
@@ -587,7 +592,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       defectiveGarments: numDefective,
       defects: defectsList,
       totalDefects,
-      defectiveOperators: toOperators(badOperators, defectCounts),
+      defectiveOperators: toOperators(asInList(badOperators, staff), defectCounts),
       defectSent: qaKind !== 'END' ? 0 : Number(sewSent) || 0,
       defectReceived: qaKind !== 'END' ? 0 : Number(sewRecv) || 0,
       spotSent: qaKind !== 'END' ? 0 : Number(spotSent) || 0,
@@ -1386,15 +1391,20 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                   {badOperators.map((o, i) => {
                     const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
                     const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';
+                    const withIds = staff.size > 0 || Boolean(o.employeeId);
+                    const known = personOf(staff, o.employeeId);
                     return (
-                      <div key={i} className="grid grid-cols-[1fr_5rem_auto] items-end gap-2 sm:grid-cols-[1.2fr_1.2fr_1.2fr_5rem_auto]">
-                        <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defect</span>
+                      <div key={i} className={`grid grid-cols-[1fr_5rem_auto] items-end gap-2 ${withIds ? 'sm:grid-cols-[7rem_1.2fr_1.2fr_5rem_auto]' : 'sm:grid-cols-[1.2fr_1.2fr_1.2fr_5rem_auto]'}`}>
+                        <label className={`col-span-3 ${withIds ? 'sm:col-span-5' : 'sm:col-span-1'}`}><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defect</span>
                           <select value={o.defectType || ''} onChange={e => change({ defectType: e.target.value })} className={field}>
                             <option value="">Choose the defect</option>
                             {Object.keys(defectCounts).filter(d => defectCounts[d] > 0 || d === o.defectType).map(d => <option key={d} value={d}>{d}</option>)}
                           </select></label>
-                        <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator name</span>
-                          <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} /></label>
+                        {withIds && <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Operator ID</span>
+                          <input type="text" autoComplete="off" maxLength={30} value={o.employeeId} onChange={e => change(withId(o, e.target.value, staff, latestOperators()))} className={field} /></label>}
+                        <label className="col-span-3 sm:col-span-1"><span className="mb-0.5 block text-[11px] font-bold text-slate-600">{!known && !o.name && isUnknownId(staff, o.employeeId) ? 'Not in the list. Name:' : 'Operator name'}</span>
+                          {known ? <output className={`${field} block break-words !border-emerald-700 !bg-emerald-50 !text-emerald-900`}>{known.name}</output>
+                            : <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} />}</label>
                         <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Process</span>
                           <input type="text" value={o.process} onChange={e => change({ process: e.target.value })} className={field} /></label>
                         <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defects</span>
@@ -1403,7 +1413,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                       </div>
                     );
                   })}
-                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { defectType: '', name: '', process: '', defects: '' }])} className="rounded-lg bg-nfl-nav px-3 py-2 text-xs font-black text-white hover:bg-nfl-action">
+                  <button type="button" onClick={() => setBadOperators(prev => [...prev, { defectType: '', employeeId: '', name: '', process: '', defects: '' }])} className="rounded-lg bg-nfl-nav px-3 py-2 text-xs font-black text-white hover:bg-nfl-action">
                     Add operator
                   </button>
                 </div>

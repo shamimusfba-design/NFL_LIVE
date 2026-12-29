@@ -168,6 +168,8 @@ export interface QualityDefectItem {
 /** An operator whose work was found defective in one hour's QC check. */
 export interface DefectiveOperatorItem {
   name: string;
+  /** The person's ID number of the factory. Entries saved before 29 Dec 2026 and the Android app do not have it. */
+  employeeId?: string;
   /** The operation the person sews, e.g. "Neck join" */
   process: string;
   defects: number;

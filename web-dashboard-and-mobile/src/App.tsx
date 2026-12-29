@@ -51,6 +51,8 @@ import {
   pushMonthlyTargetToCloud,
   findSavedHours,
   startEntryLineListeners,
+  followOperatorList,
+  changeOperatorList,
   EntryNeeds,
   monthlyKey,
   fetchPastDays,
@@ -68,7 +70,9 @@ import { DEMO_MODE, switchDemoMode } from './services/demoMode';
 import { KEPT_VIEW } from './services/newVersion';
 import { goFullScreen, leaveFullScreen, useFullView } from './services/fullView';
 import { NewVersion } from './components/NewVersion';
-import { demoRecords, demoUsers } from './data/demoData';
+import { demoOperators, demoRecords, demoUsers } from './data/demoData';
+import { OperatorList } from './services/operatorList';
+import { OperatorListPage } from './components/OperatorListPage';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard, shownPage } from './components/TvDesktopDashboard';
 import { LineStation } from './services/lineTvStats';
@@ -111,6 +115,8 @@ const STORAGE_KEYS = {
   MONTHLY_TARGETS: 'nfl_desktop_monthly_targets_v1',
   LINE_MASTER: 'nfl_desktop_line_master_v1'
 };
+
+const NO_STAFF: OperatorList = new Map();
 
 const PERIOD_NAME: Record<PeriodId, string> = { Today: 'today', Yesterday: 'yesterday', Week: 'the last 7 days', Month: 'this month' };
 
@@ -581,6 +587,26 @@ export default function App() {
       ready: () => setReadyLooks(prev => (prev.includes(lookKey) ? prev : [...prev, lookKey]))
     }, state => { setLookCloud(state); if (entryOnly) setCloudState(state); });
   }, [followLook, entryOnly, lookKey, lastResetMs]);
+
+  // The operators' names, while a page is open that asks for an operator's ID.
+  const [staff, setStaff] = useState<OperatorList | null>(null);
+  const [staffTrouble, setStaffTrouble] = useState<string | null>(null);
+  const [showOperatorList, setShowOperatorList] = useState(false);
+  const checksQuality = (['DHU', 'AUDIT'] as const).some(m => canUseEntryModule(m, currentUser?.role, currentUser?.permissions));
+  const staffWanted = Boolean(currentUser) && (showOperatorList || (checksQuality && (showQuickEntry || showEntryModal)));
+  useEffect(() => {
+    if (!currentUser) setStaff(null);
+    if (!staffWanted) return;
+    if (cloudOff) { setStaff(prev => prev || demoOperators()); return; }
+    setStaffTrouble(null);
+    return followOperatorList(setStaff, setStaffTrouble);
+  }, [staffWanted, cloudOff, currentUser?.id]);
+  const handleChangeStaff = async (change: (list: OperatorList) => OperatorList): Promise<string | null> => {
+    if (isClientDemo) return 'This is a demo, so the list cannot be changed.';
+    if (!DEMO_MODE) return changeOperatorList(change, currentUser?.name || '');
+    setStaff(prev => change(prev || new Map()));
+    return null;
+  };
 
   const takeComments = (remote: AlertComment[]) => setAlertComments(prev => {
     const map = new Map(prev.map(c => [c.id, c]));
@@ -1287,6 +1313,7 @@ export default function App() {
     setShowIncidentModal(false);
     setNptEntry(false);
     setShowMyAlerts(false);
+    setShowOperatorList(false);
     setShowReportsModal(false);
     setShowAdminModal(false);
     setAdminStart(undefined);
@@ -1379,7 +1406,7 @@ export default function App() {
   // The client demo sign-in and made-up entries live on the open page only, so that page is not loaded again by itself.
   const newVersion = !cloudOff && (
     <NewVersion
-      busy={showQuickEntry || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showRoleSelector || showLinePicker || refused.length > 0}
+      busy={showQuickEntry || showOperatorList || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showRoleSelector || showLinePicker || refused.length > 0}
       unsaved={() => hasUnsavedTargets(currentUser.id, todayIso)}
       raised={onTargets}
       keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage(), full: full.wanted ? 'yes' : 'no' })}
@@ -1505,6 +1532,15 @@ export default function App() {
               <span className="flex-1">{isClientDemo ? m.label.replace(/NFL/g, 'DEMO') : m.label}</span>
             </button>
           ))}
+          {(currentUser?.role === 'ADMIN' || currentUser?.role === 'IE') && (
+            <button
+              onClick={() => { closeMenu(); setShowOperatorList(true); }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v14H3zM8.5 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 16c.4-1.6 1.6-2.3 3-2.3s2.6.7 3 2.3M14.5 10H18M14.5 14H18" /></svg>
+              <span className="flex-1">Operator list (ID, name)</span>
+            </button>
+          )}
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Work</div>
           {!isClientDemo && dutiesOf(currentUser).length > 0 && (
             <button
@@ -2014,9 +2050,14 @@ export default function App() {
           onSaveNpt={handleReportIncident}
           onResolveNpt={handleResolveIncident}
           onOpenTarget={() => { setShowQuickEntry(false); showTargets(true); }}
+          staff={staff || NO_STAFF}
           readOnlyDemo={isClientDemo}
           onClose={() => { setShowQuickEntry(false); if (!dashboardOpened && startsAtAlerts(currentUser)) setShowMyAlerts(true); }}
         />
+      )}
+
+      {showOperatorList && (
+        <OperatorListPage list={staff} trouble={staffTrouble} onChange={handleChangeStaff} onClose={() => setShowOperatorList(false)} />
       )}
 
       {showMyAlerts && !showQuickEntry && (
@@ -2060,6 +2101,7 @@ export default function App() {
           qualities={allQualities}
           allowedLines={currentUser.allowedLines ?? null}
           lockedFloor={lockedFloor}
+          staff={staff || NO_STAFF}
           onOpenTargets={() => { setShowEntryModal(false); setEntryModule(undefined); showTargets(true); }}
           readOnlyDemo={isClientDemo}
           onClose={() => { setShowEntryModal(false); setEntryModule(undefined); }}
