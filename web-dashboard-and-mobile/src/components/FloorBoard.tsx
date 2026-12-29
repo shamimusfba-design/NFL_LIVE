@@ -272,27 +272,26 @@ export const FocusList: React.FC<{ title: string; empty: string; items: Array<{ 
   </div>
 );
 
-export interface Step { name: string; output: number; target: number }
+export interface Total { name: string; output: number; target: number }
 
-/** Sewing, iron, packing: what each step made and how many pieces wait between two steps. */
-export const Flow: React.FC<{ title: string; steps: Step[] }> = ({ title, steps }) => (
-  <div className="ltv-panel fov-flow">
+/** Sewing production, iron and packing as totals that stand on their own. They are not steps that feed each other:
+ *  production is counted at poly, and iron and packing are counted for the whole floor. Never show a balance between them. */
+export const Totals: React.FC<{ title: string; totals: Total[] }> = ({ title, totals }) => (
+  <div className="ltv-panel fov-totals">
     <h2>{title}</h2>
     <div>
-      {steps.map((s, i) => {
-        const before = i > 0 ? steps[i - 1] : null;
-        const waiting = before ? before.output - s.output : 0;
-        const tone = s.output > 0 && s.target > 0 ? outputTone(s.output, s.target) : 'slate';
-        return (
-          <React.Fragment key={s.name}>
-            {before && <div className="fov-gap"><b><Fit text={num(Math.abs(waiting))} room={4.6} /></b><small>{waiting >= 0 ? `waiting for ${s.name.toLowerCase()}` : `more than ${before.name.toLowerCase()}`}</small><i /></div>}
-            <div className={`fov-step ltv-${tone}`}><span>{s.name}</span><b><Fit text={num(s.output)} room={4.6} /></b><small>{s.target > 0 ? `of ${num(s.target)}, ${pc(0)(share(s.output, s.target))}` : 'No target set'}</small></div>
-          </React.Fragment>
-        );
-      })}
+      {totals.map(s => (
+        <div key={s.name} className={`fov-total ltv-${s.output > 0 && s.target > 0 ? outputTone(s.output, s.target) : 'slate'}`}>
+          <span>{s.name}</span><b><Fit text={num(s.output)} room={4.6} /></b><small>{s.target > 0 ? `of ${num(s.target)}, ${pc(0)(share(s.output, s.target))}` : 'No target set'}</small>
+        </div>
+      ))}
     </div>
   </div>
 );
+
+/** The three totals under the names the factory uses */
+export const totalsOf = (sewing: { output: number; target: number }, iron: { output: number; target: number }, packing: { output: number; target: number }): Total[] =>
+  [{ name: 'Sewing (poly)', ...sewing }, { name: 'Total iron', ...iron }, { name: 'Total packing', ...packing }];
 
 const hourFigure = (count: number) => (v: number | null) => (v !== null && count > 8 && v >= 1000 ? `${(v / 1000).toFixed(1)}k` : num(v));
 

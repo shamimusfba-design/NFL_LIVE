@@ -2,11 +2,11 @@ import React, { useMemo } from 'react';
 import type { LinePerformanceSummary } from '../types';
 import { nptName } from '../data/masterData';
 import { BoardData, floorFigures, floorNews, minutesOf, share } from '../services/floorFigures';
-import { Board, DefectList, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OperatorList, OutputByHour, WeeklyPanel, enteredInSewing, outputBar } from './FloorBoard';
+import { Board, DefectList, EfficiencyGauge, FocusList, LineBars, NptPanel, NptTile, OperatorList, OutputByHour, Totals, WeeklyPanel, enteredInSewing, outputBar, totalsOf } from './FloorBoard';
 import { Row, Tile } from './LineTv';
 import { DHU_LIMIT, Tone, auditsTone, balanceTone, dhuTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
-/** The whole floor on one screen: production, quality, finishing and what is waiting between the steps. */
+/** The whole floor on one screen: production, quality, iron and packing totals. */
 export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
   const { kpis, hours, topDefects, audits, weekly, onOpenLine } = data;
   const f = floorFigures(data);
@@ -63,7 +63,7 @@ export const FloorOverview: React.FC<{ data: BoardData }> = ({ data }) => {
       <LineBars size={2.5} title="Output of every line against its target so far" empty="No target or output entered yet." bars={(running.length > 0 ? running : data.lines).map(l => outputBar(l, onOpenLine))} />
 
       <Row size={2.15} columns={at.columns(`minmax(0, 2.1fr) minmax(0, 1.45fr) minmax(0, 1.4fr)${weekly ? ' minmax(0, 1.4fr)' : ''}`)}>
-        <Flow title="Finishing balance" steps={[{ name: 'Sewing', output: made || 0, target: due }, { name: 'Iron', ...f.iron }, { name: 'Packing', ...f.packing }]} />
+        <Totals title="Sewing, iron and packing totals" totals={totalsOf({ output: made || 0, target: due }, f.iron, f.packing)} />
         <OutputByHour title="Sewing output by hour" hours={hours} oneDay={f.oneDay} />
         <NptPanel f={f} />
         {weekly && <WeeklyPanel weekly={weekly} />}
