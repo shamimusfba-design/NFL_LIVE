@@ -136,16 +136,6 @@ service cloud.firestore {
         );
     }
 
-    // Admin-set limits on a person. A person the Admin never limited keeps the role rules only.
-    function callerMayWrite(module) {
-      let p = callerUser().get('permissions', null);
-      return isAdmin() || p == null || (p is list && module in p);
-    }
-    function callerMayUseLine(lineId) {
-      let l = callerUser().get('allowedLines', null);
-      return isAdmin() || l == null || (l is list && (l.size() == 0 || lineId in l));
-    }
-
     function callerHasFloorAccess(targetFloor) {
       let u = callerUser();
       let role = u.get('role', '');
@@ -298,67 +288,55 @@ service cloud.firestore {
       allow delete: if isAdmin() && userId != '1015198';
     }
 
+    // Who may write entries. Like the app: when the Admin has chosen a person's modules, those count and the role does not.
+    // The caller is read once here, because Firestore refuses a request that needs more than 1000 expressions.
+    function mayWriteOn(roles, modules, admin, u) {
+      let planner = isPlanner(admin, u);
+      let d = request.resource.data;
+      let floor = getUserAssignedFloor(u);
+      let given = u.get('permissions', null);
+      let lines = u.get('allowedLines', null);
+      return admin || (
+        u.get('accountStatus', '') == 'APPROVED'
+        && (given is list ? given.hasAny(modules) : u.get('role', '') in roles)
+        && (planner || floor in ['All Floor', 'All', 'ALL'] || isSameFloor(floor, d.get('floor', '')))
+        && (!(lines is list) || lines.size() == 0 || d.get('lineId', '') in lines)
+        && (planner || (resource == null ? isCurrentOperationalWindowCreate() : isCurrentOperationalWindowUpdate()))
+      );
+    }
+    function isPlanner(admin, u) {
+      return admin || u.get('role', '') in ['IE', 'AUDITOR', 'PRODUCTION_MANAGER', 'QUALITY_MANAGER'];
+    }
+    function isAdminRecord(empId, u) {
+      return u.get('accountStatus', '') == 'APPROVED' && (u.get('role', '') == 'ADMIN' || empId == '1015198');
+    }
+    function mayWriteEntry(roles, modules) {
+      let empId = boundEmployeeId();
+      let u = get(userDocPath(empId)).data;
+      let d = request.resource.data;
+      return isValidPhysicalFloor(d.get('floor', ''))
+        && isNonEmptyString(d.get('lineId', ''))
+        && isNonEmptyString(d.get('date', ''))
+        && mayWriteOn(roles, modules, isAdminRecord(empId, u), u);
+    }
+
     // Hourly Production Entries
     match /production_entries/{docId} {
       allow read: if isApprovedCaller();
-
-      allow create: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
+      allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidOutputQty(request.resource.data)
-        && (callerMayWrite('PRODUCTION') || callerMayWrite('FINISHING'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowCreate());
-
-      allow update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(resource.data.get('floor', ''))
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
-        && hasValidOutputQty(request.resource.data)
-        && (callerMayWrite('PRODUCTION') || callerMayWrite('FINISHING'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowUpdate());
-
+        && mayWriteEntry(['IE', 'AUDITOR', 'SUPERVISOR', 'PACKING', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER'], ['PRODUCTION', 'FINISHING']);
       allow delete: if isAdmin();
     }
 
     // Hourly Quality Entries
     match /quality_entries/{docId} {
       allow read: if isApprovedCaller();
-
-      allow create: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER']
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
+      allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidCheckedGarments(request.resource.data)
-        && (callerMayWrite('DHU') || callerMayWrite('AUDIT'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowCreate());
-
-      allow update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER']
-        && callerHasFloorAccess(resource.data.get('floor', ''))
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && isNonEmptyString(request.resource.data.get('hourSlot', ''))
-        && hasValidCheckedGarments(request.resource.data)
-        && (callerMayWrite('DHU') || callerMayWrite('AUDIT'))
-        && callerMayUseLine(request.resource.data.get('lineId', ''))
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowUpdate());
-
+        && mayWriteEntry(['IE', 'AUDITOR', 'QUALITY', 'QUALITY_REPORTER', 'QUALITY_MANAGER'], ['DHU', 'AUDIT']);
       allow delete: if isAdmin();
     }
 
@@ -393,45 +371,31 @@ service cloud.firestore {
     // Morning Line Target Setups
     match /daily_setups/{docId} {
       allow read: if isApprovedCaller();
-
-      allow create: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
+      allow create, update: if isSignedIn()
         && request.resource.data.get('targetDailyPcs', -1) is number
         && request.resource.data.get('targetDailyPcs', -1) >= 0
-        && callerMayWrite('TARGET')
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowCreate());
-
-      allow update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'AUDITOR', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
-        && callerHasFloorAccess(resource.data.get('floor', ''))
-        && callerHasFloorAccess(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('lineId', ''))
-        && isValidPhysicalFloor(request.resource.data.get('floor', ''))
-        && isNonEmptyString(request.resource.data.get('date', ''))
-        && request.resource.data.get('targetDailyPcs', -1) is number
-        && request.resource.data.get('targetDailyPcs', -1) >= 0
-        && callerMayWrite('TARGET')
-        && (isPrivilegedPlanner() || isCurrentOperationalWindowUpdate());
-
+        && mayWriteEntry(['IE', 'AUDITOR', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER'], ['TARGET']);
       allow delete: if isAdmin();
     }
 
-    // Monthly Factory Targets (Admin / IE / Auditor / Production Manager only for writes)
+    // A module that the Admin has given to a person by name
+    function isGiven(module) {
+      let given = callerUser().get('permissions', null);
+      return given is list && module in given;
+    }
+
+    // Monthly Factory Targets (Admin / IE / Auditor / managers, and people the Admin gave the module)
     match /monthly_targets/{docId} {
       allow read: if isApprovedCaller();
-      allow create, update: if isPrivilegedPlanner()
+      allow create, update: if (isPrivilegedPlanner() || (isApprovedCaller() && isGiven('MONTHLY') && callerHasFloorAccess(request.resource.data.get('floor', ''))))
         && isValidFloorScope(request.resource.data.get('floor', ''));
       allow delete: if isAdmin();
     }
 
-    // Weekly Quality Targets - BS OQL & NFL AQC (Admin / IE / Auditor only for writes)
+    // Weekly Quality Targets - BS OQL & NFL AQC (the same people, by the weekly module)
     match /weekly_quality/{weekKey} {
       allow read: if isApprovedCaller();
-      allow create, update: if isPrivilegedPlanner()
+      allow create, update: if (isPrivilegedPlanner() || (isApprovedCaller() && isGiven('WEEKLY')))
         && isNonEmptyString(request.resource.data.get('weekKey', ''))
         && isNonEmptyString(request.resource.data.get('weekStartIso', ''));
       allow delete: if isAdmin();
@@ -441,7 +405,7 @@ service cloud.firestore {
     match /floor_manpower/{docId} {
       allow read: if isApprovedCaller();
       allow create, update: if isApprovedCaller()
-        && callerRole() in ['ADMIN', 'IE', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER']
+        && (callerRole() in ['ADMIN', 'IE', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER'] || isGiven('TARGET'))
         && callerHasFloorAccess(request.resource.data.get('floor', ''))
         && isValidPhysicalFloor(request.resource.data.get('floor', ''))
         && isNonEmptyString(request.resource.data.get('date', ''))

@@ -458,4 +458,43 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
     await assertSucceeds(setDoc(doc(quality, 'alert_comments', 'c1'), comment));
     await assertFails(setDoc(doc(ie, 'alert_comments', 'c2'), { ...comment, id: 'c2' }));
   });
+
+  test('9. Correcting a saved hour, and modules the Admin gave to a person', async () => {
+    const now = Date.now();
+    const entry = { floor: 'Sew 1', lineId: 'A1', date: TODAY_ISO, hourSlot: '08:00 - 09:00', timestamp: now };
+    const output = { ...entry, outputQty: 100 };
+    const check = { ...entry, checkedGarments: 50 };
+    const target = { floor: 'Sew 1', lineId: 'A1', date: TODAY_ISO, targetDailyPcs: 900 };
+    const month = { floor: 'Sew 1', lineId: 'A1', monthYear: TODAY_ISO.slice(0, 7), updatedAt: now };
+    const dbOf = uid => testEnv.authenticatedContext(uid).firestore();
+    const save = (db, name, id, data) => setDoc(doc(db, name, id), data, { merge: true });
+    await seedIdentity('5001', 'uid_reporter', 'PRODUCTION_REPORTER', 'Sew 1');
+    await seedIdentity('5002', 'uid_quality', 'QUALITY_REPORTER', 'Sew 1');
+    await seedIdentity('5003', 'uid_given', 'QUALITY_REPORTER', 'Sew 1');
+    await seedIdentity('5004', 'uid_limited', 'PRODUCTION_REPORTER', 'Sew 1');
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await updateDoc(doc(db, 'users', '5003'), { permissions: ['PRODUCTION', 'TARGET', 'MONTHLY', 'WEEKLY'] });
+      await updateDoc(doc(db, 'users', '5004'), { permissions: ['PRODUCTION'], allowedLines: ['A2'] });
+      await setDoc(doc(db, 'production_entries', 'old'), { ...output, timestamp: now - 3 * 86400000 });
+    });
+
+    const [reporter, quality, given, limited] = ['uid_reporter', 'uid_quality', 'uid_given', 'uid_limited'].map(dbOf);
+    for (const outputQty of [100, 120]) await assertSucceeds(save(reporter, 'production_entries', 'p1', { ...output, outputQty }));
+    for (const checkedGarments of [50, 60]) await assertSucceeds(save(quality, 'quality_entries', 'q1', { ...check, checkedGarments }));
+    await assertFails(save(reporter, 'production_entries', 'old', output));
+    await assertFails(save(reporter, 'production_entries', 'p1', { ...output, floor: 'Sew 2' }));
+    await assertFails(save(quality, 'production_entries', 'p2', output));
+
+    await assertSucceeds(save(given, 'production_entries', 'p3', output));
+    await assertSucceeds(save(given, 'daily_setups', 't1', target));
+    await assertSucceeds(save(given, 'monthly_targets', 'm1', month));
+    await assertSucceeds(save(given, 'weekly_quality', 'w1', { weekKey: 'w1', weekStartIso: TODAY_ISO }));
+    await assertFails(save(given, 'quality_entries', 'q2', check));
+    await assertFails(save(quality, 'monthly_targets', 'm2', month));
+
+    await assertFails(save(limited, 'production_entries', 'p4', output));
+    await assertSucceeds(save(limited, 'production_entries', 'p5', { ...output, lineId: 'A2' }));
+    await assertFails(save(limited, 'daily_setups', 't2', { ...target, lineId: 'A2' }));
+  });
 });
