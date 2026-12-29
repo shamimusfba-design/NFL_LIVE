@@ -98,17 +98,6 @@ service cloud.firestore {
       return hasBoundUserDoc() && callerUser().get('accountStatus', '') == 'APPROVED';
     }
 
-    // Reading the factory's figures. A lookup of the caller costs reads of the free daily limit on every query and on every
-    // live update, two for each open screen, and that used the limit up by itself. So the e-mail that the app gives to every
-    // employee's sign-in is enough here. Records about people (users, operator_list) and every write still look the caller up.
-    function mayRead() {
-      return isSignedIn() && (
-        request.auth.token.get('email', '').matches('.+@staff[.]nfl-live[.]app')
-        || isOwner()
-        || isApprovedCaller()
-      );
-    }
-
     function callerRole() {
       return callerUser().get('role', '');
     }
@@ -333,7 +322,7 @@ service cloud.firestore {
 
     // Hourly Production Entries
     match /production_entries/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidOutputQty(request.resource.data)
@@ -343,7 +332,7 @@ service cloud.firestore {
 
     // Hourly Quality Entries
     match /quality_entries/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidCheckedGarments(request.resource.data)
@@ -353,7 +342,7 @@ service cloud.firestore {
 
     // NPT / Factory Alerts & Comments
     match /factory_alerts/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
 
       allow create: if isApprovedCaller()
         && callerRole() in [
@@ -381,7 +370,7 @@ service cloud.firestore {
 
     // Morning Line Target Setups
     match /daily_setups/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if isSignedIn()
         && request.resource.data.get('targetDailyPcs', -1) is number
         && request.resource.data.get('targetDailyPcs', -1) >= 0
@@ -397,7 +386,7 @@ service cloud.firestore {
 
     // Monthly Factory Targets (Admin / IE / Auditor / managers, and people the Admin gave the module)
     match /monthly_targets/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if (isPrivilegedPlanner() || (isApprovedCaller() && isGiven('MONTHLY') && callerHasFloorAccess(request.resource.data.get('floor', ''))))
         && isValidFloorScope(request.resource.data.get('floor', ''));
       allow delete: if isAdmin();
@@ -405,7 +394,7 @@ service cloud.firestore {
 
     // Weekly Quality Targets - BS OQL & NFL AQC (the same people, by the weekly module)
     match /weekly_quality/{weekKey} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if (isPrivilegedPlanner() || (isApprovedCaller() && isGiven('WEEKLY')))
         && isNonEmptyString(request.resource.data.get('weekKey', ''))
         && isNonEmptyString(request.resource.data.get('weekStartIso', ''));
@@ -414,7 +403,7 @@ service cloud.firestore {
 
     // Floor manpower and machines: typed once a day per floor under the line-wise target set-up
     match /floor_manpower/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if isApprovedCaller()
         && (callerRole() in ['ADMIN', 'IE', 'SUPERVISOR', 'PRODUCTION_REPORTER', 'PRODUCTION_MANAGER'] || isGiven('TARGET'))
         && callerHasFloorAccess(request.resource.data.get('floor', ''))
@@ -437,7 +426,7 @@ service cloud.firestore {
 
     // Comments and replies under an NPT incident or a high-OQL alert. Anyone approved can write; nobody can edit.
     match /alert_comments/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create: if isApprovedCaller()
         && request.resource.data.get('authorId', '') == boundEmployeeId()
         && isNonEmptyString(request.resource.data.get('targetId', ''))
@@ -461,7 +450,7 @@ service cloud.firestore {
 
     // Shared app settings: the demo-data switch and the line master. Everyone approved reads them; only the Admin changes them.
     match /app_settings/{docId} {
-      allow read: if mayRead();
+      allow read: if isApprovedCaller();
       allow create, update: if isAdmin()
         && (
           (docId == 'demo' && request.resource.data.get('enabled', null) is bool)

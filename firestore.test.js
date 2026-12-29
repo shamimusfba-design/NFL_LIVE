@@ -497,20 +497,4 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
     await assertSucceeds(save(limited, 'production_entries', 'p5', { ...output, lineId: 'A2' }));
     await assertFails(save(limited, 'daily_setups', 't2', { ...target, lineId: 'A2' }));
   });
-
-  test('10. A staff sign-in reads the figures without a lookup, but no records about people', async () => {
-    await testEnv.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'operator_list', 'all'), { people: '' }));
-    // Neither a link nor a user record exists: the read is allowed by the sign-in alone.
-    const staff = testEnv.authenticatedContext('uid_staff', { email: '6001@staff.nfl-live.app' }).firestore();
-    const figures = ['production_entries', 'quality_entries', 'factory_alerts', 'daily_setups', 'monthly_targets', 'weekly_quality', 'floor_manpower', 'alert_comments', 'app_settings'];
-    for (const name of figures) await assertSucceeds(getDocs(collection(staff, name)));
-    await assertFails(getDocs(collection(staff, 'users')));
-    await assertFails(getDoc(doc(staff, 'operator_list', 'all')));
-    await assertFails(setDoc(doc(staff, 'production_entries', 'p'), { floor: 'Sew 1', lineId: 'A1', date: TODAY_ISO, hourSlot: '08:00 - 09:00', outputQty: 1, timestamp: Date.now() }));
-
-    for (const email of ['x@example.com', 'x@staff.nfl-live.app.example.com']) {
-      const other = testEnv.authenticatedContext('uid_other', { email }).firestore();
-      for (const name of figures) await assertFails(getDocs(collection(other, name)));
-    }
-  });
 });
