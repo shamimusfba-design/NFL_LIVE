@@ -37,19 +37,14 @@
 .fov-many .fov-bars strong { height: calc(var(--u) * 3.2); font-size: calc(var(--u) * .95); writing-mode: vertical-rl; }
 .fov-many .fov-bars .ltv-pill { min-width: 100%; font-size: calc(var(--u) * .68); }
 
-.fov-flow > div { flex: 1; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr); min-height: 0; margin-top: calc(var(--u) * .4); }
-.fov-step { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .5); box-shadow: var(--ltv-raise); text-align: center; }
-.fov .fov-step { background: var(--ltv-card); color: var(--ltv-txt); box-shadow: inset 0 0 0 1px var(--ltv-edge), inset 0 calc(var(--u) * .3) 0 var(--c); }
-.fov-step b { color: var(--ink, var(--ltv-txt)); }
-.fov-step small { color: var(--ltv-soft); }
-.fov-step span { font-size: calc(var(--u) * 1.2); font-weight: 700; }
-.fov-step b { font-size: calc(var(--u) * 2); font-weight: 700; line-height: 1.1; }
-.fov-step small { font-size: calc(var(--u) * .95); font-weight: 600; }
-.fov-gap { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; text-align: center; }
-.fov-gap b { font-size: calc(var(--u) * 1.5); font-weight: 700; line-height: 1.1; }
-.fov-gap small { color: var(--ltv-soft); font-size: calc(var(--u) * .92); font-weight: 600; line-height: 1.15; }
-.fov-gap i { position: relative; width: 78%; height: calc(var(--u) * .3); margin-top: calc(var(--u) * .5); background: var(--ltv-soft); }
-.fov-gap i::after { content: ''; position: absolute; top: 50%; right: calc(var(--u) * -.5); border: calc(var(--u) * .55) solid transparent; border-right: 0; border-left-color: var(--ltv-soft); transform: translateY(-50%); }
+.fov-totals > div { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * .7); min-height: 0; margin-top: calc(var(--u) * .4); }
+.fov-total { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .5); box-shadow: var(--ltv-raise); text-align: center; }
+.fov .fov-total { background: var(--ltv-card); color: var(--ltv-txt); box-shadow: inset 0 0 0 1px var(--ltv-edge), inset 0 calc(var(--u) * .3) 0 var(--c); }
+.fov-total b { color: var(--ink, var(--ltv-txt)); }
+.fov-total small { color: var(--ltv-soft); }
+.fov-total span { font-size: calc(var(--u) * 1.5); font-weight: 700; }
+.fov-total b { font-size: calc(var(--u) * 3); font-weight: 700; line-height: 1.1; }
+.fov-total small { font-size: calc(var(--u) * 1.15); font-weight: 600; }
 
 .fov .ltv-bar b { font-size: calc(var(--u) * 1.15); }
 .fov .ltv-dense .ltv-bar b { padding: 0; font-size: calc(var(--u) * .95); letter-spacing: -.02em; }
@@ -64,7 +59,7 @@
 .fov-phone .ltv-tile { min-height: calc(var(--u) * 7.4); }
 .fov-phone .ltv-gauge { height: calc(var(--u) * 19); }
 .fov-phone .ltv-list, .fov-phone .ltv-npt-ring, .fov-phone .ltv-trend, .fov-phone .ltv-row > .ltv-chart { min-height: calc(var(--u) * 17); }
-.fov-phone .fov-flow { height: calc(var(--u) * 12); }
+.fov-phone .fov-totals { height: calc(var(--u) * 12); }
 .fov-phone .ltv-trend, .fov-phone .ltv-row > .ltv-chart { height: calc(var(--u) * 20); }
 .fov-phone .fov-lines { flex: none !important; height: calc(var(--u) * 24); }
 .fov-phone .fov-bars { overflow-x: auto; }
@@ -145,13 +140,20 @@
 .fov-plot .ltv-ghost { max-width: calc(var(--u) * 9); }
 
 /* The first row of the finishing page is its headline, so it speaks louder. */
-.fov-lead .fov-step span { font-size: calc(var(--u) * 1.6); }
-.fov-lead .fov-step b { font-size: calc(var(--u) * 3.2); }
-.fov-lead .fov-step small { font-size: calc(var(--u) * 1.3); }
-.fov-lead .fov-gap b { font-size: calc(var(--u) * 2.4); }
-.fov-lead .fov-gap small { font-size: calc(var(--u) * 1.2); }
-.fov-floors .fov-step b { font-size: calc(var(--u) * 1.6); }
-.fov-floors .fov-step small, .fov-floors .fov-gap small { font-size: calc(var(--u) * .85); }
+.fov-lead .fov-total span { font-size: calc(var(--u) * 1.6); }
+.fov-lead .fov-total b { font-size: calc(var(--u) * 3.6); }
+.fov-lead .fov-total small { font-size: calc(var(--u) * 1.3); }
+/* One floor leaves more height, so the totals are larger. */
+.fov-one .fov-total span { font-size: calc(var(--u) * 2); }
+.fov-one .fov-total b { font-size: calc(var(--u) * 4.8); }
+.fov-one .fov-total small { font-size: calc(var(--u) * 1.6); }
+.fov-floors .fov-total span { font-size: calc(var(--u) * 1.25); }
+.fov-floors .fov-total b { font-size: calc(var(--u) * 2.4); }
+.fov-floors .fov-total small { font-size: calc(var(--u) * 1); }
+.fov .fov-four { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.fov .fov-one + .ltv-row .fov-four .ltv-tile b { font-size: calc(var(--u) * 2.9); }
+.fov .fov-one + .ltv-row .fov-four .ltv-tile span { font-size: calc(var(--u) * 1.4); }
+.fov .fov-one + .ltv-row .fov-four .ltv-tile small { font-size: calc(var(--u) * 1.25); }
 
 /* Table of all lines, and the hours of one machine */
 .ltv.fov.fov-free { overflow: visible; }
@@ -185,11 +187,11 @@
 .fov-phone .fov-lines { height: calc(var(--u) * (23 + var(--figures) * 1.5)); }
 .fov-phone .fov-names { position: sticky; left: 0; z-index: 2; flex-basis: calc(var(--u) * 7.9); padding-right: calc(var(--u) * .3); background: var(--ltv-panel); }
 .fov-phone .ltv-qc { height: calc(var(--u) * 19); }
-.fov-phone .fov-lead .fov-flow, .fov-phone .fov-floors .fov-flow { height: calc(var(--u) * 13); }
-.fov-phone .fov-lead .fov-step span, .fov-phone .fov-floors .fov-step span { font-size: calc(var(--u) * 1.3); }
-.fov-phone .fov-lead .fov-step b, .fov-phone .fov-floors .fov-step b { font-size: calc(var(--u) * 2); }
-.fov-phone .fov-lead .fov-step small, .fov-phone .fov-lead .fov-gap small { font-size: calc(var(--u) * 1); }
-.fov-phone .fov-lead .fov-gap b { font-size: calc(var(--u) * 1.6); }
+.fov-phone .fov-lead .fov-totals, .fov-phone .fov-floors .fov-totals { height: calc(var(--u) * 13); }
+.fov-phone .fov-lead .fov-total span, .fov-phone .fov-floors .fov-total span { font-size: calc(var(--u) * 1.3); }
+.fov-phone .fov-lead .fov-total b, .fov-phone .fov-floors .fov-total b { font-size: calc(var(--u) * 2.6); }
+.fov-phone .fov-lead .fov-total small { font-size: calc(var(--u) * 1); }
+.fov.fov-phone .fov-lead .fov-total .ltv-fit { font-size: calc(1em * var(--fit)); }
 .fov-phone .ltv-six { min-height: calc(var(--u) * 16); }
 .fov-phone .fov-table table { font-size: calc(var(--u) * 1.5); }
 .fov-phone .fov-table th, .fov-phone .fov-table td { padding: calc(var(--u) * .8) calc(var(--u) * .7); }
@@ -223,7 +225,7 @@
 .fov-phone .fov-many .fov-bars .ltv-pill, .fov-phone .fov-bars .ltv-pill { font-size: calc(var(--u) * 1.2); }
 .fov-phone .fov-names span:not(.fov-plot), .fov-phone .fov-many .fov-names span:not(.fov-plot) { height: auto; font-size: calc(var(--u) * 1.2); line-height: 1.15; }
 .fov-phone .fov-names { flex-basis: calc(var(--u) * 8.6); }
-.fov-phone .fov-lead .fov-step small, .fov-phone .fov-lead .fov-gap small, .fov-phone .fov-step small, .fov-phone .fov-gap small { font-size: calc(var(--u) * 1.1); }
+.fov-phone .fov-lead .fov-total small, .fov-phone .fov-total small { font-size: calc(var(--u) * 1.1); }
 .fov-phone .ltv-donut small, .fov-phone .ltv-npt-ring .ltv-donut small { font-size: calc(var(--u) * 1.1) !important; }
 .fov-phone .ltv-npt-ring .ltv-donut { flex-basis: calc(var(--u) * 9); }
 .fov-phone .ltv-npt .ltv-line b { margin-left: calc(var(--u) * .9); }

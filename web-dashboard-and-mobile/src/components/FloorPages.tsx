@@ -4,7 +4,7 @@ import { nptName } from '../data/masterData';
 import type { HourlyWallboardBucket } from '../services/calculationEngine';
 import { enteredUpTo } from '../services/enteredHours';
 import { BoardData, add, floorFigures, floorNews, minutesOf, passTone, share, unitName } from '../services/floorFigures';
-import { Board, DefectList, DhuGauge, EfficiencyGauge, Flow, FocusList, LineBars, NptPanel, NptTile, OperatorList, OqlGauge, OutputByHour, PassByHour, PerformanceGauge, QcRing, WeeklyPanel, enteredInSewing, hourWord, outputBar } from './FloorBoard';
+import { Board, DefectList, DhuGauge, EfficiencyGauge, FocusList, LineBars, NptPanel, NptTile, OperatorList, OqlGauge, OutputByHour, PassByHour, PerformanceGauge, QcRing, Totals, WeeklyPanel, enteredInSewing, hourWord, outputBar, totalsOf } from './FloorBoard';
 import { AuditRing, HourChart, Row, Tile } from './LineTv';
 import { DHU_LIMIT, OQL_LIMIT, auditsTone, balanceTone, dhuTone, effToneFor, neededTone, num, oqlTone, outputTone, pc, pc1, pc2, perfTone } from './lineTvTones';
 
@@ -125,7 +125,7 @@ const sumHours = (lists: HourlyWallboardBucket[][]): HourlyWallboardBucket[] =>
     return { ...parts[0], target: add(parts, p => p.target), output: add(parts, p => p.output), checked: add(parts, p => p.checked), defective: add(parts, p => p.defective) };
   });
 
-/** Iron, packing and the QC of what comes from sewing. */
+/** Iron and packing totals beside the sewing production, and the end line QC. */
 export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
   const { finishing, entered, lines } = data;
   const f = floorFigures(data);
@@ -135,8 +135,6 @@ export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
   const checked = add(finishing, x => x.quality.checked), passed = add(finishing, x => x.quality.passed);
   const unit = (kind: 'IRON' | 'PACK') => finishing.map(x => `${kind}-${x.floor.replace(/\D/g, '')}`);
   const pace = (hours: HourlyWallboardBucket[]) => { const worked = hours.filter(h => h.output > 0); return worked.length > 0 ? add(worked, h => h.output) / worked.length : null; };
-  const waiting = (from: number, to: number) => ({ value: Math.abs(from - to), late: from > to });
-  const forIron = waiting(f.made || 0, f.iron.output), forPacking = waiting(f.iron.output, f.packing.output);
   const hourTiles = (name: string, hours: HourlyWallboardBucket[], target: number) => {
     const v = pace(hours);
     return <Tile icon="machine" label={`${name} per hour`} value={v} tone={f.oneDay && v !== null ? outputTone(v, target) : ''} note={target > 0 ? `Target ${num(target)}` : 'No target set'} />;
@@ -148,18 +146,16 @@ export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
       { label: 'QC', hour: enteredUpTo(entered, lines.map(l => l.lineId), 'check') }
     ]}>
       {at => (<>
-        <Row size={finishing.length > 1 ? 1.9 : 2.3} columns={at.columns('minmax(0, 3.2fr) minmax(0, 1fr)')} className="fov-lead">
-          <Flow title="From sewing to the carton" steps={[{ name: 'Sewing', output: f.made || 0, target: f.due }, { name: 'Iron', ...f.iron }, { name: 'Packing', ...f.packing }]} />
+        <Row size={finishing.length > 1 ? 1.9 : 2.3} columns={at.columns('minmax(0, 3.2fr) minmax(0, 1fr)')} className={finishing.length > 1 ? 'fov-lead' : 'fov-lead fov-one'}>
+          <Totals title="Sewing, iron and packing totals" totals={totalsOf({ output: f.made || 0, target: f.due }, f.iron, f.packing)} />
           <QcRing title="QC pass" checked={checked} passed={passed} />
         </Row>
         <Row size={2.2} columns={at.columns('minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 1.1fr)')}>
           <PerformanceGauge title="Iron against target" value={f.iron.output > 0 ? share(f.iron.output, f.iron.target) : null} />
-          <div className="ltv-six">
+          <div className="ltv-six fov-four">
             {hourTiles('Iron', iron, add(finishing, x => x.iron.hourlyTarget))}
-            <Tile icon="balance" label={forIron.late ? 'Waiting for iron' : 'More than sewing'} value={f.iron.output > 0 ? forIron.value : null} tone={f.iron.output > 0 && forIron.late ? balanceTone(forIron.value, f.made) : ''} note={forIron.late ? 'Sewn, not ironed' : 'Ironed above sewn'} />
-            <Tile icon="check" label="QC pass" value={share(passed, checked)} format={pc1} tone={passTone(share(passed, checked))} note={checked > 0 ? `${num(checked - passed)} defective` : 'No entry yet'} />
             {hourTiles('Packing', packing, add(finishing, x => x.packing.hourlyTarget))}
-            <Tile icon="balance" label={forPacking.late ? 'Waiting for packing' : 'More than iron'} value={f.packing.output > 0 ? forPacking.value : null} tone={f.packing.output > 0 && forPacking.late ? balanceTone(forPacking.value, f.iron.output) : ''} note={forPacking.late ? 'Ironed, not packed' : 'Packed above ironed'} />
+            <Tile icon="check" label="QC pass" value={share(passed, checked)} format={pc1} tone={passTone(share(passed, checked))} note={checked > 0 ? `${num(checked - passed)} defective` : 'No entry yet'} />
             <Tile icon="output" label="Pieces checked" value={checked || null} note="End line QC" />
           </div>
           <PerformanceGauge title="Packing against target" value={f.packing.output > 0 ? share(f.packing.output, f.packing.target) : null} />
@@ -173,7 +169,7 @@ export const FinishingPage: React.FC<{ data: BoardData }> = ({ data }) => {
           <Row size={1.7} columns={at.columns(`repeat(${finishing.length}, minmax(0, 1fr))`)} className="fov-floors">
             {finishing.map(x => {
               const sewn = lines.filter(l => l.floor === x.floor && l.output !== null);
-              return <Flow key={x.floor} title={x.floor} steps={[{ name: 'Sewing', output: add(sewn, l => l.output || 0), target: add(sewn, l => l.target) }, { name: 'Iron', ...x.iron }, { name: 'Packing', ...x.packing }]} />;
+              return <Totals key={x.floor} title={x.floor} totals={totalsOf({ output: add(sewn, l => l.output || 0), target: add(sewn, l => l.target) }, x.iron, x.packing)} />;
             })}
           </Row>
         )}
