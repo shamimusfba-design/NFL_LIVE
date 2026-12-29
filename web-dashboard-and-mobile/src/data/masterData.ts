@@ -633,6 +633,7 @@ export function generateSyntheticDemoDataset(dateStr: string = getBangladeshToda
       hourSlot: hourOptionsForLine(line.id)[idx % 3].key,
       entryType: 'AUDIT',
       styleNumber: styleObj.styleNumber,
+      lotSize: 120 + (idx % 6) * 20,
       checkedGarments: 32,
       defectiveGarments: biDefective,
       defects: biDefective > 0 ? [{ defectType: STANDARD_DEFECT_TYPES[(idx + 2) % STANDARD_DEFECT_TYPES.length], count: biDefective }] : [],

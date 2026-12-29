@@ -54,7 +54,7 @@ import {
   AlertComment,
   LineMasterItem
 } from '../types';
-import { follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevice } from './cloudShelf';
+import { ManyReads, follow, forgetOnDevice, keepOnDevice, pastDays, readFromDevice } from './cloudShelf';
 import { CloudReport, CloudState, isLimitError, watchCloud } from './cloudWatch';
 import { jobsOf, sameJob } from './lineJobs';
 import { needsAlert } from './lineAlerts';
@@ -825,6 +825,7 @@ function qualityFromDoc(d: QueryDocumentSnapshot): QualityEntryRecord | null {
     revision: Number(data.revision || 1),
     entryType: data.entryType === 'AUDIT' || data.entryType === 'INLINE' ? data.entryType : undefined,
     auditResult: data.auditResult === 'PASS' || data.auditResult === 'FAIL' ? data.auditResult : undefined,
+    lotSize: Number(data.lotSize) > 0 ? Number(data.lotSize) : undefined,
     isDemo: false
   };
 }
@@ -1554,7 +1555,11 @@ export async function pushProductionToCloud(entry: ProductionEntryRecord): Promi
   }
 }
 
+/** Today's records as last read for a report. */
+const justRead = new Map<string, { at: number; records: Promise<any[]> }>();
+
 export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boolean> {
+  justRead.clear();
   const db = getDb();
   if (!db) return false;
   try {
@@ -1595,6 +1600,7 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
         isConfirmedZero: entry.isConfirmedZero,
         entryType: entry.entryType || 'DHU',
         ...(entry.auditResult ? { auditResult: entry.auditResult } : {}),
+        ...(entry.lotSize ? { lotSize: entry.lotSize } : {}),
         needsAlert: needsAlert(entry),
         isDeleted: false
       },
@@ -1725,6 +1731,50 @@ export async function fetchPastDays(days: string[], maxReads: number): Promise<O
   return { productions, qualities, setups };
 }
 
+/** The shelf on this device forgets days older than this. */
+const SHELF_DAYS = 38;
+
+/**
+ * The quality records of some days, and the set-ups when asked, for the company's report formats. Past days come from
+ * the device where it has them. Today comes from the server. It is good for 20 seconds, so that two reports made right
+ * after each other are paid for once, and never longer than the next save on this device.
+ */
+export async function fetchReportRecords(days: string[], withSetups: boolean, maxReads: number): Promise<{ qualities: QualityEntryRecord[]; setups: LineTargetConfig[] }> {
+  const db = getDb();
+  if (!db) throw new Error('Cloud unavailable');
+  const isoDay = (millis: number) => new Date(millis + 6 * 3600000).toISOString().slice(0, 10);
+  const today = isoDay(Date.now());
+  const oldest = isoDay(Date.now() - SHELF_DAYS * 86400000);
+  const wanted = [
+    { name: 'quality_entries', toRecord: qualityFromDoc as (d: QueryDocumentSnapshot) => any },
+    ...(withSetups ? [{ name: 'daily_setups', toRecord: (d: QueryDocumentSnapshot) => { const s = setupFromDoc(d); return s && { ...s, id: d.id }; } }] : [])
+  ];
+  const onShelf = days.filter(d => d < today && d >= oldest);
+  const old = days.filter(d => d < oldest).sort();
+  const between = (name: string, from: string, to: string) => query(collection(db, name), where('date', '>=', from), where('date', '<=', to));
+  const read = (w: (typeof wanted)[number], from: string, to: string): Promise<any[]> => {
+    const key = `${w.name}|${from}|${to}`;
+    const known = justRead.get(key);
+    if (known && Date.now() - known.at < 20000) return known.records;
+    const records = getDocsFromServer(between(w.name, from, to)).then(all => all.docs.map(w.toRecord).filter(Boolean));
+    justRead.set(key, { at: Date.now(), records });
+    records.catch(() => justRead.delete(key));
+    return records;
+  };
+  if (old.length > 0 && Number.isFinite(maxReads)) {
+    const counts = await Promise.all(wanted.map(w => getCountFromServer(between(w.name, old[0], old[old.length - 1]))));
+    const reads = counts.reduce((sum, c) => sum + c.data().count, 0);
+    if (reads > maxReads) throw new ManyReads(reads);
+  }
+  const past = onShelf.length > 0 ? await pastDays<any>(db, wanted, onShelf, maxReads) : wanted.map(() => []);
+  const [qualities, setups = []] = await Promise.all(wanted.map(async (w, i) => [
+    ...past[i],
+    ...(old.length > 0 ? await read(w, old[0], old[old.length - 1]) : []),
+    ...(days.includes(today) ? await read(w, today, today) : [])
+  ]));
+  return { qualities, setups };
+}
+
 export async function pushLineMasterToCloud(lines: LineMasterItem[]): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
@@ -1757,6 +1807,7 @@ export async function softDeleteCloudRecord(
   deletedBy: string,
   deleteReason: string
 ): Promise<boolean> {
+  justRead.clear();
   const db = getDb();
   if (!db) return false;
   try {
@@ -1838,6 +1889,7 @@ export async function pushFloorManpowerToCloud(e: FloorManpowerRecord): Promise<
 }
 
 export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean> {
+  justRead.clear();
   const db = getDb();
   if (!db) return false;
   try {

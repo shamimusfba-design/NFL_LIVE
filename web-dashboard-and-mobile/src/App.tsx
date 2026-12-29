@@ -2083,6 +2083,7 @@ export default function App() {
           incidents={myIncidents}
           topDefects={topDefects}
           currentUserRole={currentUser.role}
+          currentUserName={currentUser.name}
           onDeleteProduction={handleDeleteProduction}
           onDeleteQuality={handleDeleteQuality}
           onClose={() => setShowReportsModal(false)}

@@ -218,7 +218,7 @@ interface QualityFormProps {
   /** Defect names in the order this line uses them most */
   defectNames: string[];
   operators: DefectiveOperatorItem[];
-  onSave: (values: Pick<NewQuality, 'checkedGarments' | 'defectiveGarments' | 'defects' | 'totalDefects' | 'defectiveOperators' | 'defectSent' | 'defectReceived' | 'spotSent' | 'spotReceived' | 'auditResult'>) => void;
+  onSave: (values: Pick<NewQuality, 'checkedGarments' | 'defectiveGarments' | 'defects' | 'totalDefects' | 'defectiveOperators' | 'defectSent' | 'defectReceived' | 'spotSent' | 'spotReceived' | 'auditResult' | 'lotSize'>) => void;
 }
 
 const nobody = (defectType: string): OperatorDraft => ({ defectType, name: '', process: '', defects: '' });
@@ -228,6 +228,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   const start = (v?: number) => (v ? String(v) : '');
   const [checked, setChecked] = useState(saved ? String(saved.checkedGarments) : kind === 'AUDIT' ? String(AUDIT_SAMPLES[0]) : '');
   const [defective, setDefective] = useState(saved ? String(saved.defectiveGarments) : '');
+  const [lot, setLot] = useState(start(saved?.lotSize));
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries((saved?.defects || []).map(d => [d.defectType, d.count])));
   const [showAll, setShowAll] = useState(false);
   const [people, setPeople] = useState<OperatorDraft[]>(() => operatorDrafts(saved?.defectiveOperators, (saved?.defects || []).filter(d => d.count > 0).map(d => d.defectType)));
@@ -286,7 +287,10 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const wrong =
-      pieces <= 0 ? 'Enter how many pieces were checked.'
+      // An audit from before this box existed can be corrected without it.
+      kind === 'AUDIT' && !whole(lot) && (!saved || saved.lotSize) ? 'Enter the lot size: how many pieces the lot has.'
+        : pieces <= 0 ? 'Enter how many pieces were checked.'
+        : kind === 'AUDIT' && whole(lot) && whole(lot)! < pieces ? 'The lot cannot be smaller than the sample.'
         : bad === null ? 'Enter how many pieces were defective. Use 0 if none.'
         : bad > pieces ? 'Defective pieces cannot be more than checked pieces.'
         : totalDefects < bad ? 'Enter at least one defect for each defective piece.'
@@ -305,7 +309,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
       defectReceived: moved(moves.defectReceived),
       spotSent: moved(moves.spotSent),
       spotReceived: moved(moves.spotReceived),
-      ...(kind === 'AUDIT' ? { auditResult: over || failByHand ? 'FAIL' as const : 'PASS' as const } : {})
+      ...(kind === 'AUDIT' ? { auditResult: over || failByHand ? 'FAIL' as const : 'PASS' as const, ...(whole(lot) ? { lotSize: whole(lot)! } : {}) } : {})
     });
   };
 
@@ -326,6 +330,14 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   const failed = over || failByHand;
   return (
     <form className="space-y-3" onSubmit={submit}>
+      {kind === 'AUDIT' && (
+        <div className={card}>
+          <NumberBox id="qe-lot" title="Lot size, pieces" value={lot} onChange={v => { setProblem(null); setLot(v); }} />
+          {output !== null && output > 0 && (
+            <button type="button" className={`mt-3 ${chip(whole(lot) === output)}`} onClick={() => { setProblem(null); setLot(String(output)); }}>This hour's output, {output}</button>
+          )}
+        </div>
+      )}
       <div className={card}>
         <div className="grid grid-cols-2 gap-3">
           <NumberBox id="qe-checked" title={kind === 'AUDIT' ? 'Sample size' : 'Checked pieces'} value={checked} onChange={v => { setProblem(null); setChecked(v); }} />

@@ -128,6 +128,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   const [qaStation, setQaStation] = useState<'INLINE' | 'END'>('END');
   const [biPairNo, setBiPairNo] = useState(1);
   const [checkedGarments, setCheckedGarments] = useState('');
+  const [lotSize, setLotSize] = useState('');
   const [defectiveGarments, setDefectiveGarments] = useState('');
   // The auditor failed the audit although the defective pieces are within AQL 1.5 (a critical defect)
   const [auditFailedByHand, setAuditFailedByHand] = useState(false);
@@ -360,6 +361,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
     setQaError(null);
     if (existingQa) {
       setCheckedGarments(String(existingQa.checkedGarments || ''));
+      setLotSize(String(existingQa.lotSize || ''));
       setDefectiveGarments(String(existingQa.defectiveGarments ?? 0));
       setQcPass(String(Math.max(0, (existingQa.checkedGarments || 0) - (existingQa.defectiveGarments || 0))));
       const nextCounts: Record<string, number> = {};
@@ -395,6 +397,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       }
     } else {
       setCheckedGarments('');
+      setLotSize('');
       setDefectiveGarments('');
       setQcPass('');
       setDefectCounts({});
@@ -549,6 +552,19 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       return;
     }
 
+    const numLot = Number(lotSize) || 0;
+    if (qaMode === 'BI_HOURLY_AUDIT') {
+      // An audit from before this box existed can be corrected without it.
+      if (numLot <= 0 && (!existingQa || existingQa.lotSize)) {
+        setQaError('Enter the lot size: how many pieces the lot has.');
+        return;
+      }
+      if (numLot > 0 && numLot < numChecked) {
+        setQaError('The lot cannot be smaller than the sample.');
+        return;
+      }
+    }
+
     const defectsList: QualityDefectItem[] = Object.entries(defectCounts)
       .filter(([, count]) => count > 0)
       .map(([defectType, count]) => ({ defectType, count }));
@@ -580,7 +596,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
       remarks: qaRemarks,
       reportedBy: currentUserName,
       entryType: qaKind === 'END' ? 'DHU' : qaKind,
-      ...(qaMode === 'BI_HOURLY_AUDIT' && numChecked > 0 ? { auditResult: effectiveAuditStatus } : {}),
+      ...(qaMode === 'BI_HOURLY_AUDIT' && numChecked > 0 ? { auditResult: effectiveAuditStatus, ...(numLot > 0 ? { lotSize: numLot } : {}) } : {}),
       isDemo: false
     });
 
@@ -1129,7 +1145,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className={`grid grid-cols-1 gap-4 ${qaMode === 'BI_HOURLY_AUDIT' ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     {qaMode === 'BI_HOURLY_AUDIT'
@@ -1180,6 +1196,20 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                     </select>
                   )}
                 </div>
+
+                {qaMode === 'BI_HOURLY_AUDIT' && (
+                  <div>
+                    <label htmlFor="ef-lot" className="block text-xs font-bold text-slate-700 mb-1">Lot Size</label>
+                    <input
+                      id="ef-lot"
+                      type="number"
+                      min={1}
+                      value={lotSize}
+                      onChange={e => setLotSize(e.target.value)}
+                      className="w-full text-sm font-black border border-slate-300 rounded-lg p-2"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
