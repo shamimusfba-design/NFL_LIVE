@@ -23,6 +23,7 @@ import { DEMO_MODE } from '../services/demoMode';
 import { WeeklyBsOqlChart } from './WeeklyBsOqlChart';
 import { CompanyReports } from './CompanyReports';
 import { ExportPanel } from './ExportPanel';
+import { LineReport } from './LineReport';
 import { ExportRecords } from '../services/exportData';
 import { downloadFile } from '../services/excelFile';
 
@@ -373,7 +374,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
         {/* Report Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-nfl-bg">
-          <CompanyReports lockedFloor={lockedFloor} loaded={exportRecords} userName={currentUserName} demo={isClientDemoSession() || DEMO_MODE} />
+          <CompanyReports lines={lines} lockedFloor={lockedFloor} loaded={exportRecords} userName={currentUserName} demo={isClientDemoSession() || DEMO_MODE} />
+
+          <LineReport lines={lines} loaded={exportRecords} userName={currentUserName} demo={isClientDemoSession() || DEMO_MODE} />
 
           <ExportPanel lines={lines} floor={selectedFloor} lockedFloor={lockedFloor} loaded={exportRecords} demo={isClientDemoSession() || DEMO_MODE} />
 
