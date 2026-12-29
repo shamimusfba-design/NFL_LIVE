@@ -36,7 +36,7 @@ export function topOperators(checks: QualityEntryRecord[]): OperatorFigures[] {
       // The same name on the same process of a line is taken as the same person, unless the IDs say otherwise.
       const byName = nameKey(q.lineId, o);
       const key = o.employeeId && idsOf.get(byName)!.size > 1 ? `${byName}|${idKey(o.employeeId)}` : byName;
-      const cur = people.get(key) || { name: o.name, process: o.process, lineId: q.lineId, made: [], defects: 0, dhuPct: 0, types: new Map<string, number>() };
+      const cur = people.get(key) || { name: o.name, process: o.process || '—', lineId: q.lineId, made: [], defects: 0, dhuPct: 0, types: new Map<string, number>() };
       const type = o.defectType || onlyKind;
       if (type) cur.types.set(type, (cur.types.get(type) || 0) + o.defects);
       cur.defects += o.defects;

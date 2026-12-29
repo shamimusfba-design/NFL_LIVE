@@ -447,7 +447,9 @@ export async function fetchOwnUserRecord(employeeId: string): Promise<Record<str
   try {
     const snap = await getDoc(doc(db, 'users', employeeId.trim().replace(/\//g, '_')));
     return snap.exists() ? (snap.data() as Record<string, any>) : null;
-  } catch (e) {
+  } catch (e: any) {
+    // The rules show people their own record only. So a refusal means that this sign-in has no record of its own, not a bad network.
+    if (e?.code === 'permission-denied') return null;
     console.warn('fetchOwnUserRecord notice:', e);
     return undefined;
   }

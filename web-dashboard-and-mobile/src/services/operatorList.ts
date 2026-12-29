@@ -60,7 +60,7 @@ export const isUnknownId = (list: OperatorList, id?: string): boolean => {
  * What an earlier ID had filled in goes away again when the ID changes; what the person typed stays.
  */
 export function withId(draft: OperatorDraft, typed: string, list: OperatorList, latest: DefectiveOperatorItem[]): OperatorDraft {
-  const usual = (p?: Operator) => (p && (latest.find(o => o.employeeId && idKey(o.employeeId) === idKey(p.id))?.process || p.process)) || '';
+  const usual = (p?: Operator) => (p && (latest.find(o => o.process && o.employeeId && idKey(o.employeeId) === idKey(p.id))?.process || p.process)) || '';
   const before = personOf(list, draft.employeeId);
   const now = personOf(list, typed);
   const ownProcess = draft.process === usual(before) ? '' : draft.process;

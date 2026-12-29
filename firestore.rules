@@ -484,12 +484,14 @@ service cloud.firestore {
       allow list, delete: if false;
     }
 
-    // Shared app settings. For now: the demo-data switch. Everyone approved reads it; only the Admin changes it.
+    // Shared app settings: the demo-data switch and the line master. Everyone approved reads them; only the Admin changes them.
     match /app_settings/{docId} {
       allow read: if isApprovedCaller();
       allow create, update: if isAdmin()
-        && docId == 'demo'
-        && request.resource.data.get('enabled', null) is bool;
+        && (
+          (docId == 'demo' && request.resource.data.get('enabled', null) is bool)
+          || (docId == 'line_master' && request.resource.data.get('lines', null) is list)
+        );
       allow delete: if false;
     }
 

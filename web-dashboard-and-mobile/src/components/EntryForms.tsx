@@ -1387,7 +1387,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
               {/* Operators whose pieces were defective this hour: the line TV ranks them */}
               {!deptFloor && (
                 <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-xs font-black text-slate-800">Defective operators ({qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})</div>
+                  <div className="text-xs font-black text-slate-800">Defective operators, optional ({qaMode === 'BI_HOURLY_AUDIT' ? biLabel : hourLabel})</div>
                   {badOperators.map((o, i) => {
                     const change = (patch: Partial<typeof o>) => setBadOperators(prev => prev.map((x, k) => (k === i ? { ...x, ...patch } : x)));
                     const field = 'w-full rounded border border-slate-300 bg-white p-2 text-sm font-black';
