@@ -68,6 +68,8 @@ export interface CompanyReportChoice {
   qualities: QualityEntryRecord[];
   setups: LineTargetConfig[];
   earlier?: EarlierMonths | null;
+  /** Name of the only line in the file. Empty for every line. The records must be that line's already. */
+  line?: string;
   demo?: boolean;
 }
 
@@ -309,8 +311,10 @@ export function companyReport(format: Uint8Array, choice: CompanyReportChoice): 
 
   const book = new ReportBook(unzipSync(format));
   const signed = (text: string) => (/^\s*prepared by/i.test(text) && choice.preparedBy.trim() ? `${text}${text.endsWith(' ') ? '' : ' '}${choice.preparedBy.trim()}` : text);
+  /** A page of one line says so beside the company's name, so that nobody takes it for the factory's report. */
+  const titled = (text: string) => (choice.line ? text.replace(/^\s*(Northern Fashions Ltd\.?)\s*$/i, `$1 - Line ${choice.line}`) : text);
   /** Puts the right dates into a text of the format */
-  const dated = (production: string, reported: string) => (text: string) => signed(text)
+  const dated = (production: string, reported: string) => (text: string) => titled(signed(text))
     .replace(/(Production Date\s*:\s*)\d\d\.\d\d\.\d\d/, `$1${dotted(production)}`)
     .replace(/((?:Report|Last Up) Date[\s:-]*)\d\d\.\d\d\.\d\d/, `$1${dotted(reported)}`)
     .replace(new RegExp(`(${MONTHS.join('|')})'\\s?\\d\\d`), monthName(month))
@@ -341,15 +345,18 @@ export function companyReport(format: Uint8Array, choice: CompanyReportChoice): 
       sorted(book, summary, ['X', 'Y', 'Z'], 93, 156, ['R', 'S', 'T'], 95);
       sorted(book, summary, ['C', 'D'], 163, 185, ['H', 'I'], 163);
       sorted(book, summary, ['C', 'D'], 195, 217, ['H', 'I'], 195);
-      fillYearly(book, summary, month, choice.earlier, 'Yearly End-Line Inspection');
+      if (!choice.line) fillYearly(book, summary, month, choice.earlier, 'Yearly End-Line Inspection');
     }
     if (report === 'oql') {
       sorted(book, summary, ['C', 'D'], 93, 115, ['F', 'G'], 93);
       sorted(book, summary, ['V', 'W', 'X'], 93, 156, ['Z', 'AA', 'AB'], 93);
       sorted(book, summary, ['C', 'D'], 163, 185, ['F', 'G'], 163);
       sorted(book, summary, ['R', 'S'], 163, 185, ['U', 'V'], 163);
-      fillYearly(book, summary, month, choice.earlier, 'Yearly End-Line OQL Audit Repor');
-      fillFloorCharts(book, summary, days, month, choice.earlier);
+      // The yearly sheet and the floors' charts are about the whole factory.
+      if (!choice.line) {
+        fillYearly(book, summary, month, choice.earlier, 'Yearly End-Line OQL Audit Repor');
+        fillFloorCharts(book, summary, days, month, choice.earlier);
+      }
     }
     book.sheets.filter(s => s.page === 'yearly').forEach(s => s.rewrite(dated(latest, latest)));
   }
@@ -363,11 +370,11 @@ export function companyReport(format: Uint8Array, choice: CompanyReportChoice): 
     found.has('unnamed') && `${sum('unnamed')} defects were saved without a name. They are under "Others": line ${list('unnamed', (line, n) => `${line} (${n})`)}.`,
     found.has('noLot') && `Lot size is missing in ${sum('noLot')} ${sum('noLot') === 1 ? 'audit' : 'audits'}: line ${list('noLot')}. Open the audit in Quick entry to add it.`,
     found.has('noStyle') && `Buyer or style is missing in Target Setting: line ${list('noStyle')}.`,
-    choice.month && report !== 'audit' && !choice.earlier && month.slice(5) !== '01' && 'The Yearly sheet shows only this month. Choose last month\'s report file to bring the earlier months in.'
+    choice.month && report !== 'audit' && !choice.line && !choice.earlier && month.slice(5) !== '01' && 'The Yearly sheet shows only this month. Choose last month\'s report file to bring the earlier months in.'
   ].filter((n): n is string => Boolean(n));
 
   return {
-    name: `${choice.demo ? 'DEMO ' : ''}${FILE_NAMES[report](choice.month ? monthName(month) : dotted(latest))}.xlsx`,
+    name: `${choice.demo ? 'DEMO ' : ''}${FILE_NAMES[report](choice.month ? monthName(month) : dotted(latest))}${choice.line ? `, Line ${choice.line}` : ''}.xlsx`,
     file: book.file(dated(latest, latest)),
     days,
     notes
