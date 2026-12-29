@@ -8,19 +8,18 @@ export const operatorDrafts = (saved: DefectiveOperatorItem[] = [], tapped: stri
   defectType: o.defectType || (tapped.length === 1 ? tapped[0] : undefined), employeeId: o.employeeId || '', name: o.name, process: o.process, defects: String(o.defects)
 }));
 
-const isTyped = (o: OperatorDraft) => Boolean(o.employeeId || o.name.trim() || o.process.trim() || o.defects);
+/** A row says something about a person. A row without that is left out: nobody has to fill in the operators to save an entry. */
+const isTyped = (o: OperatorDraft) => Boolean(o.employeeId || o.name.trim() || o.process.trim());
 
 /** Pieces of a defect that no operator has yet. An empty quantity box stands for this number. */
 export const defectsLeft = (type: string, counts: Record<string, number>, list: OperatorDraft[]): number =>
   (counts[type] || 0) - list.filter(o => o.defectType === type).reduce((a, o) => a + (Number(o.defects) || 0), 0);
 
+/** A missing ID, name or process never stops an entry. Only what contradicts the counted defects does. */
 export function problemWithOperators(list: OperatorDraft[], counts: Record<string, number>): string | null {
   const typed = list.filter(isTyped);
-  const nameless = typed.find(o => o.employeeId && !o.name.trim());
-  if (nameless) return `ID ${nameless.employeeId} is not in the operator list. Correct the ID, or type the operator's name.`;
-  if (typed.some(o => !o.name.trim() || !o.process.trim())) return 'Each operator needs a name and a process.';
-  if (typed.some(o => o.defectType === '')) return 'Choose which defect each operator made.';
-  if (typed.some(o => o.defectType === undefined && !(Number(o.defects) > 0))) return 'Each operator needs a defect count.';
+  if (typed.some(o => o.defectType === '')) return 'Choose which defect each operator made, or remove the operator.';
+  if (typed.some(o => o.defectType === undefined && !(Number(o.defects) > 0))) return 'Enter how many defects each operator made, or remove the operator.';
   for (const type of new Set(typed.flatMap(o => (o.defectType ? [o.defectType] : [])))) {
     const own = typed.filter(o => o.defectType === type);
     const left = defectsLeft(type, counts, own);

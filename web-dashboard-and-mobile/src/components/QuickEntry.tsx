@@ -272,7 +272,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   const tapped = Object.keys(counts).filter(d => counts[d] > 0);
   /** People of this line's latest entries, to choose with one tap */
   const recent = useMemo(() => {
-    const all = Array.from(new Map([...operators].reverse().map(o => [personKey(o), o])).values()).reverse();
+    const all = Array.from(new Map(operators.filter(o => o.name).reverse().map(o => [personKey(o), o])).values()).reverse();
     // An entry from before the IDs is not offered beside the same person with an ID.
     return all.filter(o => o.employeeId || !all.some(x => x.employeeId && nameKey(x) === nameKey(o)));
   }, [operators]);
@@ -291,7 +291,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
       if (n !== i) return p;
       if (key === 'employeeId') return withId(p, value, staff, operators);
       // The same person usually sews the same process, so it is filled in from the last entry.
-      const known = key === 'name' && !p.process ? operators.find(o => o.name.toLowerCase() === value.trim().toLowerCase()) : undefined;
+      const known = key === 'name' && value.trim() && !p.process ? operators.find(o => o.process && o.name.toLowerCase() === value.trim().toLowerCase()) : undefined;
       return { ...p, [key]: value, ...(known ? { process: known.process } : {}) };
     }));
   };
@@ -345,7 +345,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
           </div>
         )}
         {!withIds && nameBox('col-span-3 sm:col-span-1')}
-        {unknown && <p role="status" className="col-span-3 text-sm font-bold text-amber-900 sm:order-last sm:col-span-5">ID {p.employeeId} is not in the operator list. Check it, or type the name.</p>}
+        {unknown && <p role="status" className="col-span-3 text-sm font-bold text-amber-900 sm:order-last sm:col-span-5">ID {p.employeeId} is not in the operator list. Check it, or type the name. The entry can be saved without the name.</p>}
         <input list="qe-processes" aria-label={`Process${at}`} placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
         <input inputMode="numeric" aria-label={`Quantity${at}`} placeholder={left > 0 ? String(left) : 'Qty'} value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
         <button type="button" aria-label={`Remove operator${at}`} onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
@@ -417,7 +417,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
 
       {bad !== 0 && (tapped.length > 0 || people.length > 0) && (
         <div className={card}>
-          <p className={label}>Who made each defect</p>
+          <p className={label}>Who made each defect <span className="font-semibold text-slate-600">(optional)</span></p>
           <div className="space-y-3">
             {tapped.map(type => {
               const chosen = people.filter(p => p.defectType === type).map(personKey);
@@ -428,7 +428,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
                   <div className="space-y-3 p-3">
                     {offers.length > 0 && (
                       <div className="flex flex-wrap gap-2" role="group" aria-label={`Choose the operator of ${type}`}>
-                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}{o.employeeId ? ` (${o.employeeId})` : ''}, {o.process}</button>)}
+                        {offers.map(o => <button key={personKey(o)} type="button" onClick={() => choose(type, o)} className={chip(false)}>{o.name}{o.employeeId ? ` (${o.employeeId})` : ''}{o.process ? `, ${o.process}` : ''}</button>)}
                       </div>
                     )}
                     {people.map((p, i) => p.defectType === type && personRow(p, i))}
@@ -453,7 +453,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
             )}
           </div>
           <datalist id="qe-names">{Array.from(new Set(recent.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
-          <datalist id="qe-processes">{Array.from(new Set(recent.map(o => o.process))).map(n => <option key={n} value={n} />)}</datalist>
+          <datalist id="qe-processes">{Array.from(new Set(recent.flatMap(o => o.process || []))).map(n => <option key={n} value={n} />)}</datalist>
         </div>
       )}
 

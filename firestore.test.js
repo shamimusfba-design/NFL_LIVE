@@ -96,14 +96,6 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
 
     // New user registers as PENDING_APPROVAL
     const pendingDb = testEnv.authenticatedContext('uid_emp_2001').firestore();
-    await assertSucceeds(
-      setDoc(doc(pendingDb, 'auth_bindings', 'uid_emp_2001'), {
-        employeeId: '2001',
-        firebaseUid: 'uid_emp_2001',
-        boundAtMillis: Date.now(),
-      })
-    );
-
     // Attempting to register directly as ADMIN or APPROVED must fail
     await assertFails(
       setDoc(doc(pendingDb, 'users', '2001'), {
@@ -138,6 +130,22 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
         assignedFloor: 'Sew-1',
         accountStatus: 'PENDING_APPROVAL',
         firebaseUid: 'uid_emp_2001',
+      })
+    );
+
+    // Only after the registration can the sign-in be linked to this Employee ID, and never to somebody else's
+    await assertSucceeds(
+      setDoc(doc(pendingDb, 'auth_bindings', 'uid_emp_2001'), {
+        employeeId: '2001',
+        firebaseUid: 'uid_emp_2001',
+        boundAtMillis: Date.now(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(pendingDb, 'auth_bindings', 'uid_emp_2001'), {
+        employeeId: '1015198',
+        firebaseUid: 'uid_emp_2001',
+        boundAtMillis: Date.now(),
       })
     );
 
@@ -406,5 +414,48 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
     await assertFails(setDoc(all(dbOf('uid_admin')), { people: 5 }));
     await assertFails(setDoc(doc(dbOf('uid_admin'), 'operator_list', 'other'), list));
     await assertFails(deleteDoc(all(dbOf('uid_admin'))));
+  });
+
+  test('7. An approved person whose sign-in was never linked can link it alone; nobody can link to another person', async () => {
+    await seedIdentity('3001', 'uid_3001', 'QUALITY_REPORTER', 'Sew 2');
+    await seedIdentity('3002', 'uid_3002', 'IE', 'ALL');
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await deleteDoc(doc(context.firestore(), 'auth_bindings', 'uid_3001'));
+      // An old record that never signed in on the web
+      await setDoc(doc(context.firestore(), 'users', 'qc'), { employeeId: 'qc', name: 'Old', role: 'ADMIN', assignedFloor: 'ALL', accountStatus: 'APPROVED' });
+    });
+    const own = testEnv.authenticatedContext('uid_3001').firestore();
+    const bind = (db, uid, employeeId) => setDoc(doc(db, 'auth_bindings', uid), { uid, firebaseUid: uid, employeeId, boundAtMillis: Date.now() }, { merge: true });
+
+    await assertSucceeds(getDoc(doc(own, 'users', '3001')));
+    await assertFails(getDocs(collection(own, 'production_entries')));
+    await assertFails(bind(own, 'uid_3001', '3002'));
+    await assertFails(bind(own, 'uid_3001', 'qc'));
+    await assertSucceeds(bind(own, 'uid_3001', '3001'));
+    await assertSucceeds(getDocs(collection(own, 'production_entries')));
+    await assertFails(updateDoc(doc(own, 'users', '3001'), { role: 'ADMIN' }));
+    await assertFails(updateDoc(doc(own, 'users', '3001'), { firebaseUid: 'uid_other' }));
+  });
+
+  test('8. What the web app saves besides entries: line master, manpower, comments', async () => {
+    await seedIdentity('1015198', 'uid_admin', 'ADMIN', 'All Floor');
+    await seedIdentity('4001', 'uid_ie', 'IE', 'Sew 2');
+    await seedIdentity('4002', 'uid_quality', 'QUALITY_REPORTER', 'Sew 2');
+    const [admin, ie, quality] = ['uid_admin', 'uid_ie', 'uid_quality'].map(uid => testEnv.authenticatedContext(uid).firestore());
+    const lines = { lines: [{ id: 'K1', floor: 'Sew 2', isActive: true, notes: '' }], updatedAt: Date.now() };
+    const master = db => doc(db, 'app_settings', 'line_master');
+    await assertSucceeds(setDoc(master(admin), lines, { merge: true }));
+    await assertSucceeds(getDoc(master(quality)));
+    await assertFails(setDoc(master(ie), lines, { merge: true }));
+    await assertFails(setDoc(doc(admin, 'app_settings', 'other'), lines));
+    await assertFails(getDoc(master(testEnv.unauthenticatedContext().firestore())));
+
+    const people = { floor: 'Sew 2', date: TODAY_ISO, totalMachines: 100, machinesRunning: 90, operatorsPresent: 80, helpersPresent: 20, operatorsOnHandwork: 5 };
+    await assertSucceeds(setDoc(doc(ie, 'floor_manpower', `Sew_2_${TODAY_ISO}`), people, { merge: true }));
+    await assertFails(setDoc(doc(quality, 'floor_manpower', `Sew_2_${TODAY_ISO}`), people, { merge: true }));
+
+    const comment = { id: 'c1', targetId: 'n1', authorId: '4002', text: 'On it', createdMillis: Date.now() };
+    await assertSucceeds(setDoc(doc(quality, 'alert_comments', 'c1'), comment));
+    await assertFails(setDoc(doc(ie, 'alert_comments', 'c2'), { ...comment, id: 'c2' }));
   });
 });
