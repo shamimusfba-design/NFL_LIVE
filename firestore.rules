@@ -149,7 +149,8 @@ service cloud.firestore {
       return role in ['ADMIN', 'IE', 'AUDITOR', 'PRODUCTION_MANAGER', 'QUALITY_MANAGER', 'MANAGEMENT', 'MANAGEMENT_VIEW']
         || boundEmployeeId() == '1015198'
         || uFloor in ['All Floor', 'All', 'ALL']
-        || isSameFloor(uFloor, targetFloor);
+        || isSameFloor(uFloor, targetFloor)
+        || isFinishingOnSewingFloor(uFloor, targetFloor);
     }
 
     // =========================================================================
@@ -305,10 +306,14 @@ service cloud.firestore {
       return admin || (
         u.get('accountStatus', '') == 'APPROVED'
         && (given is list ? given.hasAny(modules) : u.get('role', '') in roles)
-        && (planner || floor in ['All Floor', 'All', 'ALL'] || isSameFloor(floor, d.get('floor', '')))
+        && (planner || floor in ['All Floor', 'All', 'ALL'] || isSameFloor(floor, d.get('floor', '')) || isFinishingOnSewingFloor(floor, d.get('floor', '')))
         && (!(lines is list) || lines.size() == 0 || d.get('lineId', '') in lines)
         && (planner || (resource == null ? isCurrentOperationalWindowCreate() : isCurrentOperationalWindowUpdate()))
       );
+    }
+    // Finishing people (iron, packing, end line) work for the lines of all sewing floors. No line has the floor "Finishing" itself.
+    function isFinishingOnSewingFloor(floor, target) {
+      return floor in ['Finishing', 'FINISHING'] && target in ['Sew 1', 'Sew 2', 'Sew 3', 'Sew 4'];
     }
     function isPlanner(admin, u) {
       return admin || u.get('role', '') in ['IE', 'AUDITOR', 'PRODUCTION_MANAGER', 'QUALITY_MANAGER'];

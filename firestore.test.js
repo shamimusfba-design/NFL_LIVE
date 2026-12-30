@@ -510,4 +510,25 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
     }
     await assertSucceeds(getDocs(query(collection(db, 'monthly_targets'), limit(500))));
   });
+
+  test('11. Finishing people save for the sewing floors, not for other departments', async () => {
+    await seedIdentity('7011', 'uid_fq', 'QUALITY_REPORTER', 'Finishing');
+    await seedIdentity('7012', 'uid_fs', 'SUPERVISOR', 'Finishing');
+    const quality = testEnv.authenticatedContext('uid_fq').firestore();
+    const supervisor = testEnv.authenticatedContext('uid_fs').firestore();
+    const base = { lineId: 'K1', date: TODAY_ISO, hourSlot: '08:00 - 09:00', timestamp: Date.now() };
+    const check = { ...base, checkedGarments: 50, defectiveGarments: 1 };
+    for (const floor of ['Sew 1', 'Sew 2', 'Sew 3']) {
+      const ref = doc(quality, 'quality_entries', `q ${floor}`);
+      await assertSucceeds(setDoc(ref, { ...check, floor }));
+      await assertSucceeds(setDoc(ref, { ...check, floor, checkedGarments: 60 }));
+      await assertSucceeds(setDoc(doc(supervisor, 'production_entries', `p ${floor}`), { ...base, floor, lineId: 'IRON-2', outputQty: 30 }));
+    }
+    const npt = { id: 'n', lineId: 'K1', floor: 'Sew 2', startTimeMillis: Date.now(), status: 'OPEN' };
+    await assertSucceeds(setDoc(doc(quality, 'factory_alerts', 'n'), npt));
+    await assertSucceeds(setDoc(doc(quality, 'factory_alerts', 'n'), { ...npt, status: 'RESOLVED' }));
+    await assertFails(setDoc(doc(quality, 'quality_entries', 'q cut'), { ...check, floor: 'Cutting' }));
+    await assertFails(setDoc(doc(quality, 'production_entries', 'p x'), { ...base, floor: 'Sew 2', outputQty: 30 }));
+    await assertFails(setDoc(doc(quality, 'quality_entries', 'q old'), { ...check, floor: 'Sew 2', date: '2026-01-05', timestamp: Date.parse('2026-01-05') }));
+  });
 });
