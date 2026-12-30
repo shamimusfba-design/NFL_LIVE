@@ -8,7 +8,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, getCountFromServer, query, where, limit } = require('firebase/firestore');
 
 
 let testEnv;
@@ -496,5 +496,18 @@ describe('NFL LIVE Firestore Security Rules (Tier 1)', () => {
     await assertFails(save(limited, 'production_entries', 'p4', output));
     await assertSucceeds(save(limited, 'production_entries', 'p5', { ...output, lineId: 'A2' }));
     await assertFails(save(limited, 'daily_setups', 't2', { ...target, lineId: 'A2' }));
+  });
+
+  test('10. The old Android app cannot read the whole database at every start, the website reads as before', async () => {
+    await seedIdentity('7010', 'uid_ie10', 'IE', 'All Floor');
+    const db = testEnv.authenticatedContext('uid_ie10', { email: '7010@staff.nfl-live.app' }).firestore();
+    for (const name of ['production_entries', 'quality_entries', 'daily_setups', 'alert_comments']) {
+      await assertFails(getDocs(query(collection(db, name), limit(2000))));
+      await assertFails(getDocs(query(collection(db, name), limit(600))));
+      await assertSucceeds(getDocs(query(collection(db, name), limit(200))));
+      await assertSucceeds(getDocs(query(collection(db, name), where('date', '==', TODAY_ISO))));
+      await assertSucceeds(getCountFromServer(query(collection(db, name), where('timestamp', '>', 1))));
+    }
+    await assertSucceeds(getDocs(query(collection(db, 'monthly_targets'), limit(500))));
   });
 });

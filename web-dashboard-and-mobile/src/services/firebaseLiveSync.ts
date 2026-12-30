@@ -36,7 +36,6 @@ import {
   limit,
   where,
   getDoc,
-  documentId,
   Query,
   QueryDocumentSnapshot,
   Firestore
@@ -961,8 +960,7 @@ export interface LineLiveData {
 export const LINE_HISTORY_DAYS = 90;
 
 /**
- * Live data of ONE line, for the TV hanging over it. Document ids start with the line and the date,
- * so an id range reads only this line: a TV never downloads the whole factory, and no index is needed.
+ * Live data of ONE line, for the TV hanging over it: a TV never downloads the whole factory.
  * Stoppages of the last two days are read for all lines, because their ids carry no line; they are few.
  * onData is called once production, quality and targets have answered, then on every change.
  */
@@ -1009,8 +1007,7 @@ interface LineShelf {
 function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData) => void, report: CloudReport): () => void {
   const line = idPart(lineId);
   const shelfKey = `line:${line}`;
-  const range = (name: string, prefix: string, from: string) =>
-    query(collection(db, name), where(documentId(), '>=', `${prefix}${from}`), where(documentId(), '<=', `${prefix}9999`));
+  const range = (name: string, from: string) => ofLine(db, name, lineId, from, '9999');
   const today = bangladeshIsoDaysAgo(0);
   const oldest = bangladeshIsoDaysAgo(LINE_HISTORY_DAYS);
   // Yesterday can still be corrected until 2 PM.
@@ -1027,7 +1024,7 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
       setupsFrom = productionsFrom = kept.through;
     } else {
       // The first time on this device: only as far back as the job on the line, or the month when it has no job number.
-      const setups = (await getDocsFromServer(range('daily_setups', `${line}_`, oldest))).docs.map(setupFromDoc).filter((r): r is LineTargetConfig => r !== null);
+      const setups = (await getDocsFromServer(range('daily_setups', oldest))).docs.map(setupFromDoc).filter((r): r is LineTargetConfig => r !== null);
       if (ended) return;
       const last = [...setups].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
       const jobs = last ? jobsOf(last).filter(j => j.jobNo) : [];
@@ -1076,9 +1073,9 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
         }
       );
     stops.push(
-      watch('productions', range('production_entries', `PROD_${line}_`, productionsFrom), productionFromDoc),
-      watch('qualities', range('quality_entries', `QA_${line}_`, qualitiesFrom), qualityFromDoc),
-      watch('setups', range('daily_setups', `${line}_`, setupsFrom), setupFromDoc),
+      watch('productions', range('production_entries', productionsFrom), productionFromDoc),
+      watch('qualities', range('quality_entries', qualitiesFrom), qualityFromDoc),
+      watch('setups', range('daily_setups', setupsFrom), setupFromDoc),
       followIncidents(db, list => {
         got.incidents = list;
         tell();
@@ -1092,18 +1089,24 @@ function listenToLine(db: Firestore, lineId: string, onData: (data: LineLiveData
   };
 }
 
-/** Records of a line's days start with the line's name, so an id range reads only that line. */
 const idPart = (lineId: string) => lineId.trim().toUpperCase().replace(/\//g, '_');
 
+/**
+ * One line's records between two dates. Needs the index on lineId and date (firestore.indexes.json). Never ask for a
+ * range of document names instead: this database has no index of the names and reads through the whole collection.
+ */
+const ofLine = (db: Firestore, name: string, lineId: string, from: string, to: string) =>
+  query(collection(db, name), where('lineId', '==', lineId), where('date', '>=', from), where('date', '<=', to), orderBy('date'));
+
 function queriesBetween(db: Firestore, from: string, to: string, lineId: string) {
-  const byDate = (name: string, prefix: string) =>
+  const byDate = (name: string) =>
     lineId
-      ? query(collection(db, name), where(documentId(), '>=', `${prefix}${idPart(lineId)}_${from}`), where(documentId(), '<=', `${prefix}${idPart(lineId)}_${to}~`))
+      ? ofLine(db, name, lineId, from, to)
       : query(collection(db, name), where('date', '>=', from), where('date', '<=', to), orderBy('date'));
   return {
-    productions: byDate('production_entries', 'PROD_'),
-    qualities: byDate('quality_entries', 'QA_'),
-    setups: byDate('daily_setups', ''),
+    productions: byDate('production_entries'),
+    qualities: byDate('quality_entries'),
+    setups: byDate('daily_setups'),
     incidents: query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.parse(`${from}T00:00:00+06:00`)), where('startTimeMillis', '<=', Date.parse(`${to}T23:59:59.999+06:00`)))
   };
 }
@@ -1230,10 +1233,9 @@ export function startEntryLineListeners(
   const waiting = new Set((['production', 'quality'] as const).filter(k => needs[k]).flatMap(k => lineIds.map(id => `${k} ${id}`)));
   return watchCloud(report => {
     const stops: Array<() => void> = [];
-    const listen = <T,>(key: 'production' | 'quality', lineId: string, name: string, prefix: string, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[], lineId: string) => void) => {
-      const start = `${prefix}_${idPart(lineId)}_${today}`;
+    const listen = <T,>(key: 'production' | 'quality', lineId: string, name: string, toRecord: (d: QueryDocumentSnapshot) => T | null, give: (list: T[], lineId: string) => void) => {
       stops.push(onSnapshot(
-        query(collection(db, name), where(documentId(), '>=', start), where(documentId(), '<=', `${start}~`)),
+        ofLine(db, name, lineId, today, today),
         { includeMetadataChanges: true },
         snap => {
           if (snap.metadata.fromCache) return report.cached();
@@ -1246,8 +1248,8 @@ export function startEntryLineListeners(
       ));
     };
     lineIds.forEach(id => {
-      if (needs.production) listen('production', id, 'production_entries', 'PROD', productionFromDoc, on.production);
-      if (needs.quality) listen('quality', id, 'quality_entries', 'QA', qualityFromDoc, on.quality);
+      if (needs.production) listen('production', id, 'production_entries', productionFromDoc, on.production);
+      if (needs.quality) listen('quality', id, 'quality_entries', qualityFromDoc, on.quality);
     });
     if (needs.npt) {
       stops.push(followIncidents(db, list => { on.incidents(list); report.live(); on.ready(); }, report));
@@ -1520,19 +1522,23 @@ export async function findSavedHours(
   if (!db || !navigator.onLine) return 'unknown';
   const inTime = <T,>(answer: Promise<T>, wait: number) =>
     Promise.race([answer, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('No answer')), wait))]);
-  const look = async <T,>(name: string, ids: string[], toRecord: (d: QueryDocumentSnapshot) => T | null) => {
+  const look = async <T,>(name: string, entries: Array<{ lineId: string; date: string }>, ids: string[], toRecord: (d: QueryDocumentSnapshot) => T | null) => {
     if (ids.length === 0) return { taken: false, records: [] as T[] };
     // A count is a request of its own. A record comes over the listeners' connection, which may be the one that hangs.
-    const count = await inTime(getCountFromServer(query(collection(db, name), where(documentId(), 'in', ids))), patience);
-    if (count.data().count === 0) return { taken: false, records: [] as T[] };
-    const docs = await inTime(Promise.all(ids.map(id => getDocFromServer(doc(db, name, id)))), 2000).catch(() => null);
-    const records = (docs || []).flatMap(d => { const r = d.exists() ? toRecord(d) : null; return r ? [r] : []; });
-    return { taken: docs === null || records.length > 0, records };
+    // It counts all hours of these lines and days: asking for the documents by name would read the whole collection.
+    const counts = await inTime(Promise.all([...new Set(entries.map(e => e.date))].map(date => getCountFromServer(
+      query(collection(db, name), where('lineId', 'in', [...new Set(entries.filter(e => e.date === date).map(e => e.lineId))]), where('date', '==', date))
+    ))), patience);
+    if (counts.every(c => c.data().count === 0)) return { taken: false, records: [] as T[] };
+    // Other hours of the line may be the ones counted, so without this answer it is not known whether these are taken.
+    const docs = await inTime(Promise.all(ids.map(id => getDocFromServer(doc(db, name, id)))), 2000);
+    const records = docs.flatMap(d => { const r = d.exists() ? toRecord(d) : null; return r ? [r] : []; });
+    return { taken: records.length > 0, records };
   };
   try {
     const [p, q] = await Promise.all([
-      look('production_entries', hours.productions.map(canonicalProdDocId), productionFromDoc),
-      look('quality_entries', hours.qualities.map(canonicalQaDocId), qualityFromDoc)
+      look('production_entries', hours.productions, hours.productions.map(canonicalProdDocId), productionFromDoc),
+      look('quality_entries', hours.qualities, hours.qualities.map(canonicalQaDocId), qualityFromDoc)
     ]);
     return { taken: p.taken || q.taken, productions: p.records, qualities: q.records };
   } catch {
