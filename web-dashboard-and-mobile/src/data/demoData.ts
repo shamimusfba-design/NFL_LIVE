@@ -7,7 +7,7 @@ import { alertKeyOf, isFailedAudit, TAKEN_TEXT } from '../services/lineAlerts';
 import { OperatorList, listOf } from '../services/operatorList';
 import { monthlyKey } from '../services/firebaseLiveSync';
 import { designationFields } from './designations';
-import { generateRecentIsoWeeks, hourOptionsForLine, isDepartmentFloor, isFinishingUnit, lineDisplayName, lineShiftType, normalHours, parseSlotHours24, SEWING_FLOORS } from './masterData';
+import { generateRecentIsoWeeks, hourOptionsForLine, isDepartmentFloor, isFinishingUnit, lineDisplayName, lineShiftType, normalHours, nptName, parseSlotHours24, SEWING_FLOORS } from './masterData';
 
 /**
  * Made-up figures for demo mode: every kind of record the app knows, from the first day of last month up to today.
@@ -58,10 +58,43 @@ const PEOPLE: Array<[name: string, designation: string, floor: string]> = [
   ['Sumi Akter', 'Reporter', 'SEW_1'], ['Rina Khatun', 'Reporter', 'SEW_2'], ['Babul Mia', 'Reporter', 'SEW_3'],
   ['Lipi Begum', 'Line Quality', 'SEW_1'], ['Mita Rani', 'Line Quality', 'SEW_2'], ['Ruma Akter', 'Finishing Quality', 'SEW_3'],
   ['Arif Hossain', 'Audit QI', 'SEW_1'], ['Salma Sultana', 'Audit QI', 'SEW_2'], ['Delwar Hossain', 'Mechanic', 'SEW_2'],
-  ['Monir Hossain', 'Cutting Supervisor', 'Cutting'], ['Habib Rahman', 'Print Supervisor', 'Print'], ['Shapla Khatun', 'Embroidery Supervisor', 'Embroidery']
+  ['Monir Hossain', 'Cutting Supervisor', 'Cutting'], ['Habib Rahman', 'Print Supervisor', 'Print'], ['Shapla Khatun', 'Embroidery Supervisor', 'Embroidery'],
+  ['Shafiqul Islam', 'Mechanic', 'SEW_1'], ['Rubel Mia', 'Mechanic', 'SEW_2'], ['Nazrul Haque', 'Mechanic', 'SEW_3']
 ];
 const CHECKERS = { END: 'Ruma Akter', INLINE: 'Lipi Begum', AUDIT: 'Arif Hossain' } as const;
 const REPORTERS: Record<PhysicalFloor, string> = { 'Sew 1': 'Sumi Akter', 'Sew 2': 'Rina Khatun', 'Sew 3': 'Babul Mia', Cutting: 'Monir Hossain', Print: 'Habib Rahman', Embroidery: 'Shapla Khatun' };
+
+/** Breakdowns: machine, its usual problem, what was done, minutes of a usual repair */
+const BREAKS: Array<[machine: string, problem: string, solution: string, minutes: number]> = [
+  ['4T O/L — 4-Thread Overlock', 'Skip stitch', 'Needle changed, looper timing set', 9],
+  ['4T O/L — 4-Thread Overlock', 'Looper / hook / bobbin case damaged', 'Looper changed', 16],
+  ['Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Skip stitch', 'Looper timing set', 13],
+  ['Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Thread breakage', 'Tension and thread path corrected', 8],
+  ['SNLS — Single Needle Lockstitch', 'Needle breakage', 'Needle changed, hook timing set', 6],
+  ['SNLS — Single Needle Lockstitch', 'Belt / pulley problem', 'Belt changed', 10],
+  ['Kansai — Multi-Needle Chainstitch', 'Skip stitch', 'Needles changed', 15],
+  ['Button Attach Machine', 'Sensor / control panel error', 'Sensor cleaned', 12]
+];
+/** The mechanics of each sewing floor, with how fast they are on overlock and flatlock */
+const MECHANICS: Record<string, Array<[name: string, overlock: number, flatlock: number]>> = {
+  'Sew 1': [['Shafiqul Islam', 0.8, 1]], 'Sew 2': [['Delwar Hossain', 0.9, 1.7], ['Rubel Mia', 1.5, 0.7]], 'Sew 3': [['Nazrul Haque', 1, 0.9]]
+};
+const STOP_REASONS: Partial<Record<IncidentCategory, string>> = {
+  INPUT_MATERIAL: 'Cut panels late', LINE_BALANCING: 'Operator absent', QUALITY_PROBLEM: 'Skip stitch', FABRIC_ISSUE: 'Fabric received late', MARKER_PATTERN: 'Marker not ready', CHANGEOVER: 'Thread or colour change',
+  DRYER_CURING: 'Temperature low', THREAD_NEEDLE: 'Thread breakage', DESIGN_FILE: 'File not ready'
+};
+/** The parts of a stoppage that came with the machine and mechanic fields. Dice of their own keep every other figure as it was. */
+function repairOf(category: IncidentCategory, floor: string, seed: string): Partial<IncidentRecord> & { minutes?: number; waited?: number } {
+  if (category !== 'MACHINE_BREAKDOWN' || !MECHANICS[floor]) return { reportedCause: STOP_REASONS[category] || '' };
+  const r = dice(`repair ${seed}`);
+  const [machineType, reportedCause, resolutionNote, usual] = pick(r, BREAKS);
+  const [mechanicName, overlock, flatlock] = pick(r, MECHANICS[floor]);
+  const speed = /O\/L/.test(machineType) ? overlock : /Flatlock/.test(machineType) ? flatlock : 1;
+  const machineNo = `${machineType.replace(/[^A-Z0-9]/g, '').slice(0, 3)}-${String(1 + Math.floor(r() * r() * 40)).padStart(3, '0')}`;
+  const waited = Math.round(between(r, 1, 8));
+  return { machineType, machineNo, machineRef: `${machineType} (${machineNo})`, reportedCause, description: 'Machine breakdown', resolutionNote, mechanicName, mechanicId: mechanicIdOf(mechanicName), waited, minutes: waited + Math.max(2, Math.round(usual * speed * between(r, 0.8, 1.25))) };
+}
+const mechanicIdOf = (name: string) => String(900101 + PEOPLE.findIndex(p => p[0] === name));
 
 const STOPS: Record<'SEWING' | 'Cutting' | 'Print' | 'Embroidery', Array<[category: IncidentCategory, description: string, machine: string, solution: string]>> = {
   SEWING: [
@@ -224,14 +257,17 @@ export function demoRecords(lines: LineMasterItem[], todayIso: string, now = Dat
       const open = Math.min(now, dayStart + DAY) - dayStart;
       for (let i = 0; i < stops; i++) {
         const [category, description, machineRef, resolutionNote] = pick(r, STOPS[sewing ? 'SEWING' : (line.floor as 'Cutting')]);
-        const minutes = Math.round(between(r, 5, 24));
+        const { minutes: repairMinutes, waited, ...repair } = repairOf(category, line.floor, `${line.id} ${date} ${i}`);
+        const usualMinutes = Math.round(between(r, 5, 24));
+        const minutes = repairMinutes ?? usualMinutes;
         // Inside the working hours on a past day, and before now on this one
         const from = day === today ? dayStart + open * between(r, 0.35 + i * 0.3, 0.6 + i * 0.3) - minutes * MINUTE : dayStart + between(r, 8 + i * 4, 11 + i * 4) * 60 * MINUTE;
         const startTimeMillis = Math.round(Math.max(dayStart, from));
         incidents.push({
           id: `demo-npt-${line.id}-${date}-${i}`, floor: line.floor, lineId: line.id, category, machineRef, description, reportedCause: '', impactLevel: minutes > 15 ? 'HIGH' : 'MEDIUM',
           affectedManpower: Math.round(between(r, 2, 10)), startTimeMillis, endTimeMillis: Math.min(now, startTimeMillis + minutes * MINUTE), status: 'RESOLVED', resolvedBy: 'Delwar Hossain', resolutionNote,
-          reportedBy: line.floor === 'Sew 1' ? 'Imran Kabir' : line.floor === 'Sew 2' ? 'Nusrat Jahan' : line.floor === 'Sew 3' ? 'Shakil Mia' : REPORTERS[line.floor]
+          reportedBy: line.floor === 'Sew 1' ? 'Imran Kabir' : line.floor === 'Sew 2' ? 'Nusrat Jahan' : line.floor === 'Sew 3' ? 'Shakil Mia' : REPORTERS[line.floor],
+          ...repair, ...(repair.mechanicName ? { resolvedBy: repair.mechanicName, repairStartMillis: startTimeMillis + waited! * MINUTE } : {})
         });
       }
     }
@@ -287,25 +323,30 @@ export function demoRecords(lines: LineMasterItem[], todayIso: string, now = Dat
     comments.push({ id, targetId, parentId, authorId: who.id, authorName: who.name, authorRole: who.designation!, authorDesignation: who.designation!, text, createdMillis: now - ago * MINUTE });
     return id;
   };
-  const stopNow = (floor: PhysicalFloor, nth: number, ago: number, takenBy: string | null, kind: number) => {
+  const stopNow = (floor: PhysicalFloor, nth: number, ago: number, takenBy: string | null, kind: number, reason: string) => {
     const line = makers.filter(l => l.floor === floor)[nth];
     if (!line) return;
-    const [category, description, machineRef] = STOPS[isDepartmentFloor(floor) ? (floor as 'Print') : 'SEWING'][kind];
+    const [category, , machineRef] = STOPS[isDepartmentFloor(floor) ? (floor as 'Print') : 'SEWING'][kind];
+    const machine = category === 'MACHINE_BREAKDOWN' ? { machineType: machineRef, machineNo: 'OL-014', machineRef: `${machineRef} (OL-014)` } : { machineRef };
+    const arrived = takenBy && category === 'MACHINE_BREAKDOWN' ? { mechanicName: takenBy, mechanicId: mechanicIdOf(takenBy), repairStartMillis: now - (ago - 9) * MINUTE } : {};
     const id = `demo-npt-open-${line.id}`;
     incidents.push({
-      id, floor, lineId: line.id, category, machineRef, description, reportedCause: '', impactLevel: 'HIGH', affectedManpower: 6, startTimeMillis: now - ago * MINUTE,
+      id, floor, lineId: line.id, category, description: nptName(category), reportedCause: reason, ...machine, ...arrived, impactLevel: 'HIGH', affectedManpower: 6, startTimeMillis: now - ago * MINUTE,
       status: takenBy ? 'ACKNOWLEDGED' : 'OPEN', acknowledgedBy: takenBy, acknowledgedTimeMillis: takenBy ? now - (ago - 3) * MINUTE : null, reportedBy: 'Nusrat Jahan'
     });
     return id;
   };
   // A comment younger than an hour opens as a card on top of the page, so these are older.
-  const broken = stopNow('Sew 2', 2, 78, 'Delwar Hossain', 0);
+  const broken = stopNow('Sew 2', 2, 78, 'Delwar Hossain', 0, 'Looper / hook / bobbin case damaged');
   if (broken) {
     const asked = say(broken, 'Rakib Hasan', 'When can the line run again?', 70);
     say(broken, 'Delwar Hossain', 'The spare part is on its way from the store.', 66, asked);
   }
-  stopNow('Sew 1', 5, 6, null, 1);
-  stopNow('Print', 1, 21, 'Habib Rahman', 0);
+  stopNow('Sew 1', 5, 6, null, 1, 'Cut panels late');
+  stopNow('Sew 1', 9, 11, null, 0, 'Skip stitch');
+  stopNow('Sew 3', 3, 4, null, 0, 'Thread breakage');
+  stopNow('Sew 2', 8, 17, 'Rakib Hasan', 3, 'Skip stitch');
+  stopNow('Print', 1, 21, 'Habib Rahman', 0, 'Thread or colour change');
   const failed = qualities.find(q => q.date === todayIso && isFailedAudit(q));
   if (failed) {
     const ago = Math.round((now - failed.timestamp) / MINUTE);

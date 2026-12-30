@@ -56,6 +56,7 @@ import {
   EntryNeeds,
   monthlyKey,
   fetchPastDays,
+  fetchIncidentsBetween,
   pushLineMasterToCloud,
   softDeleteCloudRecord,
   canonicalProdDocId,
@@ -89,6 +90,9 @@ import { designationFields, formatUserDesignation, resolveCommentDesignation } f
 import { QuickEntry } from './components/QuickEntry';
 import { SettingsPage, hasDefectList } from './components/EntrySettings';
 import { TargetPage, hasUnsavedTargets } from './components/TargetPage';
+import { NptPage, NptTab } from './components/NptPage';
+import { EndNptDialog, NptEnd, knownMechanics } from './components/NptForm';
+import { NptDraft, correctionOf, fieldsOf, isRepair, machineText } from './data/nptData';
 import { LineAlertPopups, MyAlerts } from './components/LineAlerts';
 import { alertsFor, dutiesOf, isCentral, LineAlert, lineAlerts, TAKEN_TEXT } from './services/lineAlerts';
 import { unlockAlarmOnTouch } from './services/alarmSound';
@@ -148,8 +152,12 @@ function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSe
  */
 const startsAtAlerts = (u: UserAccount) => ['SUPERVISOR', 'MECHANIC'].includes(u.role) && dutiesOf(u).length > 0;
 
-/** Target Setting is a page of its own with its own address, so it can be reloaded, bookmarked and left with the back button. */
-const readTargetsAddress = () => new URLSearchParams(window.location.search).get('page') === 'targets';
+/** Target Setting and NPT are pages of their own with their own address, so they can be reloaded, bookmarked and left with the back button. */
+type OwnPage = 'targets' | 'npt' | 'npt-entry' | 'npt-report';
+const readPageAddress = (): OwnPage | null => {
+  const page = new URLSearchParams(window.location.search).get('page');
+  return page === 'targets' || page === 'npt' || page === 'npt-entry' || page === 'npt-report' ? page : null;
+};
 
 export default function App() {
   const [lineList, setLineList] = useState<LineMasterItem[]>(() => {
@@ -207,23 +215,28 @@ export default function App() {
   // The browser's back button leaves the line page the same way it was opened.
   useEffect(() => {
     const back = () => {
-      if (readTargetsAddress()) leaveFullScreen(); else full.backToDashboard();
+      if (readPageAddress()) leaveFullScreen(); else full.backToDashboard();
       setLineTv(readLineTvAddress());
-      setTargetsOpen(readTargetsAddress());
+      setOwnPage(readPageAddress());
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
-  const [targetsOpen, setTargetsOpen] = useState(readTargetsAddress);
-  const showTargets = (open: boolean) => {
-    if (open === targetsOpen) return;
+  const [ownPage, setOwnPage] = useState(readPageAddress);
+  const targetsOpen = ownPage === 'targets';
+  const nptTab: NptTab | null = ownPage === 'npt' ? 'running' : ownPage === 'npt-entry' ? 'entry' : ownPage === 'npt-report' ? 'report' : null;
+  const showPage = (page: OwnPage | null) => {
+    if (page === ownPage) return;
     const url = new URL(window.location.href);
-    if (open) url.searchParams.set('page', 'targets');
+    if (page) url.searchParams.set('page', page);
     else url.searchParams.delete('page');
     window.history.pushState(null, '', url);
-    setTargetsOpen(open);
+    setOwnPage(page);
+    if (page) leaveFullScreen();
     window.scrollTo(0, 0);
   };
+  const showTargets = (open: boolean) => showPage(open ? 'targets' : null);
+  const showNpt = (tab: NptTab) => showPage(tab === 'running' ? 'npt' : `npt-${tab}`);
   const openLinePage = (lineId: string) => {
     goFullScreen();
     window.history.pushState(null, '', window.location.href);
@@ -266,7 +279,7 @@ export default function App() {
   const lines = useMemo(() => withAddedLines(lineList, targets), [lineList, targets]);
   const myLines = useMemo(() => lines.filter(l => myFloorOk(l.floor)), [lines, lockedFloor]);
   const lineTvLine = lineTv.lineId ? myLines.find(l => l.id.toUpperCase() === lineTv.lineId) : undefined;
-  const full = useFullView(activeDeviceView === 'TV' && !targetsOpen && !lineTvLine);
+  const full = useFullView(activeDeviceView === 'TV' && !ownPage && !lineTvLine);
   // The address of another floor's line opens the dashboard of the person's own floor.
   useEffect(() => {
     if (lines.some(l => l.id.toUpperCase() === lineTv.lineId && !myFloorOk(l.floor))) setLineTv(prev => ({ ...prev, lineId: null }));
@@ -294,8 +307,6 @@ export default function App() {
   }, []);
 
   const [showIncidentModal, setShowIncidentModal] = useState(false);
-  // The side menu's NPT entry opens the entry form of the same window.
-  const [nptEntry, setNptEntry] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
   // ?entry in the address opens the entry page straight away, so a phone can keep it as a shortcut.
   const [showQuickEntry, setShowQuickEntry] = useState(() => new URLSearchParams(window.location.search).has('entry'));
@@ -551,7 +562,8 @@ export default function App() {
     setShowMyAlerts(startsAtAlerts(currentUser) && onPhone);
     setLanded(true);
   }, [currentUser?.id]);
-  useEffect(() => { if (landed && !lineTvLine && !showQuickEntry && !showMyAlerts) setDashboardOpened(true); }, [landed, lineTvLine, showQuickEntry, showMyAlerts]);
+  // The NPT page needs the stoppages alone, so opening it does not read the whole factory.
+  useEffect(() => { if (landed && !lineTvLine && !showQuickEntry && !showMyAlerts && !nptTab) setDashboardOpened(true); }, [landed, lineTvLine, showQuickEntry, showMyAlerts, nptTab]);
 
   // Until today's saved hours are known, an entry page would offer an hour that is already filled in and save over it.
   const [entriesReady, setEntriesReady] = useState(false);
@@ -595,7 +607,9 @@ export default function App() {
   const [staffTrouble, setStaffTrouble] = useState<string | null>(null);
   const [showOperatorList, setShowOperatorList] = useState(false);
   const checksQuality = (['DHU', 'AUDIT'] as const).some(m => canUseEntryModule(m, currentUser?.role, currentUser?.permissions));
-  const staffWanted = Boolean(currentUser) && (showOperatorList || (checksQuality && (showQuickEntry || showEntryModal)));
+  const entersNpt = canUseEntryModule('NPT', currentUser?.role, currentUser?.permissions);
+  const [ending, setEnding] = useState<{ id: string; at: number } | null>(null);
+  const staffWanted = Boolean(currentUser) && (showOperatorList || Boolean(ending) || nptTab === 'entry' || (checksQuality && showEntryModal) || ((checksQuality || entersNpt) && showQuickEntry));
   useEffect(() => {
     if (!currentUser) setStaff(null);
     if (!staffWanted) return;
@@ -620,7 +634,7 @@ export default function App() {
   const [problemsToday, setProblemsToday] = useState<QualityEntryRecord[] | null>(null);
   const [alertCloud, setAlertCloud] = useState<CloudState>('connecting');
   const alertsOnly = Boolean(currentUser) && landed && !dashboardOpened && !cloudOff && !lineTvLine
-    && (showMyAlerts || (showQuickEntry && dutiesOf(currentUser!).length > 0));
+    && (showMyAlerts || (Boolean(nptTab) && !showQuickEntry) || (showQuickEntry && dutiesOf(currentUser!).length > 0));
   useEffect(() => {
     if (!alertsOnly) return;
     return startAlertListeners({
@@ -792,6 +806,25 @@ export default function App() {
     return () => { gone = true; };
   }, [pastWanted, allowMany, pastTry, currentUser?.id, cloudOff, dashboardOpened]);
 
+  // The stoppages of those days, beside the last two days that are always here. Only the dashboard's own figures use them.
+  const [pastNpt, setPastNpt] = useState<{ key: string; list: IncidentRecord[] }>({ key: '', list: [] });
+  useEffect(() => {
+    if (!pastWanted || !currentUser || cloudOff || !dashboardOpened || pastNpt.key === pastWanted) return;
+    const past = Array.from({ length: 31 }, (_, i) => new Date(Date.parse(`${todayIso}T00:00:00Z`) - (i + 1) * 86400000).toISOString().slice(0, 10))
+      .filter(day => CalculationEngine.isDateInPeriod(day, todayIso, selectedPeriod));
+    if (past.length === 0) return;
+    let gone = false;
+    fetchIncidentsBetween(past[past.length - 1], past[0])
+      .then(list => { if (!gone) setPastNpt({ key: pastWanted, list: list.filter(i => i.startTimeMillis > lastResetMs) }); })
+      .catch(error => console.warn('NPT of past days:', error));
+    return () => { gone = true; };
+  }, [pastWanted, pastTry, currentUser?.id, cloudOff, dashboardOpened]);
+  const periodIncidents = useMemo(() => {
+    if (!pastWanted || pastNpt.key !== pastWanted) return incidents;
+    const here = new Set(incidents.map(i => i.id));
+    return [...incidents, ...pastNpt.list.filter(i => !here.has(i.id))];
+  }, [incidents, pastNpt, pastWanted]);
+
   // Open stoppages, failed audits and hours with a high DHU. Who is told, and when, is decided in services/lineAlerts.
   const alerts = useMemo(
     () => lineAlerts({
@@ -846,14 +879,14 @@ export default function App() {
   const floorKpis = useMemo(() => {
     return CalculationEngine.computeFloorKpis(
       lineSummaries,
-      incidents,
+      periodIncidents,
       monthlyTargets,
       sewingView,
       floorTotals,
       todayIso,
       selectedPeriod
     );
-  }, [lineSummaries, incidents, monthlyTargets, sewingView, floorTotals, todayIso, selectedPeriod]);
+  }, [lineSummaries, periodIncidents, monthlyTargets, sewingView, floorTotals, todayIso, selectedPeriod]);
 
   const floorBenchmarks = useMemo(() => {
     const scopes: Array<{ id: FloorId; label: string }> = [
@@ -939,20 +972,41 @@ export default function App() {
     );
   }, [incidents, selectedFloor]);
 
-  /** With `minutes` the stoppage is already over: it is saved as finished now, so it raises no alarm. */
-  const handleReportIncident = (newInc: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>, minutes: number | null = null) => {
+  /** Changes one stoppage here and in the cloud. A refused change is taken back. */
+  const changeIncident = (id: string, change: Partial<IncidentRecord>, what: string) => {
+    const old = incidents.find(i => i.id === id);
+    if (!old) return;
+    const next = { ...old, ...change };
+    const show = (inc: IncidentRecord) => setIncidents(prev => prev.map(i => (i.id === id ? inc : i)));
+    show(next);
+    confirmSaved(pushIncidentToCloud(next, Object.keys(change) as Array<keyof IncidentRecord>), `${what}, line ${lineDisplayName(old.lineId)}`, () => show(old));
+  };
+
+  /** With minutes the stoppage is already over: it is saved as finished now, so it raises no alarm. */
+  const handleSaveNpt = (floor: string, lineId: string, draft: NptDraft) => {
     if (isClientDemo) {
       showReadOnlyNotice('Report NPT Incident');
       return;
     }
+    const now = Date.now();
+    const start = now - (draft.minutes || 0) * 60000;
+    const by = currentUser?.name || '';
     const inc: IncidentRecord = {
-      ...newInc,
-      id: `inc-${Date.now()}`,
-      startTimeMillis: Date.now(),
+      ...fieldsOf(draft),
+      // Two people can save in the same moment.
+      id: `inc-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      floor: floor as PhysicalFloor,
+      lineId,
+      reportedBy: by,
+      isDemo: false,
+      startTimeMillis: start,
       status: 'OPEN',
       isMutedOnCurrentDevice: false,
-      ...(minutes
-        ? { startTimeMillis: Date.now() - minutes * 60000, endTimeMillis: Date.now(), status: 'RESOLVED' as const, resolvedBy: newInc.reportedBy, resolutionNote: 'Entered after it was over' }
+      ...(draft.minutes
+        ? {
+          endTimeMillis: now, status: 'RESOLVED' as const, resolvedBy: by, resolutionNote: 'Entered after it was over',
+          repairStartMillis: draft.waited === null ? null : start + draft.waited * 60000
+        }
         : {})
     };
     setIncidents(prev => [inc, ...prev]);
@@ -965,24 +1019,38 @@ export default function App() {
     );
   };
 
+  const handleCorrectNpt = (id: string, before: NptDraft, draft: NptDraft) => {
+    if (isClientDemo) {
+      showReadOnlyNotice('Correct NPT');
+      return;
+    }
+    const saved = incidents.find(i => i.id === id);
+    const change = saved && correctionOf(saved, before, draft);
+    if (change && Object.keys(change).length > 0) changeIncident(id, change, 'Correction of NPT');
+  };
+
+  const isMechanic = currentUser?.role === 'MECHANIC';
   const handleAcknowledgeIncident = (id: string, ackBy: string) => {
     if (isClientDemo) {
       showReadOnlyNotice('Acknowledge NPT Incident');
       return;
     }
-    setIncidents(prev =>
-      prev.map(i => {
-        if (i.id !== id) return i;
-        const updated: IncidentRecord = {
-          ...i,
-          status: 'ACKNOWLEDGED',
-          acknowledgedBy: ackBy,
-          acknowledgedTimeMillis: Date.now()
-        };
-        pushIncidentToCloud(updated);
-        return updated;
-      })
-    );
+    changeIncident(id, { status: 'ACKNOWLEDGED', acknowledgedBy: ackBy, acknowledgedTimeMillis: Date.now() }, 'I am on it');
+  };
+
+  /** The mechanic is at the machine: the waiting time ends here and the repair time begins. Their own account says who came. */
+  const handleArrived = (id: string) => {
+    if (isClientDemo) {
+      showReadOnlyNotice('Mechanic arrived');
+      return;
+    }
+    const inc = incidents.find(i => i.id === id);
+    if (!inc || !currentUser || inc.status === 'RESOLVED' || inc.repairStartMillis) return;
+    const now = Date.now();
+    changeIncident(id, {
+      mechanicId: currentUser.username || currentUser.id, mechanicName: currentUser.name, repairStartMillis: now,
+      ...(inc.status === 'OPEN' ? { status: 'ACKNOWLEDGED' as const, acknowledgedBy: currentUser.name, acknowledgedTimeMillis: now } : {})
+    }, 'Arrival of the mechanic');
   };
 
   /** "I am on it": stops the alarm for everybody. An audit or DHU alert has no record of its own, so a comment says it. */
@@ -992,18 +1060,32 @@ export default function App() {
     else handleAddComment(alert.key, TAKEN_TEXT, null);
   };
 
-  const handleResolveIncident = (id: string, resBy: string, note: string) => {
+  /** The line runs again. The clock stops at this moment, whatever time the questions take. */
+  const handleEndNpt = (id: string) => {
     if (isClientDemo) {
       showReadOnlyNotice('Resolve NPT Incident');
       return;
     }
-    const open = incidents.find(i => i.id === id);
-    if (!open) return;
-    const updated: IncidentRecord = { ...open, status: 'RESOLVED', resolvedBy: resBy, resolutionNote: note, endTimeMillis: Date.now() };
-    const show = (inc: IncidentRecord) => setIncidents(prev => prev.map(i => (i.id === id ? inc : i)));
-    show(updated);
-    confirmSaved(pushIncidentToCloud(updated), `End of NPT, line ${lineDisplayName(open.lineId)}`, () => show(open));
+    setEnding({ id, at: Date.now() });
   };
+  const endingIncident = ending && incidents.find(i => i.id === ending.id && i.status !== 'RESOLVED');
+  const finishNpt = (end: NptEnd) => {
+    if (!ending || !endingIncident) return;
+    const by = currentUser?.name || '';
+    changeIncident(ending.id, {
+      status: 'RESOLVED', resolvedBy: by, endTimeMillis: ending.at, resolutionNote: end.solution || 'Line running again', reportedCause: end.reason,
+      ...(isRepair(endingIncident.category)
+        ? { machineType: end.machineType, machineNo: end.machineNo, machineRef: machineText(end.machineType, end.machineNo), mechanicId: end.mechanic.id, mechanicName: end.mechanic.name }
+        : {})
+    }, 'End of NPT');
+    setEnding(null);
+  };
+  const mechanics = useMemo(() => {
+    const list = knownMechanics(staff || NO_STAFF, incidents);
+    // The Admin's phone also knows the accounts.
+    users.filter(u => u.role === 'MECHANIC' && u.isActive !== false && !list.some(m => m.id === (u.username || u.id))).forEach(u => list.push({ id: u.username || u.id, name: u.name }));
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }, [staff, incidents, users]);
 
   const handlePurgeDemoAlerts = async () => {
     setIncidents([]);
@@ -1313,7 +1395,6 @@ export default function App() {
     setShowEntryModal(false);
     setEntryModule(undefined);
     setShowIncidentModal(false);
-    setNptEntry(false);
     setShowMyAlerts(false);
     setShowOperatorList(false);
     setShowReportsModal(false);
@@ -1339,6 +1420,8 @@ export default function App() {
   // The buyer's weekly result is one figure for the whole factory, so it is for central people.
   const myWeekly = useMemo(() => (lockedFloor ? [] : weeklyQuality), [weeklyQuality, lockedFloor]);
   const notificationCount = floorAlerts.length;
+  const boardIncidents = useMemo(() => periodIncidents.filter(i => myFloorOk(i.floor)), [periodIncidents, lockedFloor]);
+  const runningNpt = myIncidents.filter(i => i.status !== 'RESOLVED').length;
 
   const latestBannerComment = useMemo(() => {
     if (alertComments.length === 0) return null;
@@ -1397,6 +1480,7 @@ export default function App() {
     );
   }
 
+  const onNpt = nptTab !== null;
   const onTargets = targetsOpen && canUseEntryModule('TARGET', currentUser.role, currentUser.permissions);
   const linePicker = showLinePicker && (
     <LineTvPicker
@@ -1409,7 +1493,7 @@ export default function App() {
   // The client demo sign-in and made-up entries live on the open page only, so that page is not loaded again by itself.
   const newVersion = !cloudOff && (
     <NewVersion
-      busy={showQuickEntry || showOperatorList || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showSettings || showRoleSelector || showLinePicker || refused.length > 0}
+      busy={nptTab === 'entry' || Boolean(ending) || showQuickEntry || showOperatorList || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showSettings || showRoleSelector || showLinePicker || refused.length > 0}
       unsaved={() => hasUnsavedTargets(currentUser.id, todayIso)}
       raised={onTargets}
       keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage(), full: full.wanted ? 'yes' : 'no' })}
@@ -1527,9 +1611,9 @@ export default function App() {
           {ENTRY_MODULES.filter(m => canUseEntryModule(m.id, currentUser?.role, currentUser?.permissions)).map(m => (
             <button
               key={m.id}
-              onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); if (m.id === 'NPT') { setNptEntry(true); setShowIncidentModal(true); return; } setEntryModule(m.id); setShowEntryModal(true); }}
-              aria-current={m.id === 'TARGET' && onTargets ? 'page' : undefined}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold ${m.id === 'TARGET' && onTargets ? 'bg-[var(--nfl-nav)] text-white' : 'text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]'}`}
+              onClick={() => { closeMenu(); if (m.id === 'TARGET') return showTargets(true); if (m.id === 'NPT') return showNpt('entry'); setEntryModule(m.id); setShowEntryModal(true); }}
+              aria-current={(m.id === 'TARGET' && onTargets) || (m.id === 'NPT' && nptTab === 'entry') ? 'page' : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold ${(m.id === 'TARGET' && onTargets) || (m.id === 'NPT' && nptTab === 'entry') ? 'bg-[var(--nfl-nav)] text-white' : 'text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]'}`}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={m.icon} /></svg>
               <span className="flex-1">{isClientDemo ? m.label.replace(/NFL/g, 'DEMO') : m.label}</span>
@@ -1554,6 +1638,18 @@ export default function App() {
               <span className="flex-1">My alerts</span>
             </button>
           )}
+          {([['running', 'NPT running now', 'M12 8v5l3 2M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM9 2h6'], ['report', 'NPT report', 'M4 20V10M10 20V4M16 20v-7M21 20H3']] as Array<[NptTab, string, string]>).map(([tab, name, icon]) => (
+            <button
+              key={tab}
+              onClick={() => { closeMenu(); showNpt(tab); }}
+              aria-current={nptTab === tab ? 'page' : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold ${nptTab === tab ? 'bg-[var(--nfl-nav)] text-white' : 'text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]'}`}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
+              <span className="flex-1">{name}</span>
+              {tab === 'running' && runningNpt > 0 && <span className="rounded-full bg-nfl-bad-fill px-2 py-0.5 text-[10px] font-bold text-white">{runningNpt}</span>}
+            </button>
+          ))}
           <button
             onClick={() => { closeMenu(); setShowIncidentModal(true) }}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
@@ -1889,6 +1985,28 @@ export default function App() {
             onSaveSetup={handleSaveSetup}
             onSaveFloorManpower={handleSaveFloorManpower}
           />
+        ) : onNpt ? (
+          <NptPage
+            tab={nptTab}
+            onTab={showNpt}
+            lines={myLines}
+            incidents={myIncidents}
+            setups={targets}
+            lockedFloor={lockedFloor}
+            startFloor={selectedFloor}
+            today={todayIso}
+            canEnter={entersNpt}
+            isMechanic={isMechanic}
+            mechanics={mechanics}
+            staff={staff || NO_STAFF}
+            local={cloudOff}
+            trouble={cloudOff || dashboardOpened ? null : alertCloud === 'limit' ? `Today's free cloud limit is used up. New NPT does not come until ${limitResetText()}.` : alertCloud === 'offline' ? 'No answer from the cloud. New NPT does not come until the connection is back.' : null}
+            onSave={handleSaveNpt}
+            onCorrect={handleCorrectNpt}
+            onTake={id => handleAcknowledgeIncident(id, currentUser.name)}
+            onArrived={handleArrived}
+            onEnd={handleEndNpt}
+          />
         ) : activeDeviceView === 'MOBILE' ? (
           <div className="max-w-lg mx-auto min-h-screen bg-[var(--wb-bg)] shadow-xl relative border-x border-[var(--wb-line)]">
             <MobileDashboard
@@ -1911,7 +2029,7 @@ export default function App() {
               topDefects={topDefects}
               highestDhuLines={highestDhuLines}
               openIncidents={openIncidents}
-              allIncidents={myIncidents}
+              allIncidents={boardIncidents}
               onOpenIncidentPanel={() => setShowIncidentModal(true)}
               onOpenLine={openLinePage}
               onNavigateToReports={() => setShowReportsModal(true)}
@@ -1942,7 +2060,7 @@ export default function App() {
             topDefects={topDefects}
             highestDhuLines={highestDhuLines}
             openIncidents={openIncidents}
-            allIncidents={myIncidents}
+            allIncidents={boardIncidents}
             onOpenIncidentPanel={() => setShowIncidentModal(true)}
             onOpenLine={openLinePage}
           />
@@ -2001,15 +2119,14 @@ export default function App() {
       {showIncidentModal && (
         <IncidentManager
           incidents={myIncidents}
-          lines={lines}
           users={users}
           currentUserRole={currentUser.role}
           currentUserName={currentUser.name}
           currentUserDesignation={currentUser.designation}
-          onReportIncident={inc => handleReportIncident(inc)}
+          onOpenNpt={() => { setShowIncidentModal(false); showNpt('running'); }}
           onMuteDeviceAlarm={handleMuteAlarm}
           onAcknowledgeIncident={handleAcknowledgeIncident}
-          onResolveIncident={handleResolveIncident}
+          onResolveIncident={handleEndNpt}
           comments={alertComments}
           lockedFloor={lockedFloor}
           onAddComment={handleAddComment}
@@ -2017,8 +2134,7 @@ export default function App() {
           myAlertKeys={alertsFor(alerts, currentUser, Date.now()).map(a => a.key)}
           onTake={handleTakeAlert}
           onPurgeDemoAlerts={handlePurgeDemoAlerts}
-          initialTab={nptEntry ? 'REPORT' : 'ACTIVE'}
-          onClose={() => { setShowIncidentModal(false); setNptEntry(false); }}
+          onClose={() => setShowIncidentModal(false)}
         />
       )}
 
@@ -2059,8 +2175,10 @@ export default function App() {
           onSaveProduction={handleSaveProduction}
           onSaveQuality={handleSaveQuality}
           onSaveSetup={handleSaveSetup}
-          onSaveNpt={handleReportIncident}
-          onResolveNpt={handleResolveIncident}
+          onSaveNpt={handleSaveNpt}
+          onCorrectNpt={handleCorrectNpt}
+          onResolveNpt={handleEndNpt}
+          mechanics={mechanics}
           onOpenTarget={() => { setShowQuickEntry(false); showTargets(true); }}
           staff={staff || NO_STAFF}
           readOnlyDemo={isClientDemo}
@@ -2083,7 +2201,9 @@ export default function App() {
             ? `Today's free cloud limit is used up. New alerts do not come until ${limitResetText()}.`
             : state === 'offline' ? 'No answer from the cloud. New alerts do not come until the connection is back.' : null))(dashboardOpened ? cloudState : alertCloud)}
           onTake={handleTakeAlert}
-          onRunningAgain={a => handleResolveIncident(a.key, currentUser.name, 'Line running again')}
+          muted={mutedAlerts}
+          onArrived={a => handleArrived(a.key)}
+          onRunningAgain={a => handleEndNpt(a.key)}
           onQuickEntry={() => setShowQuickEntry(true)}
           onDashboard={() => setShowMyAlerts(false)}
         />
@@ -2091,6 +2211,19 @@ export default function App() {
       {!isClientDemo && (
         <LineAlertPopups user={currentUser} alerts={alerts} incidents={incidents} comments={alertComments} onComment={handleAddComment} onCommentRead={setDismissedCommentId} muted={mutedAlerts} listOpen={showMyAlerts && !showQuickEntry} onTake={handleTakeAlert}
           onOpenList={showQuickEntry ? undefined : () => setShowMyAlerts(true)} />
+      )}
+
+      {ending && endingIncident && (
+        <EndNptDialog
+          key={ending.id}
+          incident={endingIncident}
+          endedAt={ending.at}
+          me={isMechanic ? { id: currentUser.username || currentUser.id, name: currentUser.name } : null}
+          mechanics={mechanics}
+          staff={staff || NO_STAFF}
+          onEnd={finishNpt}
+          onCancel={() => setEnding(null)}
+        />
       )}
 
       {/* MODAL 3: DATA ENTRY FORMS */}

@@ -163,7 +163,7 @@ export function lineReport(all: ExportRecords, choice: LineReportChoice): { name
   if (operators.length > 0) table('Operators of the defects', [['Operator', 4, 'left'], ['ID', 2], ['Process', 4, 'left'], ['Defect', 4, 'left'], ['Found at', 2], ['Defects', 1]], operators);
   if (incidents.length > 0) {
     table('NPT', [['Started', 1], ['Ended', 1], ['Minutes', 1], ['Cause', 3, 'left'], ['Machine', 2], ['Description', 4, 'left'], ['People', 1], ['Status', 2], ['Solved by', 2]],
-      incidents.map(i => [clock(i.startTimeMillis), clock(i.endTimeMillis), minutes(i), nptName(i.category), i.machineRef, [i.description, i.reportedCause, i.resolutionNote].filter(Boolean).join(' / '), i.affectedManpower || null, i.status.charAt(0) + i.status.slice(1).toLowerCase().replace(/_/g, ' '), i.resolvedBy]));
+      incidents.map(i => [clock(i.startTimeMillis), clock(i.endTimeMillis), minutes(i), nptName(i.category), i.machineRef, [i.description, i.reportedCause, i.resolutionNote].filter(Boolean).join(' / '), i.affectedManpower || null, i.status.charAt(0) + i.status.slice(1).toLowerCase().replace(/_/g, ' '), i.mechanicName || i.resolvedBy]));
   }
   const remarks = [...productions.map(p => ({ ...p, where: 'Production' })), ...inOrder.map(q => ({ ...q, where: kindName[qualityKindOf(q)] }))].filter(r => r.remarks?.trim());
   if (remarks.length > 0) table('Remarks', [['Hour', 2], ['Entry', 2], ['Remark', 10, 'left'], ['Entered by', 3]], remarks.map(r => [label(r), r.where, r.remarks, r.reportedBy]));

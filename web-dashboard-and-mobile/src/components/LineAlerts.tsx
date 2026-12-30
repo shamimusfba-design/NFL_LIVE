@@ -15,11 +15,41 @@ const readList = (key: string): string[] => { try { return JSON.parse(localStora
 const keepList = (key: string, list: string[]) => { try { localStorage.setItem(key, JSON.stringify(list.slice(-500))); } catch {} };
 /** An alarm this late is old news, for example when a phone was off: the alert is shown without the sound. */
 const LATE_MS = 15 * 60000;
-/** A card stays on top of the page at most this long. The alert stays in the list. */
+/** A card stays on top of the page, and a stopped line goes on ringing, at most this long. The alert stays in the list. */
 const CARD_MS = 60 * 60000;
+/** Pause between two alarms of a line that is still stopped. One alarm lasts 3 seconds. */
+const RING_EVERY_MS = 7000;
 
-function useNow(everyMs: number): number {
+/** Alarms whose sound this person has turned off on this device. The page of alerts and the cards share them. */
+const QUIET_KEY = deviceKey('nfl_quiet_alarms');
+let quiet = readList(QUIET_KEY);
+const quietListeners = new Set<() => void>();
+const makeQuiet = (names: string[]) => {
+  quiet = [...quiet, ...names.filter(n => !quiet.includes(n))].slice(-500);
+  keepList(QUIET_KEY, quiet);
+  quietListeners.forEach(tell => tell());
+};
+const useQuiet = () => useSyncExternalStore(tell => { quietListeners.add(tell); return () => { quietListeners.delete(tell); }; }, () => quiet);
+
+/** When an alarm was due: its name ends with the minutes after the start. */
+const dueAtOf = (alert: LineAlert, id: string) => alert.at + Number(id.slice(id.lastIndexOf('#') + 1)) * 60000;
+/** The alarms of stopped lines that ring for this person now, by name. */
+const ringingOf = (alerts: LineAlert[], user: UserAccount, now: number, off: string[]): string[] => alerts.flatMap(a => {
+  const last = a.kind === 'NPT' ? dueAlarms(a, user, now).pop() : undefined;
+  return last && now - dueAtOf(a, last) < CARD_MS && !off.includes(`${user.id} ${last}`) ? [`${user.id} ${last}`] : [];
+});
+
+const SoundOff: React.FC<{ names: string[]; className: string }> = ({ names, className }) => (
+  <button type="button" onClick={() => makeQuiet(names)} className={`flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-black ${className}`}>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6" /></svg>
+    Sound off
+  </button>
+);
+
+/** The time, again every so often and as soon as `news` changes: a stoppage that comes in must ring at once. */
+function useNow(everyMs: number, news: unknown): number {
   const [now, setNow] = useState(Date.now);
+  useEffect(() => setNow(Date.now()), [news]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), everyMs);
     return () => window.clearInterval(timer);
@@ -28,6 +58,8 @@ function useNow(everyMs: number): number {
 }
 
 const useAlarmReady = () => useSyncExternalStore(onAlarmReady, alarmReady);
+
+const minutesText = (ms: number) => { const min = Math.max(0, Math.round(ms / 60000)); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`; };
 
 function agoText(alert: LineAlert, now: number): string {
   const min = Math.max(0, Math.floor((now - alert.at) / 60000));
@@ -62,9 +94,9 @@ interface PopupProps {
   onOpenList?: () => void;
 }
 
-/** Watches the alerts of the signed-in person: sounds the alarm once for each, and shows a card until somebody takes it. */
+/** Watches the alerts of the signed-in person: a stopped line rings until somebody takes it, a failed audit or a high DHU once. Both show a card. */
 export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents, comments, muted, listOpen, onTake, onOpenList, onComment, onCommentRead }) => {
-  const now = useNow(10000);
+  const now = useNow(10000, alerts);
   const ready = useAlarmReady();
   const [closed, setClosed] = useState(() => readList(CLOSED_KEY));
   useEffect(() => keepList(CLOSED_KEY, closed), [closed]);
@@ -95,13 +127,25 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
       if (rung.current.has(name)) return;
       rung.current.add(name);
       added = true;
-      const dueAt = alert.at + Number(id.slice(id.lastIndexOf('#') + 1)) * 60000;
-      if (Date.now() - dueAt < LATE_MS) ring = true;
+      // A stopped line has a bell of its own below.
+      if (alert.kind !== 'NPT' && Date.now() - dueAtOf(alert, id) < LATE_MS) ring = true;
     }));
     if (!added) return;
     keepList(RUNG_KEY, [...rung.current]);
     if (ring && armed.current) playAlarm();
   }, [reached, user.id]);
+
+  // ---------- the bell of stopped lines ----------
+  const off = useQuiet();
+  const ringing = useMemo(() => ringingOf(alerts.filter(a => !muted.includes(a.key)), user, now, off), [alerts, user, now, off, muted]);
+  const rings = ringing.length > 0;
+  useEffect(() => {
+    if (!rings) return;
+    const ring = () => { if (armed.current) playAlarm(); };
+    ring();
+    const timer = window.setInterval(ring, RING_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [rings]);
 
   // ---------- new comments of other people ----------
   const [read, setRead] = useState(() => readList(READ_KEY));
@@ -131,14 +175,14 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
   // A closed card comes back once, with the second alarm.
   const cards = reached
     .map(x => ({ ...x, last: x.alarms[x.alarms.length - 1] }))
-    .filter(x => !closed.includes(x.last) && now - x.alert.at - Number(x.last.slice(x.last.lastIndexOf('#') + 1)) * 60000 < CARD_MS);
+    .filter(x => !closed.includes(x.last) && now - dueAtOf(x.alert, x.last) < CARD_MS);
   const shown = listOpen ? [] : cards;
   // The newest comment of each alert. An alert with its own card on the screen carries it there.
   const talks = notices.filter((n, i) => notices.findIndex(x => x.alert.key === n.alert.key) === i);
 
   if (writing) {
     return (
-      <div role="dialog" aria-label={`Comments, ${nameOf(writing)}`} className="fixed inset-x-2 top-2 z-[85] mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-xl bg-white p-3 text-slate-900 shadow-2xl ring-2 ring-nfl-mark md:bottom-4 md:left-auto md:right-4 md:top-auto md:mx-0 md:w-[420px]">
+      <div role="dialog" aria-label={`Comments, ${nameOf(writing)}`} className="fixed inset-x-2 top-2 z-[85] mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-xl bg-white p-3 text-slate-900 shadow-2xl ring-2 ring-nfl-mark md:left-auto md:right-4 md:top-4 md:mx-0 md:w-[420px]">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-lg font-black leading-tight">{nameOf(writing)}</p>
@@ -146,6 +190,7 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
           </div>
           <button type="button" aria-label="Close" onClick={() => { markRead(writing.key); setWriting(null); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-slate-200 text-lg font-black">✕</button>
         </div>
+        {rings && <SoundOff names={ringing} className="mt-2 w-full bg-red-700 text-white" />}
         <CommentThread key={writing.key} bare targetId={writing.key} comments={comments} onAdd={onComment} />
       </div>
     );
@@ -153,7 +198,13 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
   if (shown.length === 0 && talks.length === 0) return null;
 
   return (
-    <div role="alert" className="fixed inset-x-2 top-2 z-[85] mx-auto max-w-md space-y-2 md:bottom-4 md:left-auto md:right-4 md:top-auto md:mx-0 md:w-[420px]">
+    <div role="alert" className="fixed inset-x-2 top-2 z-[85] mx-auto max-h-[96vh] max-w-md space-y-2 overflow-y-auto md:left-auto md:right-4 md:top-4 md:mx-0 md:w-[420px]">
+      {rings && shown.length > 0 && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-950 p-2 pl-3 text-white shadow-2xl ring-2 ring-white/70">
+          <p className="text-sm font-black">{ringing.length} NPT {ringing.length === 1 ? 'is' : 'are'} ringing</p>
+          <SoundOff names={ringing} className="shrink-0 bg-white text-slate-950" />
+        </div>
+      )}
       {shown.slice(0, 2).map(({ alert, last }) => (
         <div key={alert.key} className="rounded-xl bg-red-700 p-3 text-white shadow-2xl ring-2 ring-white/70">
           <div className="flex items-start gap-3">
@@ -162,7 +213,7 @@ export const LineAlertPopups: React.FC<PopupProps> = ({ user, alerts, incidents,
               <p className="mt-0.5 text-sm font-semibold">{alert.detail}</p>
               <p className="text-sm font-bold">{agoText(alert, now)}, {alert.floor}</p>
             </div>
-            <button type="button" aria-label="Close" onClick={() => setClosed(prev => [...prev, last])} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-red-900 text-lg font-black">✕</button>
+            <button type="button" aria-label="Close" onClick={() => { setClosed(prev => [...prev, last]); makeQuiet([`${user.id} ${last}`]); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-red-900 text-lg font-black">✕</button>
           </div>
           <div className="mt-2 flex gap-2">
             <TakeButton onClick={() => onTake(alert)} className="flex-1 bg-white text-red-800" />
@@ -220,20 +271,23 @@ function useScreenOn(on: boolean) {
 interface PageProps {
   user: UserAccount;
   alerts: LineAlert[];
+  muted: string[];
   comments: AlertComment[];
   onComment: AddComment;
   /** Said on top when the list may be old */
   problem: string | null;
   loading: boolean;
   onTake: (alert: LineAlert) => void;
+  /** The mechanic is at the machine: the waiting ends and the repair begins. */
+  onArrived: (alert: LineAlert) => void;
   onRunningAgain: (alert: LineAlert) => void;
   onQuickEntry: () => void;
   onDashboard: () => void;
 }
 
 /** One person's alerts of today. The first page on a phone for people who are called to a line. */
-export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onComment, problem, loading, onTake, onRunningAgain, onQuickEntry, onDashboard }) => {
-  const now = useNow(10000);
+export const MyAlerts: React.FC<PageProps> = ({ user, alerts, muted, comments, onComment, problem, loading, onTake, onArrived, onRunningAgain, onQuickEntry, onDashboard }) => {
+  const now = useNow(10000, alerts);
   const ready = useAlarmReady();
   const [screenOn, setScreenOn] = useState(false);
   useScreenOn(screenOn);
@@ -243,6 +297,8 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
   const lines = alertLinesOf(user);
   const where = lines ? `${lines.length === 1 ? 'line' : 'lines'} ${lines.map(lineDisplayName).join(', ')}` : !user.floor || user.floor === 'Factory' || user.role === 'ADMIN' ? 'all floors' : `all of ${user.floor}`;
   const mine = alertsFor(alerts, user, now);
+  const ringing = ringingOf(alerts.filter(a => !muted.includes(a.key)), user, now, useQuiet());
+  const repairs = duties.includes('MAINTENANCE');
   const open = mine.filter(a => !a.takenBy);
   const taken = mine.filter(a => a.takenBy);
 
@@ -254,12 +310,15 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
           <p className="text-lg font-black leading-tight">{a.title}</p>
           <p className="text-sm font-semibold text-slate-700">{a.detail}</p>
           <p className="text-sm font-bold text-slate-700">{agoText(a, now)}, {a.floor}, entered by {a.reportedBy}</p>
-          {a.takenBy && <p className="mt-1 text-sm font-black text-emerald-800">{a.takenBy} is on it</p>}
+          {a.arrivedAt
+            ? <p className="mt-1 text-sm font-black text-emerald-800">{a.mechanic || 'The mechanic'} is repairing, {minutesText(now - a.arrivedAt)}. Waited {minutesText(a.arrivedAt - a.at)}.</p>
+            : a.takenBy && <p className="mt-1 text-sm font-black text-emerald-800">{a.takenBy} is on it</p>}
         </div>
       </div>
       {(!a.takenBy || a.kind === 'NPT') && (
         <div className="mt-2 flex flex-wrap gap-2">
           {!a.takenBy && <TakeButton onClick={() => onTake(a)} className="flex-1 bg-red-700 text-white" />}
+          {repairs && a.repair && !a.arrivedAt && <button type="button" onClick={() => onArrived(a)} className="min-h-[44px] flex-1 rounded-lg bg-blue-700 px-3 text-sm font-black text-white">I have arrived</button>}
           {a.kind === 'NPT' && <button type="button" onClick={() => onRunningAgain(a)} className="min-h-[44px] flex-1 rounded-lg bg-emerald-800 px-3 text-sm font-black text-white">Running again</button>}
         </div>
       )}
@@ -290,6 +349,12 @@ export const MyAlerts: React.FC<PageProps> = ({ user, alerts, comments, onCommen
                 Keep the screen on
               </label>
             )}
+          </div>
+        )}
+        {ringing.length > 0 && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-red-700 p-2 pl-3 text-white">
+            <p className="text-base font-black">{ringing.length} NPT {ringing.length === 1 ? 'is' : 'are'} ringing</p>
+            <SoundOff names={ringing} className="shrink-0 bg-white text-red-800" />
           </div>
         )}
         {duties.length > 0 && <p className="mt-2 text-sm font-semibold text-slate-700">Alerts come only while the app is open on the screen. A locked phone gets none.</p>}

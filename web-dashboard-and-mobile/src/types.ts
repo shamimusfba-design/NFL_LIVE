@@ -241,6 +241,15 @@ export interface IncidentRecord {
   endTimeMillis?: number | null;
   resolvedBy?: string | null;
   resolutionNote?: string;
+  /** What the machine is and its own number. `machineRef` keeps both in one text for the old Android app. */
+  machineType?: string;
+  machineNo?: string;
+  /** The department that answers for the lost time. Empty on old records: it then follows from the category. */
+  responsible?: string;
+  /** Who repaired it. Waiting is from the start until `repairStartMillis`, repair from there until the end. */
+  mechanicId?: string;
+  mechanicName?: string;
+  repairStartMillis?: number | null;
   status: IncidentStatus;
   isMutedOnCurrentDevice?: boolean;
   reportedBy: string;

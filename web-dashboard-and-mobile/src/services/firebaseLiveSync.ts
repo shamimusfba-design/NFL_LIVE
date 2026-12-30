@@ -895,6 +895,12 @@ function incidentFromDoc(d: QueryDocumentSnapshot, keepOld = false): IncidentRec
     lineId: String(data.lineId || 'K1'),
     category: (data.category as any) || 'MACHINE_BREAKDOWN',
     machineRef: String(data.machineNumber || data.machineRef || ''),
+    machineType: String(data.machineType || ''),
+    machineNo: String(data.machineNo || ''),
+    responsible: String(data.responsible || ''),
+    mechanicId: String(data.mechanicId || ''),
+    mechanicName: String(data.mechanicName || ''),
+    repairStartMillis: data.repairStartMillis ? Number(data.repairStartMillis) : null,
     description: String(data.description || ''),
     reportedCause: String(data.reportedCause || ''),
     impactLevel: (data.impactLevel as any) || 'HIGH',
@@ -1100,6 +1106,14 @@ function queriesBetween(db: Firestore, from: string, to: string, lineId: string)
     setups: byDate('daily_setups', ''),
     incidents: query(collection(db, 'factory_alerts'), where('startTimeMillis', '>=', Date.parse(`${from}T00:00:00+06:00`)), where('startTimeMillis', '<=', Date.parse(`${to}T23:59:59.999+06:00`)))
   };
+}
+
+/** The stoppages that began on these days, from the server. One small query, also for a whole month. */
+export async function fetchIncidentsBetween(from: string, to: string): Promise<IncidentRecord[]> {
+  const db = getDb();
+  if (!db) throw new Error('Cloud unavailable');
+  const snap = await getDocsFromServer(queriesBetween(db, from, to, '').incidents);
+  return snap.docs.map(d => incidentFromDoc(d, true)).filter((i): i is IncidentRecord => i !== null);
 }
 
 /** How many records an export of these days has to read. Counting costs almost nothing, reading does. */
@@ -1833,18 +1847,26 @@ export async function softDeleteCloudRecord(
   }
 }
 
-export async function pushIncidentToCloud(inc: IncidentRecord): Promise<boolean> {
+/**
+ * Saves a stoppage. With `changed` only those fields are written: several people work on one stoppage at the same time,
+ * and an older copy on one phone must not undo what another has just saved.
+ */
+export async function pushIncidentToCloud(inc: IncidentRecord, changed?: Array<keyof IncidentRecord>): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'factory_alerts', inc.id),
-      {
+    const all: Record<string, unknown> = {
         id: inc.id,
         floor: inc.floor,
         lineId: inc.lineId,
         category: inc.category,
         machineNumber: inc.machineRef || '',
+        machineType: inc.machineType || '',
+        machineNo: inc.machineNo || '',
+        responsible: inc.responsible || '',
+        mechanicId: inc.mechanicId || '',
+        mechanicName: inc.mechanicName || '',
+        repairStartMillis: inc.repairStartMillis || null,
         description: inc.description,
         reportedCause: inc.reportedCause || '',
         impactLevel: inc.impactLevel,
@@ -1858,9 +1880,9 @@ export async function pushIncidentToCloud(inc: IncidentRecord): Promise<boolean>
         status: inc.status,
         reportedBy: inc.reportedBy,
         isDeleted: false
-      },
-      { merge: true }
-    );
+    };
+    const wanted = changed && ['id', 'floor', 'lineId', ...changed.map(k => (k === 'machineRef' ? 'machineNumber' : k))];
+    await setDoc(doc(db, 'factory_alerts', inc.id), wanted ? Object.fromEntries(wanted.filter(k => k in all).map(k => [k, all[k]])) : all, { merge: true });
     return true;
   } catch (e) {
     console.warn('pushIncidentToCloud error:', e);
