@@ -15,6 +15,7 @@ import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
 import { deviceKey } from '../services/demoMode';
 import { OperatorList, idKey, isUnknownId, personOf, withId, asInList } from '../services/operatorList';
+import { DefectView, SettingsPage, readDefectView } from './EntrySettings';
 import { PlannedJob, expectedJobAt, jobInHour, jobsOf, sameJob, withInput } from '../services/lineJobs';
 
 type Job = 'OUTPUT' | 'IRON' | 'PACK' | 'INLINE' | 'END' | 'AUDIT' | 'NPT';
@@ -182,38 +183,6 @@ const InputTotal: React.FC<{ lineJob: PlannedJob; onSave: (qty: number) => void 
       </div>
       <p className="mt-1 text-xs font-semibold text-slate-600">Change it only when new input goes into the line.</p>
     </form>
-  );
-};
-
-/** How a person likes the defect list. Kept on the device for each person, because phones are shared. */
-interface DefectView { columns: 1 | 2; typed: boolean }
-const defectViewKey = (userId: string) => `nfl_quick_defects_${userId}`;
-function readDefectView(userId: string): DefectView {
-  try {
-    const kept = JSON.parse(localStorage.getItem(defectViewKey(userId)) || '{}') || {};
-    return { columns: kept.columns === 1 ? 1 : 2, typed: kept.typed === true };
-  } catch {
-    return { columns: 2, typed: false };
-  }
-}
-
-/** Two choices in plain sight at the top of the page, for the jobs with a defect list. */
-const DefectChoices: React.FC<{ view: DefectView; onChange: (change: Partial<DefectView>) => void }> = ({ view, onChange }) => {
-  const pair = (title: string, choices: [string, boolean, Partial<DefectView>][]) => (
-    <div role="group" aria-label={title}>
-      <p className="mb-1 text-xs font-bold text-slate-700">{title}</p>
-      <div className="grid grid-cols-2 overflow-hidden rounded-xl border-2 border-slate-300 bg-white">
-        {choices.map(([name, on, change]) => (
-          <button key={name} type="button" aria-pressed={on} onClick={() => onChange(change)} className={`min-h-[44px] px-1 text-xs font-black leading-tight sm:text-sm ${on ? 'bg-blue-700 text-white' : 'text-slate-800'}`}>{name}</button>
-        ))}
-      </div>
-    </div>
-  );
-  return (
-    <div className="mt-3 grid grid-cols-2 gap-2">
-      {pair('Defect columns', [['Single', view.columns === 1, { columns: 1 }], ['Double', view.columns === 2, { columns: 2 }]])}
-      {pair('Defect quantity', [['Click', !view.typed, { typed: false }], ['Manual entry', view.typed, { typed: true }]])}
-    </div>
   );
 };
 
@@ -641,11 +610,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const record = ofOutput ? outputIn(hour) : job && job !== 'NPT' ? checkIn(hour) : undefined;
   // The server lets only Admin, IE and Auditor change an hour that is already saved.
   const [view, setView] = useState(() => readDefectView(user.id));
-  const changeView = (change: Partial<DefectView>) => {
-    const next = { ...view, ...change };
-    setView(next);
-    try { localStorage.setItem(defectViewKey(user.id), JSON.stringify(next)); } catch { /* storage is off: the choice lasts until the page closes */ }
-  };
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const mayNotCorrect = !readOnlyDemo && (user.role === 'PRODUCTION_REPORTER' || user.role === 'QUALITY_REPORTER');
   const closedHour = Boolean(record) && mayNotCorrect;
   const rows: FloorRow[] = !wholeFloor ? [] : floorLines.filter(l => hourOptionsForLine(l.id).length >= hour).map(l => {
@@ -673,10 +638,14 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-100 text-slate-900" role="dialog" aria-modal="true" aria-label="Quick entry">
+      {settingsOpen && <SettingsPage userId={user.id} onClose={() => { setView(readDefectView(user.id)); setSettingsOpen(false); }} />}
       <div id="qe-top" className="mx-auto max-w-2xl px-3 pb-10 lg:max-w-4xl">
         <div className="flex items-center justify-between py-3">
           <h2 className="text-xl font-black">Quick entry</h2>
-          <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-nfl-nav px-4 text-sm font-black text-white">Close</button>
+          <div className="flex gap-2">
+            {hasDefects && <button type="button" onClick={() => setSettingsOpen(true)} className="min-h-[44px] rounded-xl border-2 border-slate-300 bg-white px-4 text-sm font-black text-slate-900">Settings</button>}
+            <button type="button" onClick={close} className="min-h-[44px] rounded-xl bg-nfl-nav px-4 text-sm font-black text-white">Close</button>
+          </div>
         </div>
 
         {leaving && notSavedYet > 0 && <p role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-black text-amber-950">{notSavedYet === 1 ? '1 typed number is' : `${notSavedYet} typed numbers are`} not saved. Save first, or tap Close again to leave without them.</p>}
@@ -694,8 +663,6 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
                 ))}
               </div>
             )}
-
-            {hasDefects && <DefectChoices view={view} onChange={changeView} />}
 
             {floors.length === 0 ? (
               <p className={`${card} mt-3 text-base font-bold`}>{ofUnit ? `${JOBS.find(j => j.id === job)!.label} is not open to your account.` : 'No sewing line is open to your account.'} Ask the Admin to add it in Users &amp; approvals.</p>

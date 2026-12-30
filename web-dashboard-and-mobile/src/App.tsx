@@ -88,6 +88,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { formatCommentAgo } from './components/CommentThread';
 import { designationFields, formatUserDesignation, resolveCommentDesignation } from './data/designations';
 import { QuickEntry } from './components/QuickEntry';
+import { SettingsPage, hasDefectList } from './components/EntrySettings';
 import { TargetPage, hasUnsavedTargets } from './components/TargetPage';
 import { NptPage, NptTab } from './components/NptPage';
 import { EndNptDialog, NptEnd, knownMechanics } from './components/NptForm';
@@ -325,6 +326,7 @@ export default function App() {
   const [adminStart, setAdminStart] = useState<'SETTINGS' | 'DEMO' | 'LINES' | 'USERS' | undefined>(undefined);
   const [showReportsModal, setShowReportsModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showRoleSelector, setShowRoleSelector] = useState(false);
   const [isAuthenticatedAdmin, setIsAuthenticatedAdmin] = useState(false);
   const [showInstallDesktopModal, setShowInstallDesktopModal] = useState(false);
@@ -1397,6 +1399,7 @@ export default function App() {
     setShowOperatorList(false);
     setShowReportsModal(false);
     setShowAdminModal(false);
+    setShowSettings(false);
     setAdminStart(undefined);
     setShowLinePicker(false);
   };
@@ -1490,7 +1493,7 @@ export default function App() {
   // The client demo sign-in and made-up entries live on the open page only, so that page is not loaded again by itself.
   const newVersion = !cloudOff && (
     <NewVersion
-      busy={nptTab === 'entry' || Boolean(ending) || showQuickEntry || showOperatorList || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showRoleSelector || showLinePicker || refused.length > 0}
+      busy={nptTab === 'entry' || Boolean(ending) || showQuickEntry || showOperatorList || showMyAlerts || showEntryModal || showIncidentModal || showReportsModal || showAdminModal || showSettings || showRoleSelector || showLinePicker || refused.length > 0}
       unsaved={() => hasUnsavedTargets(currentUser.id, todayIso)}
       raised={onTargets}
       keep={() => ({ floor: chosenFloor, period: selectedPeriod, view: activeDeviceView, page: shownPage(), full: full.wanted ? 'yes' : 'no' })}
@@ -1672,7 +1675,7 @@ export default function App() {
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>
-            <span className="flex-1">Settings (demo mode)</span>
+            <span className="flex-1">Settings</span>
           </button>
           <button
             onClick={() => { closeMenu(); setAdminStart('USERS'); setShowAdminModal(true); }}
@@ -1698,6 +1701,15 @@ export default function App() {
         </>
       )}
           <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">More</div>
+          {currentUser.role !== 'ADMIN' && hasDefectList(currentUser) && (
+            <button
+              onClick={() => { closeMenu(); setShowSettings(true); }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--shell-side-txt)] hover:bg-[var(--shell-hover)] hover:text-[var(--nfl-text)]"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>
+              <span className="flex-1">Settings</span>
+            </button>
+          )}
       
           <button
             {...NOT_IN_ERP}
@@ -2265,9 +2277,12 @@ export default function App() {
         />
       )}
 
+      {showSettings && <SettingsPage userId={currentUser.id} onClose={() => setShowSettings(false)} />}
+
       {/* MODAL 5: ADMIN, CLEAR DEMO DATA & FACTORY RESET */}
       {showAdminModal && (
         <AdminView
+          userId={currentUser.id}
           initialTab={adminStart}
           onSaveAccess={handleSaveAccess}
           onBlockUser={handleBlockUser}

@@ -1,8 +1,11 @@
 import { UserAccessPanel } from './UserAccessPanel';
+import { DefectListSettings } from './EntrySettings';
 import React, { useState } from 'react';
 import { LineMasterItem, UserAccount } from '../types';
 
 interface AdminViewProps {
+  /** The person who is signed in, for their own settings */
+  userId: string;
   lines: LineMasterItem[];
   users: UserAccount[];
   liveStats?: {
@@ -30,6 +33,7 @@ interface AdminViewProps {
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
+  userId,
   lines,
   users,
   liveStats,
@@ -168,6 +172,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* TAB 0: SETTINGS OF THIS DEVICE */}
+          {adminTab === 'SETTINGS' && <DefectListSettings userId={userId} />}
           {adminTab === 'SETTINGS' && (
             <section className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-4" aria-label="Demo mode">
               <div className="flex items-center justify-between gap-4">
