@@ -4,6 +4,7 @@ import { lineDisplayName, nptName } from '../data/masterData';
 import { formatUserDesignation, resolveCommentDesignation } from '../data/designations';
 import { NflLogo } from './NflLogo';
 import { ALERT_PCT, dutyNames, LineAlert, nptDuties } from '../services/lineAlerts';
+import { machineLabel } from '../data/nptData';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   IncidentRecord,
@@ -324,9 +325,9 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                               <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800">
                                 {nptName(inc.category)}
                               </span>
-                              {inc.machineRef && (
+                              {machineLabel(inc) && (
                                 <span className="text-xs font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
-                                  {inc.machineRef}
+                                  {machineLabel(inc)}
                                 </span>
                               )}
                               <span
@@ -449,9 +450,9 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                               <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800">
                                 {nptName(inc.category)}
                               </span>
-                              {inc.machineRef && (
+                              {machineLabel(inc) && (
                                 <span className="text-xs font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
-                                  {inc.machineRef}
+                                  {machineLabel(inc)}
                                 </span>
                               )}
                               <span
