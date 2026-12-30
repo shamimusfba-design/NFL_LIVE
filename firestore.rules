@@ -98,6 +98,12 @@ service cloud.firestore {
       return hasBoundUserDoc() && callerUser().get('accountStatus', '') == 'APPROVED';
     }
 
+    // The web copy inside the old Android app asks for up to 2000 records (600 comments) at every start and so reads the
+    // whole database, about 1,600 of the 50,000 free reads. The website never asks for more than 500 at once with a limit.
+    function asksForLittle() {
+      return request.query.get('limit', null) == null || request.query.limit <= 500;
+    }
+
     function callerRole() {
       return callerUser().get('role', '');
     }
@@ -322,7 +328,8 @@ service cloud.firestore {
 
     // Hourly Production Entries
     match /production_entries/{docId} {
-      allow read: if isApprovedCaller();
+      allow get: if isApprovedCaller();
+      allow list: if asksForLittle() && isApprovedCaller();
       allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidOutputQty(request.resource.data)
@@ -332,7 +339,8 @@ service cloud.firestore {
 
     // Hourly Quality Entries
     match /quality_entries/{docId} {
-      allow read: if isApprovedCaller();
+      allow get: if isApprovedCaller();
+      allow list: if asksForLittle() && isApprovedCaller();
       allow create, update: if isSignedIn()
         && isNonEmptyString(request.resource.data.get('hourSlot', ''))
         && hasValidCheckedGarments(request.resource.data)
@@ -370,7 +378,8 @@ service cloud.firestore {
 
     // Morning Line Target Setups
     match /daily_setups/{docId} {
-      allow read: if isApprovedCaller();
+      allow get: if isApprovedCaller();
+      allow list: if asksForLittle() && isApprovedCaller();
       allow create, update: if isSignedIn()
         && request.resource.data.get('targetDailyPcs', -1) is number
         && request.resource.data.get('targetDailyPcs', -1) >= 0
@@ -426,7 +435,8 @@ service cloud.firestore {
 
     // Comments and replies under an NPT incident or a high-OQL alert. Anyone approved can write; nobody can edit.
     match /alert_comments/{docId} {
-      allow read: if isApprovedCaller();
+      allow get: if isApprovedCaller();
+      allow list: if asksForLittle() && isApprovedCaller();
       allow create: if isApprovedCaller()
         && request.resource.data.get('authorId', '') == boundEmployeeId()
         && isNonEmptyString(request.resource.data.get('targetId', ''))
