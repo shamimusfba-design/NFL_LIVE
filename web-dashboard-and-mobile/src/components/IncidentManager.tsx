@@ -1,28 +1,27 @@
 import { AlertComment, UserAccount } from '../types';
 import { CommentThread, formatCommentAgo } from './CommentThread';
-import { lineDisplayName, nptCategoriesFor, SEWING_MACHINES } from '../data/masterData';
+import { lineDisplayName, nptName } from '../data/masterData';
 import { formatUserDesignation, resolveCommentDesignation } from '../data/designations';
 import { NflLogo } from './NflLogo';
 import { ALERT_PCT, dutyNames, LineAlert, nptDuties } from '../services/lineAlerts';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   IncidentRecord,
-  IncidentCategory,
-  UserRole,
-  LineMasterItem
+  UserRole
 } from '../types';
 
 interface IncidentManagerProps {
   incidents: IncidentRecord[];
-  lines: LineMasterItem[];
   users?: UserAccount[];
   currentUserRole: UserRole;
   currentUserName: string;
   currentUserDesignation?: string;
-  onReportIncident: (incident: Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>) => void;
+  /** The page with all running NPT, the entry form and the report */
+  onOpenNpt: () => void;
   onMuteDeviceAlarm: (incidentId: string) => void;
   onAcknowledgeIncident: (incidentId: string, acknowledgedBy: string) => void;
-  onResolveIncident: (incidentId: string, resolvedBy: string, resolutionNote: string) => void;
+  /** Asks what was wrong and who repaired it, then stops the clock */
+  onResolveIncident: (incidentId: string) => void;
   comments?: AlertComment[];
   onAddComment?: (targetId: string, text: string, parentId: string | null) => void;
   /** Today's failed audits and hours with a high DHU */
@@ -32,8 +31,6 @@ interface IncidentManagerProps {
   onTake?: (alert: LineAlert) => void;
   /** A floor-bound person reports only for their own floor */
   lockedFloor?: string | null;
-  /** Optional initial tab when opening the modal (e.g. 'REPORT' for direct Line-Wise NPT Entry) */
-  initialTab?: 'ACTIVE' | 'REPORT' | 'INBOX' | 'HISTORY';
   /** Purge all old demo/test alerts from storage and cloud */
   onPurgeDemoAlerts?: () => void;
   onClose: () => void;
@@ -41,12 +38,11 @@ interface IncidentManagerProps {
 
 export const IncidentManager: React.FC<IncidentManagerProps> = ({
   incidents,
-  lines,
   users = [],
   currentUserRole,
   currentUserName,
   currentUserDesignation,
-  onReportIncident,
+  onOpenNpt,
   onMuteDeviceAlarm,
   onAcknowledgeIncident,
   onResolveIncident,
@@ -56,35 +52,10 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   myAlertKeys = [],
   onTake,
   lockedFloor = null,
-  initialTab = 'ACTIVE',
   onPurgeDemoAlerts,
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<'ACTIVE' | 'REPORT' | 'INBOX' | 'HISTORY'>(initialTab);
-  useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
-
-  // Form State
-  const initialIncFloor = lockedFloor || 'Sew 2';
-  const [formFloor, setFormFloor] = useState<string>(initialIncFloor);
-  const [formLine, setFormLine] = useState<string>(() => {
-    const first = lines.find(l => l.floor === initialIncFloor && l.isActive && !/^(IRON|PACK)-/.test(l.id));
-    return first?.id || lines.find(l => l.floor === initialIncFloor)?.id || 'K1';
-  });
-  const [formCategory, setFormCategory] = useState<IncidentCategory>('MACHINE_BREAKDOWN');
-  const [formMachineCategory, setFormMachineCategory] = useState('');
-  const [formMachineCustom, setFormMachineCustom] = useState('');
-  const [formMachineNo, setFormMachineNo] = useState('');
-  const [formDescription, setFormDescription] = useState('');
-  const [formCause, setFormCause] = useState('');
-  const [formImpact, setFormImpact] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'FULL_LINE'>('HIGH');
-  const [formAffectedManpower, setFormAffectedManpower] = useState(6);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
-
-  // Resolution modal state
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [resolutionNote, setResolutionNote] = useState('');
+  const [activeTab, setActiveTab] = useState<'ACTIVE' | 'INBOX' | 'HISTORY'>('ACTIVE');
 
   // Live seconds ticker to force re-render of elapsed duration every second
   const [, setNow] = useState(Date.now());
@@ -122,7 +93,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
     if (targetId.startsWith('dhu|')) return `${lineDisplayName(targetId.split('|')[1] || '')} · High DHU`;
     const inc = incidents.find(i => i.id === targetId);
     if (inc) {
-      return `${lineDisplayName(inc.lineId)} (${inc.floor}) · ${inc.category.replace(/_/g, ' ')}`;
+      return `${lineDisplayName(inc.lineId)} (${inc.floor}) · ${nptName(inc.category)}`;
     }
     return 'Notification';
   };
@@ -177,52 +148,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
   const roleInboxIncidents = openIncidents.filter(i => myAlertKeys.includes(i.id));
   const resolvedIncidents = incidents.filter(i => i.status === 'RESOLVED');
 
-  const floorAvailableLines = useMemo(
-    () => lines.filter(l => l.floor === formFloor && l.isActive && !/^(IRON|PACK)-/.test(l.id)),
-    [lines, formFloor]
-  );
-  const safeFormLine = floorAvailableLines.some(l => l.id === formLine)
-    ? formLine
-    : (floorAvailableLines[0]?.id || formLine);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formDescription.trim()) return;
-
-    const resolvedMachineRef =
-      formMachineCategory === 'Other (Specify)'
-        ? formMachineCustom.trim()
-        : formMachineCategory
-        ? formMachineNo.trim()
-          ? `${formMachineCategory} (${formMachineNo.trim()})`
-          : formMachineCategory
-        : '';
-
-    onReportIncident({
-      floor: formFloor as any,
-      lineId: safeFormLine,
-      category: formCategory,
-      machineRef: resolvedMachineRef,
-      description: formDescription,
-      reportedCause: formCause,
-      impactLevel: formImpact,
-      affectedManpower: Number(formAffectedManpower),
-      reportedBy: currentUserName,
-      isDemo: false
-    });
-
-    setFormMachineCategory('');
-    setFormMachineCustom('');
-    setFormMachineNo('');
-    setFormDescription('');
-    setFormCause('');
-    setSubmitSuccess(true);
-    setTimeout(() => {
-      setSubmitSuccess(false);
-      setActiveTab('ACTIVE');
-    }, 1200);
-  };
-
   return (
     <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 backdrop-blur-sm overflow-hidden">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[92vh] max-h-[820px] flex flex-col overflow-hidden border border-slate-200">
@@ -269,15 +194,8 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             </span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('REPORT')}
-            className={`px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 ${
-              activeTab === 'REPORT'
-                ? 'bg-white border-nfl-mark text-nfl-heading font-black shadow-sm'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <span>Line-Wise NPT Entry</span>
+          <button onClick={onOpenNpt} className="px-3 sm:px-4 py-2.5 rounded-t-lg font-bold text-xs flex items-center gap-1.5 transition shrink-0 border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/60">
+            NPT page
           </button>
 
           <button
@@ -311,7 +229,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
         {/* Content Body - Scrollable with min-h-0 and generous bottom padding so buttons are never hidden */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 space-y-4 bg-nfl-bg min-h-0">
           {/* TOP BANNER: Recent Comments across Notifications */}
-          {activeTab !== 'REPORT' && recentComments.length > 0 && (
+          {recentComments.length > 0 && (
             <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-3 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-black uppercase tracking-wide text-nfl-heading">
@@ -386,7 +304,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               ) : (
                 openIncidents.map(inc => {
                   const isAck = inc.status === 'ACKNOWLEDGED';
-                  const targetedRole = dutyNames(nptDuties(inc.category));
+                  const targetedRole = dutyNames(nptDuties(inc.category, inc.responsible));
 
                   return (
                     <div
@@ -404,7 +322,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                                 {lineDisplayName(inc.lineId)} ({inc.floor})
                               </span>
                               <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800">
-                                {inc.category.replace('_', ' ')}
+                                {nptName(inc.category)}
                               </span>
                               {inc.machineRef && (
                                 <span className="text-xs font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
@@ -424,7 +342,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                             </p>
                             {inc.reportedCause && (
                               <p className="text-[11px] text-slate-500 mt-0.5">
-                                <span className="font-bold">Reported Cause:</span> {inc.reportedCause}
+                                <span className="font-bold">Reason:</span> {inc.reportedCause}
                               </p>
                             )}
                             <div className="flex items-center gap-4 text-[10px] text-slate-500 mt-2 font-medium">
@@ -476,10 +394,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
 
                         {/* 3. RESOLVE / STOP (prompts note and stops authoritative timer) */}
                         <button
-                          onClick={() => {
-                            setResolvingId(inc.id);
-                            setResolutionNote('');
-                          }}
+                          onClick={() => onResolveIncident(inc.id)}
                           className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-1.5 rounded-lg shadow-sm transition"
                         >
                           ⏹ Resolve & Stop Timer
@@ -498,177 +413,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
             </div>
           )}
 
-          {/* TAB 2: REPORT PROBLEM FORM */}
-          {activeTab === 'REPORT' && (
-            <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm">
-              <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2">
-                Line-Wise NPT &amp; Problem Entry (IE · Supervisor · Operations)
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Floor</label>
-                  <select
-                    value={formFloor}
-                    disabled={!!lockedFloor}
-                    onChange={e => {
-                      const f = e.target.value;
-                      setFormFloor(f);
-                      setFormCategory(nptCategoriesFor(f)[0].id as IncidentCategory);
-                      const first = lines.find(l => l.floor === f && !/^(IRON|PACK)-/.test(l.id));
-                      if (first) setFormLine(first.id);
-                    }}
-                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
-                  >
-                    {['Sew 1', 'Sew 2', 'Sew 3', 'Cutting', 'Print', 'Embroidery'].map(f => (
-                      <option key={f} value={f}>{f}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Line Affected</label>
-                  <select
-                    value={safeFormLine}
-                    onChange={e => setFormLine(e.target.value)}
-                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
-                  >
-                    {floorAvailableLines.map(l => (
-                      <option key={l.id} value={l.id}>
-                        {lineDisplayName(l.id)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Problem Category</label>
-                  <select
-                    value={formCategory}
-                    onChange={e => setFormCategory(e.target.value as any)}
-                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
-                  >
-                    {nptCategoriesFor(formFloor).map(c => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Machine Category (Sewing Machine)
-                  </label>
-                  <select
-                    value={formMachineCategory}
-                    onChange={e => {
-                      setFormMachineCategory(e.target.value);
-                      if (e.target.value !== 'Other (Specify)') setFormMachineCustom('');
-                    }}
-                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
-                  >
-                    <option value="">-- Select Sewing Machine (if applicable) --</option>
-                    {SEWING_MACHINES.map(m => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </select>
-                  {formMachineCategory === 'Other (Specify)' && (
-                    <input
-                      type="text"
-                      value={formMachineCustom}
-                      onChange={e => setFormMachineCustom(e.target.value)}
-                      placeholder="Enter machine name / ID..."
-                      className="w-full mt-1.5 text-xs border border-slate-300 rounded-lg p-2"
-                    />
-                  )}
-                  {formMachineCategory && formMachineCategory !== 'Other (Specify)' && (
-                    <input
-                      type="text"
-                      value={formMachineNo}
-                      onChange={e => setFormMachineNo(e.target.value)}
-                      placeholder="Machine No. / Asset ID (Optional, e.g. #04)"
-                      className="w-full mt-1.5 text-xs border border-slate-300 rounded-lg p-2"
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Problem Description *
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={formDescription}
-                  onChange={e => setFormDescription(e.target.value)}
-                  placeholder="Describe the stoppage or fault clearly..."
-                  className="w-full text-xs border border-slate-300 rounded-lg p-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Reported Reason / Cause (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={formCause}
-                  onChange={e => setFormCause(e.target.value)}
-                  placeholder="e.g. Belt broken, tension error, waiting for bundles"
-                  className="w-full text-xs border border-slate-300 rounded-lg p-2"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Impact Level</label>
-                  <select
-                    value={formImpact}
-                    onChange={e => setFormImpact(e.target.value as any)}
-                    className="w-full text-xs font-bold border border-slate-300 rounded-lg p-2 bg-white"
-                  >
-                    <option value="LOW">Low (Single machine/operator)</option>
-                    <option value="MEDIUM">Medium (Section of line affected)</option>
-                    <option value="HIGH">High (Bottle-neck operation)</option>
-                    <option value="FULL_LINE">Full Line Complete Stoppage</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Affected Manpower Count
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={formAffectedManpower}
-                    onChange={e => setFormAffectedManpower(Number(e.target.value))}
-                    className="w-full text-xs border border-slate-300 rounded-lg p-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              {submitSuccess && (
-                <div className="p-3 bg-green-50 text-green-800 text-xs font-bold rounded-lg border border-green-200">
-                  ✓ Incident reported and routed to responsible team with active stopwatch!
-                </div>
-              )}
-
-              {/* Sticky Action Footer - guaranteed visible without cutoff */}
-              <div className="pt-4 pb-2 flex justify-end sticky bottom-0 bg-white/95 backdrop-blur-sm -mx-5 px-5 -mb-5 py-3.5 border-t border-slate-200 rounded-b-xl shadow-md z-20">
-                <button
-                  type="submit"
-                  className="bg-nfl-action hover:bg-nfl-action-hover text-white font-black text-xs px-6 py-3 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2"
-                >
-                  <span>Submit & Start Alert Timer</span>
-                </button>
-              </div>
-            </form>
-          )}
-
           {/* TAB 3: ROLE INBOX */}
           {activeTab === 'INBOX' && (
             <div className="space-y-3">
@@ -685,7 +429,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
               ) : (
                 roleInboxIncidents.map(inc => {
                   const isAck = inc.status === 'ACKNOWLEDGED';
-                  const targetedRole = dutyNames(nptDuties(inc.category));
+                  const targetedRole = dutyNames(nptDuties(inc.category, inc.responsible));
 
                   return (
                     <div
@@ -703,7 +447,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                                 {lineDisplayName(inc.lineId)} ({inc.floor})
                               </span>
                               <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800">
-                                {inc.category.replace('_', ' ')}
+                                {nptName(inc.category)}
                               </span>
                               {inc.machineRef && (
                                 <span className="text-xs font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">
@@ -723,7 +467,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                             </p>
                             {inc.reportedCause && (
                               <p className="text-[11px] text-slate-500 mt-0.5">
-                                <span className="font-bold">Reported Cause:</span> {inc.reportedCause}
+                                <span className="font-bold">Reason:</span> {inc.reportedCause}
                               </p>
                             )}
                             <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-500 mt-2 font-medium">
@@ -775,10 +519,7 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
 
                         {/* 3. RESOLVE */}
                         <button
-                          onClick={() => {
-                            setResolvingId(inc.id);
-                            setResolutionNote('');
-                          }}
+                          onClick={() => onResolveIncident(inc.id)}
                           className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-1.5 rounded-lg shadow-sm transition"
                         >
                           ⏹ Resolve & Stop Timer
@@ -810,12 +551,12 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
                   <div key={inc.id} className="bg-white border border-slate-200 rounded-xl p-3 text-xs space-y-1">
                     {renderTopCommentBanner(inc.id)}
                     <div className="flex justify-between font-bold text-slate-800">
-                      <span>{lineDisplayName(inc.lineId)} ({inc.category})</span>
+                      <span>{lineDisplayName(inc.lineId)} ({nptName(inc.category)})</span>
                       <span className="text-green-700">✓ Total Duration: {formatElapsed(inc.startTimeMillis, inc.endTimeMillis)}</span>
                     </div>
                     <div className="text-slate-600">{inc.description}</div>
                     <div className="text-[11px] text-slate-500 font-medium">
-                      <b>Resolution note:</b> {inc.resolutionNote || 'Resolved and restored to normal production'} (Resolved by: {inc.resolvedBy})
+                      {inc.mechanicName && <><b>Mechanic:</b> {inc.mechanicName}. </>}<b>Resolution note:</b> {inc.resolutionNote || 'Resolved and restored to normal production'} (Resolved by: {inc.resolvedBy})
                     </div>
                     <CommentThread
                       targetId={inc.id}
@@ -831,49 +572,6 @@ export const IncidentManager: React.FC<IncidentManagerProps> = ({
         </div>
       </div>
 
-      {/* RESOLUTION MODAL */}
-      {resolvingId && (
-        <div className="fixed inset-0 bg-slate-950/80 z-60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-2xl border border-slate-300">
-            <h3 className="text-sm font-black text-slate-900">
-              Close Incident & Record Resolution Note
-            </h3>
-            <p className="text-xs text-slate-600">
-              This will record the authoritative resolution timestamp, stop the live problem timer, and update indicators.
-            </p>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Resolution Note *
-              </label>
-              <textarea
-                required
-                rows={3}
-                value={resolutionNote}
-                onChange={e => setResolutionNote(e.target.value)}
-                placeholder="e.g. Belt replaced, needle bar readjusted, test run 5 pieces passed."
-                className="w-full text-xs border border-slate-300 rounded-lg p-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setResolvingId(null)}
-                className="text-xs font-bold px-3 py-1.5 rounded-lg border text-slate-600"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  onResolveIncident(resolvingId, currentUserName, resolutionNote);
-                  setResolvingId(null);
-                }}
-                className="text-xs font-black px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow"
-              >
-                Confirm Resolution & Stop Timer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

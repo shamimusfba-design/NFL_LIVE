@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { OperatorDraft, defectsLeft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
 import {
-  DefectiveOperatorItem, IncidentCategory, IncidentRecord, LineMasterItem, LineTargetConfig, PhysicalFloor,
+  DefectiveOperatorItem, IncidentRecord, LineMasterItem, LineTargetConfig, PhysicalFloor,
   ProductionEntryRecord, QualityEntryRecord, UserAccount
 } from '../types';
 import {
   HourOption, QualityKind, STANDARD_DEFECT_TYPES, aqlAcceptNumber, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine,
-  isDepartmentFloor, isFinishingUnit, leastHours, lineDisplayName, lineShiftType, normalHours, nptCategoriesFor, nptName, qualityKindOf, SEWING_FLOORS
+  isDepartmentFloor, isFinishingUnit, leastHours, lineDisplayName, lineShiftType, normalHours, nptName, qualityKindOf, SEWING_FLOORS
 } from '../data/masterData';
+import { NptDraft, machineOf, machineText } from '../data/nptData';
+import { Mechanic, NptForm } from './NptForm';
+import { EnteredNpt } from './NptPage';
 import { EntryModuleId, canUseEntryModule } from '../data/entryModules';
 import { EntryNeeds } from '../services/firebaseLiveSync';
 import { deviceKey } from '../services/demoMode';
@@ -38,7 +41,6 @@ const COMMON_DEFECTS = 8;
 
 type NewProduction = Omit<ProductionEntryRecord, 'id' | 'submissionId' | 'timestamp' | 'revision'>;
 type NewQuality = Omit<QualityEntryRecord, 'id' | 'submissionId' | 'timestamp' | 'revision'>;
-type NewIncident = Omit<IncidentRecord, 'id' | 'startTimeMillis' | 'status'>;
 
 interface QuickEntryProps {
   user: UserAccount;
@@ -53,8 +55,11 @@ interface QuickEntryProps {
   onSaveQuality: (entry: NewQuality) => void;
   onSaveSetup: (setup: LineTargetConfig) => void;
   /** Without minutes the line is stopped now and the clock runs; with minutes the stoppage is already over. */
-  onSaveNpt: (incident: NewIncident, minutes: number | null) => void;
-  onResolveNpt: (id: string, by: string, note: string) => void;
+  onSaveNpt: (floor: string, lineId: string, draft: NptDraft) => void;
+  onCorrectNpt: (id: string, before: NptDraft, draft: NptDraft) => void;
+  /** Asks what was wrong and who repaired it, then stops the clock */
+  onResolveNpt: (id: string) => void;
+  mechanics: Mechanic[];
   onOpenTarget: () => void;
   /** The factory's manpower list, for the names of the operators */
   staff: OperatorList;
@@ -476,59 +481,9 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
   );
 };
 
-const NptForm: React.FC<{ floor: string; manpower: number; onSave: (category: IncidentCategory, people: number, minutes: number | null, note: string) => void }> = ({ floor, manpower, onSave }) => {
-  const [cause, setCause] = useState<string | null>(null);
-  const [over, setOver] = useState(true);
-  const [minutes, setMinutes] = useState('');
-  const [people, setPeople] = useState('');
-  const [note, setNote] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const m = whole(minutes);
-    const p = whole(people);
-    const wrong = !cause ? 'Choose the cause.' : over && !m ? 'Enter how many minutes were lost.' : over && m! > 600 ? 'Minutes cannot be more than 600.' : !p ? 'Enter how many people stopped working.' : null;
-    setProblem(wrong);
-    if (!wrong) onSave(cause as IncidentCategory, p!, over ? m : null, note.trim());
-  };
-  return (
-    <form className="space-y-3" onSubmit={submit}>
-      <div className={card}>
-        <p className={label}>Cause</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {nptCategoriesFor(floor).map(c => <button key={c.id} type="button" className={chip(cause === c.id)} aria-pressed={cause === c.id} onClick={() => { setCause(c.id); setProblem(null); }}>{nptName(c.id)}</button>)}
-        </div>
-      </div>
-      <div className={card}>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={chip(over)} aria-pressed={over} onClick={() => setOver(true)}>Already over</button>
-          <button type="button" className={chip(!over)} aria-pressed={!over} onClick={() => setOver(false)}>Stopped now, start clock</button>
-        </div>
-        {over && (
-          <div className="mt-3">
-            <NumberBox id="qe-minutes" title="Minutes lost" value={minutes} onChange={v => { setProblem(null); setMinutes(v); }} />
-            <div className="mt-2 flex flex-wrap gap-2">{[5, 10, 15, 30, 60].map(m => <button key={m} type="button" className={chip(whole(minutes) === m)} onClick={() => setMinutes(String(m))}>{m} min</button>)}</div>
-          </div>
-        )}
-        <div className="mt-3">
-          <NumberBox id="qe-people" title="People who stopped working" value={people} onChange={v => { setProblem(null); setPeople(v); }} />
-          <div className="mt-2 flex flex-wrap gap-2">
-            {[1, 2, 5, 10].map(p => <button key={p} type="button" className={chip(whole(people) === p)} onClick={() => setPeople(String(p))}>{p}</button>)}
-            {manpower > 0 && <button type="button" className={chip(whole(people) === manpower)} onClick={() => setPeople(String(manpower))}>Whole line, {manpower}</button>}
-          </div>
-        </div>
-        <label htmlFor="qe-note" className={`${label} mt-3`}>What happened (optional)</label>
-        <input id="qe-note" value={note} onChange={e => setNote(e.target.value)} className={textInput} />
-      </div>
-      <Problem text={problem} />
-      <button type="submit" className={saveButton}>{over ? 'Save' : 'Start clock'}</button>
-    </form>
-  );
-};
-
 /** One page for everyone who types numbers during the day: choose the job and the line once, then only the hour's numbers. */
 export const QuickEntry: React.FC<QuickEntryProps> = ({
-  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onResolveNpt, onOpenTarget, staff, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
+  user, lines, lockedFloor, targets, productions, qualities, incidents, onSaveProduction, onSaveQuality, onSaveSetup, onSaveNpt, onCorrectNpt, onResolveNpt, mechanics, onOpenTarget, staff, readOnlyDemo, refused = [], onRefusedSeen, unsent = 0, loading = false, trouble = null, onCheckSaved, onLook, onClose
 }) => {
   const jobs = JOBS.filter(j => canUseEntryModule(j.module, user.role, user.permissions));
   const openLines = useMemo(() => lines.filter(l =>
@@ -639,7 +594,7 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
   const hourName = options[hour - 1]?.label || '';
 
   const forget = () => { setStartedAt(null); setClash(null); setSaveAnyway(null); };
-  const choose = (change: () => void) => { change(); forget(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); };
+  const choose = (change: () => void) => { change(); forget(); setPickedHour(null); setDone(null); setPicking(false); setLeaving(false); setCorrecting(null); };
   const saved = (text: string) => {
     setDone(readOnlyDemo ? 'This is a demo, so nothing was saved.' : `Saved. ${wholeFloor ? floor : ofUnit ? place : `Line ${lineId}`}, ${text}`);
     setRefusedBefore(refused.length);
@@ -677,6 +632,10 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
   const dayStart = Date.parse(`${today}T00:00:00+06:00`);
   const stoppages = incidents.filter(i => i.lineId === lineId && seen(i) && (i.status !== 'RESOLVED' || (i.endTimeMillis || 0) >= dayStart)).sort((a, b) => b.startTimeMillis - a.startTimeMillis);
+  /** A saved entry empties the form. A stoppage that somebody else enters meanwhile does not. */
+  const [nptRound, setNptRound] = useState(0);
+  const [correcting, setCorrecting] = useState<string | null>(null);
+  const crew = setup ? setup.operatorsCount + setup.helpersCount + (setup.finishingStaffCount ?? 0) : 0;
   const minutesOf = (i: IncidentRecord) => Math.max(0, Math.round(((i.endTimeMillis || now) - i.startTimeMillis) / 60000));
 
   const record = ofOutput ? outputIn(hour) : job && job !== 'NPT' ? checkIn(hour) : undefined;
@@ -885,28 +844,30 @@ export const QuickEntry: React.FC<QuickEntryProps> = ({
 
             {job === 'NPT' && line && (
               <div className="mt-3 space-y-3">
-                {stoppages.filter(i => i.status !== 'RESOLVED').map(i => (
-                  <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-red-700 p-4 text-white">
-                    <p className="text-lg font-black">{nptName(i.category)}: stopped for {minutesOf(i)} min</p>
-                    <button type="button" onClick={() => { onResolveNpt(i.id, user.name, 'Line running again'); saved('stoppage ended.'); }} className="min-h-[44px] rounded-xl bg-white px-4 text-sm font-black text-red-800">Running again</button>
-                  </div>
-                ))}
-                <NptForm key={`${lineId}|${stoppages.length}`} floor={line.floor} manpower={setup ? setup.operatorsCount + setup.helpersCount + (setup.finishingStaffCount ?? 0) : 0}
-                  onSave={(category, people, minutes, note) => {
-                    onSaveNpt({
-                      floor: line.floor as PhysicalFloor, lineId, category, machineRef: '', description: note || nptName(category), reportedCause: '',
-                      impactLevel: people >= 20 ? 'FULL_LINE' : people >= 6 ? 'HIGH' : people >= 3 ? 'MEDIUM' : 'LOW',
-                      affectedManpower: people, reportedBy: user.name, isDemo: false
-                    }, minutes);
-                    saved(`${nptName(category)}${minutes ? `, ${minutes} min` : ', clock started'}.`);
-                  }} />
-                {stoppages.some(i => i.status === 'RESOLVED') && (
-                  <div className={card}>
-                    <p className={label}>NPT entered today</p>
-                    {stoppages.filter(i => i.status === 'RESOLVED').map(i => (
-                      <p key={i.id} className="flex justify-between border-t border-slate-200 py-2 text-sm font-bold"><span>{nptName(i.category)}</span><span>{minutesOf(i)} min, {i.affectedManpower} people</span></p>
+                {correcting && stoppages.some(i => i.id === correcting) ? (
+                  <NptForm key={correcting} floor={line.floor} manpower={crew} mechanics={mechanics} staff={staff} saved={stoppages.find(i => i.id === correcting)}
+                    onCancel={() => setCorrecting(null)}
+                    onSave={(draft, before) => { onCorrectNpt(correcting, before!, draft); setCorrecting(null); saved(`${nptName(draft.category)} corrected.`); }} />
+                ) : (
+                  <>
+                    {stoppages.filter(i => i.status !== 'RESOLVED').map(i => (
+                      <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-red-700 p-4 text-white">
+                        <div className="min-w-0">
+                          <p className="text-lg font-black">{nptName(i.category)}: stopped for {minutesOf(i)} min</p>
+                          <p className="text-sm font-bold">{[machineText(machineOf(i).type, machineOf(i).no), i.reportedCause].filter(Boolean).join(' · ')}</p>
+                        </div>
+                        <button type="button" onClick={() => onResolveNpt(i.id)} className="min-h-[44px] rounded-xl bg-white px-4 text-sm font-black text-red-800">Running again</button>
+                      </div>
                     ))}
-                  </div>
+                    <NptForm key={`${lineId}|${nptRound}`} floor={line.floor} manpower={crew} mechanics={mechanics} staff={staff}
+                      onSave={draft => { onSaveNpt(line.floor, lineId, draft); setNptRound(n => n + 1); saved(`${nptName(draft.category)}${draft.minutes ? `, ${draft.minutes} min` : ', clock started'}.`); }} />
+                    {stoppages.length > 0 && (
+                      <div className={card}>
+                        <p className={label}>NPT entered today</p>
+                        <ul className="divide-y divide-slate-200">{stoppages.map(i => <EnteredNpt key={i.id} incident={i} onCorrect={() => { setCorrecting(i.id); document.getElementById('qe-top')?.scrollIntoView({ block: 'start' }); }} />)}</ul>
+                      </div>
+                    )}
+                  </>
                 )}
                 {canUseEntryModule('TARGET', user.role, user.permissions) && <button type="button" onClick={onOpenTarget} className={`${chip(false)} w-full`}>Open Target Setting</button>}
               </div>

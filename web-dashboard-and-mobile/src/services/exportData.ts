@@ -1,8 +1,9 @@
 import { FloorManpowerRecord, IncidentRecord, LineTargetConfig, MonthlyTargetConfig, ProductionEntryRecord, QualityEntryRecord, WeeklyQualityRecord } from '../types';
-import { auditResultOf, floorMatches, hourLabelOfSlot, hourNoOfSlot, isFinishingUnit, lineDisplayName, nptName, qualityKindOf } from '../data/masterData';
+import { auditResultOf, floorMatches, hourLabelOfSlot, hourNoOfSlot, isFinishingUnit, lineDisplayName, qualityKindOf } from '../data/masterData';
 import { CalculationEngine, dhakaDate } from './calculationEngine';
 import { jobInHour, jobsOf, setupFromJobs } from './lineJobs';
 import { Cell, Sheet } from './excelFile';
+import { nptSheet } from './nptReport';
 
 export interface ExportRecords {
   productions: ProductionEntryRecord[];
@@ -123,14 +124,7 @@ export function exportSheets(all: ExportRecords, choice: ExportChoice): Sheet[] 
       columns: [DATE, ...plain('Floor', 'Line', 'Hour', 'Check'), wide('Operator', 24), wide('Operator ID', 14), wide('Process', 24), wide('Defect', 30), ...plain('Defects')],
       rows: qualities.flatMap(q => (q.defectiveOperators || []).map(o => [...checkOf(q), o.name, o.employeeId, o.process, o.defectType, o.defects]))
     },
-    {
-      name: 'NPT',
-      columns: [DATE, ...plain('Floor', 'Line'), wide('Cause', 24), ...plain('Machine'), wide('Description', 32), wide('Started', 18), wide('Ended', 18), ...plain('Minutes', 'People affected', 'Status'), wide('Reported by', 20), wide('Solved by', 20), wide('Solution', 32)],
-      rows: incidents.map(i => [
-        dhakaDate(i.startTimeMillis), i.floor, lineDisplayName(i.lineId), nptName(i.category), i.machineRef, [i.description, i.reportedCause].filter(Boolean).join(' / '), timeOf(i.startTimeMillis), timeOf(i.endTimeMillis),
-        Math.max(0, Math.round(((i.endTimeMillis || Date.now()) - i.startTimeMillis) / 60000)), i.affectedManpower, i.status, i.reportedBy, i.resolvedBy, i.resolutionNote
-      ])
-    }
+    nptSheet(incidents)
   ];
   if (lineId) return sheets;
 
