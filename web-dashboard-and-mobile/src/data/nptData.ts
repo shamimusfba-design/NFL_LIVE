@@ -1,5 +1,5 @@
 import type { IncidentCategory, IncidentRecord } from '../types';
-import { SEWING_MACHINES, isDepartmentFloor, nptName } from './masterData';
+import { isDepartmentFloor, nptName } from './masterData';
 
 /** The choices of an NPT entry: machine, reason and who answers for it. The types themselves are in masterData (nptCategoriesFor). */
 
@@ -9,40 +9,63 @@ export const OTHER_REASON = 'Other (write below)';
 
 // ---------- machines ----------
 
-const between = (from: string, to: string) => SEWING_MACHINES.slice(SEWING_MACHINES.indexOf(from), SEWING_MACHINES.indexOf(to) + 1);
-const SEWING_GROUPS: Array<{ group: string; machines: string[] }> = [
-  { group: 'Lockstitch and chainstitch', machines: between('SNLS — Single Needle Lockstitch', 'DNCS — Double Needle Chainstitch') },
-  { group: 'Overlock', machines: between('3T O/L — 3-Thread Overlock', '6T O/L — 6-Thread Overlock') },
-  { group: 'Flatlock', machines: between('Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Flatlock — Piping / Folder') },
-  { group: 'Kansai and feed of the arm', machines: between('FOTA — Feed of the Arm', 'Kansai — Elastic / Smocking') },
-  { group: 'Button, buttonhole, bartack', machines: between('Bartack Machine', 'Eyelet / Rivet Machine') },
-  { group: 'Special machines', machines: between('Zigzag Machine', 'Collar / Cuff Turning & Blocking') },
-  { group: 'Pressing, sealing, trimming', machines: between('Heat Seal / Fusing Machine', 'Spot Removing / Vacuum Table') }
+/** [name, the name it had before, for records that were saved with it] */
+type Machine = [name: string, before?: string];
+/** The main machines come first, under the names the floor uses. */
+const SEWING_GROUPS: Array<{ group: string; machines: Machine[] }> = [
+  { group: 'Main machines', machines: [
+    ['Single needle (SNLS)', 'SNLS — Single Needle Lockstitch'], ['Double needle (DNLS)', 'DNLS — Double Needle Lockstitch'],
+    ['Overlock, 4 thread', '4T O/L — 4-Thread Overlock'], ['Overlock, 3 thread', '3T O/L — 3-Thread Overlock'], ['Overlock, 5 thread', '5T O/L — 5-Thread Overlock'], ['Overlock, 6 thread', '6T O/L — 6-Thread Overlock'],
+    ['Flatlock, cylinder bed', 'Flatlock — Cylinder Bed (Top & Bottom Cover)'], ['Flatlock, flat bed', 'Flatlock — Flat Bed'],
+    ['Kansai', 'Kansai — Multi-Needle Chainstitch'], ['Buttonhole machine', 'Buttonhole Machine (Straight / Lockstitch)'], ['Button attach machine', 'Button Attach Machine'],
+    ['Bartack machine', 'Bartack Machine'], ['Snap button machine', 'Snap Button Machine (Auto / Manual)']
+  ] },
+  { group: 'Other sewing machines', machines: [
+    ['Flatlock with cutter', 'Flatlock — Left/Right Cutter'], ['Flatlock, piping / folder', 'Flatlock — Piping / Folder'], ['Kansai, elastic / smocking', 'Kansai — Elastic / Smocking'],
+    ['Feed of the arm', 'FOTA — Feed of the Arm'], ['Flatseamer (4 needle, 6 thread)'], ['Single needle with side cutter'],
+    ['Single needle chainstitch', 'SNCS — Single Needle Chainstitch'], ['Double needle chainstitch', 'DNCS — Double Needle Chainstitch'],
+    ['Zigzag machine', 'Zigzag Machine'], ['Blind stitch machine', 'Blind Stitch Machine'], ['Picot machine'],
+    ['Eyelet hole machine', 'Eyelet Buttonhole Machine'], ['Eyelet / rivet machine', 'Eyelet / Rivet Machine'], ['Rib cutter / bias binding machine', 'Rib Cutter / Bias Binding Machine'],
+    ['Piping / tape binding machine', 'Piping / Tape Binding Machine'], ['Elastic attach machine', 'Elastic Attaching Machine'], ['Pocket welt machine', 'Auto Pocket Welt Machine'],
+    ['Pocket setter / auto hemmer', 'Pocket Setter / Auto Hemmer'], ['Pattern tacker (programmable)', 'Pattern Tacker / Programmable'], ['Collar / cuff turning machine', 'Collar / Cuff Turning & Blocking']
+  ] },
+  { group: 'Pressing, sealing, trimming', machines: [
+    ['Heat seal / fusing machine', 'Heat Seal / Fusing Machine'], ['Ultrasonic / seam sealing machine', 'Ultrasonic Welding / Seam Sealing'], ['Thread trimming / suction machine', 'Thread Trimming / Suction Machine'],
+    ['Steam iron / pressing table', 'Steam Iron / Pressing Table'], ['Spot removing / vacuum table', 'Spot Removing / Vacuum Table']
+  ] }
 ];
+/** Machines without a stitch */
+const NOT_SEWING = SEWING_GROUPS[2].machines.map(([name]) => name);
 const FLOOR_MACHINES: Record<string, string[]> = {
-  Cutting: ['Fabric Spreading / Cutting Machine', 'Straight Knife Cutting Machine', 'Band Knife Cutting Machine', 'Auto Cutter', 'End Cutter', 'Heat Seal / Fusing Machine', 'Numbering Machine', 'Plotter'],
+  Cutting: ['Fabric Spreading / Cutting Machine', 'Straight Knife Cutting Machine', 'Band Knife Cutting Machine', 'Auto Cutter', 'End Cutter', 'Heat seal / fusing machine', 'Numbering Machine', 'Plotter'],
   Print: ['Auto Print Machine', 'Manual Print Table', 'Flash Dryer', 'Conveyor Dryer', 'Heat Press Machine', 'Exposure Machine', 'Ink Mixer'],
   Embroidery: ['Multi-Head Embroidery Machine', 'Single-Head Embroidery Machine', 'Laser Cutter', 'Backing / Trimming Machine']
 };
 
 /** The machines offered on a floor, in groups, with "Other" at the end. */
 export function machineGroupsFor(floor: string): Array<{ group: string; machines: string[] }> {
-  const own = isDepartmentFloor(floor) ? [{ group: floor, machines: FLOOR_MACHINES[floor] || [] }] : SEWING_GROUPS;
+  const own = isDepartmentFloor(floor) ? [{ group: floor, machines: FLOOR_MACHINES[floor] || [] }] : SEWING_GROUPS.map(g => ({ group: g.group, machines: g.machines.map(([name]) => name) }));
   return [...own, { group: 'Not in the list', machines: [OTHER_MACHINE] }];
 }
 
-const EVERY_MACHINE = [...SEWING_MACHINES, ...Object.values(FLOOR_MACHINES).flat()].filter(m => m !== OTHER_MACHINE).sort((a, b) => b.length - a.length);
+/** Every name a machine has or had, with the one it has now. The longest first: "Kansai" is also the start of another name. */
+const NAMES = [
+  ...SEWING_GROUPS.flatMap(g => g.machines.flatMap(([name, before]) => [[name, name], ...(before ? [[before, name]] : [])])),
+  ...Object.values(FLOOR_MACHINES).flat().map(name => [name, name])
+].sort((a, b) => b[0].length - a[0].length);
 /** Both in one text, the way the old Android app shows it */
 export const machineText = (type?: string, no?: string) => (type && no ? `${type} (${no})` : type || no || '');
 
-/** Type and number of a record. Older ones have both in one text. */
+/** Type and number of a record, the type under the name it has now. Older records have both in one text. */
 export function machineOf(i: Pick<IncidentRecord, 'machineType' | 'machineNo' | 'machineRef'>): { type: string; no: string } {
-  if (i.machineType || i.machineNo) return { type: i.machineType || '', no: i.machineNo || '' };
+  if (i.machineType || i.machineNo) return { type: NAMES.find(([any]) => any === i.machineType)?.[1] || i.machineType || '', no: i.machineNo || '' };
   const text = (i.machineRef || '').trim();
-  const type = EVERY_MACHINE.find(m => text.startsWith(m));
-  if (!type) return { type: text, no: '' };
-  return { type, no: text.slice(type.length).replace(/^\s*\(|\)\s*$/g, '').trim() };
+  const found = NAMES.find(([any]) => text.startsWith(any));
+  if (!found) return { type: text, no: '' };
+  return { type: found[1], no: text.slice(found[0].length).replace(/^\s*\(|\)\s*$/g, '').trim() };
 }
+/** What the pages show for the machine of a record */
+export const machineLabel = (i: Pick<IncidentRecord, 'machineType' | 'machineNo' | 'machineRef'>) => { const m = machineOf(i); return machineText(m.type, m.no); };
 
 /** A machine's own number, written the same way by everybody */
 export const cleanMachineNo = (raw: string) => raw.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09e6)).replace(/\s+/g, ' ').trim().replace(/^#\s*/, '').toUpperCase();
@@ -83,7 +106,7 @@ const REASONS: Record<string, string[]> = {
 };
 
 const sews = (floor: string, machine: string) =>
-  floor === 'Embroidery' ? /Embroidery/.test(machine) || !machine : !isDepartmentFloor(floor) && !SEWING_GROUPS[6].machines.includes(machine);
+  floor === 'Embroidery' ? /Embroidery/.test(machine) || !machine : !isDepartmentFloor(floor) && !NOT_SEWING.includes(machine);
 
 /** The reasons of a type. Those of a breakdown depend on the machine: a steam iron has no skip stitch. Empty for "Other". */
 export function reasonsFor(category: string, floor: string, machine = ''): string[] {
@@ -93,6 +116,12 @@ export function reasonsFor(category: string, floor: string, machine = ''): strin
     : REASONS[category];
   return own ? [...own, NOT_KNOWN, OTHER_REASON] : [];
 }
+
+/** What a mechanic did, chosen when the machine runs again */
+export const FIXES = [
+  'Needle changed', 'Thread tension set', 'Looper / hook timing set', 'Looper / hook changed', 'Bobbin case changed', 'Feed dog or presser foot set', 'Knife changed or sharpened', 'Folder / attachment set',
+  'Belt changed or tightened', 'Motor or control box repaired', 'Sensor or wire repaired', 'Air or steam line repaired', 'Cleaned and oiled', 'Reset and started again', 'Another part changed', 'Machine replaced'
+];
 
 /** The reason of a record as the reports count it */
 export const reasonOf = (i: Pick<IncidentRecord, 'reportedCause'>) => (i.reportedCause || '').trim() || 'Not given';

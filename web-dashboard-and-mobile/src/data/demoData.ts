@@ -66,14 +66,14 @@ const REPORTERS: Record<PhysicalFloor, string> = { 'Sew 1': 'Sumi Akter', 'Sew 2
 
 /** Breakdowns: machine, its usual problem, what was done, minutes of a usual repair */
 const BREAKS: Array<[machine: string, problem: string, solution: string, minutes: number]> = [
-  ['4T O/L — 4-Thread Overlock', 'Skip stitch', 'Needle changed, looper timing set', 9],
-  ['4T O/L — 4-Thread Overlock', 'Looper / hook / bobbin case damaged', 'Looper changed', 16],
-  ['Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Skip stitch', 'Looper timing set', 13],
-  ['Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Thread breakage', 'Tension and thread path corrected', 8],
-  ['SNLS — Single Needle Lockstitch', 'Needle breakage', 'Needle changed, hook timing set', 6],
-  ['SNLS — Single Needle Lockstitch', 'Belt / pulley problem', 'Belt changed', 10],
-  ['Kansai — Multi-Needle Chainstitch', 'Skip stitch', 'Needles changed', 15],
-  ['Button Attach Machine', 'Sensor / control panel error', 'Sensor cleaned', 12]
+  ['Overlock, 4 thread', 'Skip stitch', 'Needle changed, looper timing set', 9],
+  ['Overlock, 4 thread', 'Looper / hook / bobbin case damaged', 'Looper changed', 16],
+  ['Flatlock, cylinder bed', 'Skip stitch', 'Looper timing set', 13],
+  ['Flatlock, cylinder bed', 'Thread breakage', 'Tension and thread path corrected', 8],
+  ['Single needle (SNLS)', 'Needle breakage', 'Needle changed, hook timing set', 6],
+  ['Single needle (SNLS)', 'Belt / pulley problem', 'Belt changed', 10],
+  ['Kansai', 'Skip stitch', 'Needles changed', 15],
+  ['Button attach machine', 'Sensor / control panel error', 'Sensor cleaned', 12]
 ];
 /** The mechanics of each sewing floor, with how fast they are on overlock and flatlock */
 const MECHANICS: Record<string, Array<[name: string, overlock: number, flatlock: number]>> = {
@@ -89,8 +89,8 @@ function repairOf(category: IncidentCategory, floor: string, seed: string): Part
   const r = dice(`repair ${seed}`);
   const [machineType, reportedCause, resolutionNote, usual] = pick(r, BREAKS);
   const [mechanicName, overlock, flatlock] = pick(r, MECHANICS[floor]);
-  const speed = /O\/L/.test(machineType) ? overlock : /Flatlock/.test(machineType) ? flatlock : 1;
-  const machineNo = `${machineType.replace(/[^A-Z0-9]/g, '').slice(0, 3)}-${String(1 + Math.floor(r() * r() * 40)).padStart(3, '0')}`;
+  const speed = /Overlock/.test(machineType) ? overlock : /Flatlock/.test(machineType) ? flatlock : 1;
+  const machineNo = `${machineType.slice(0, 2).toUpperCase()}-${String(1 + Math.floor(r() * r() * 40)).padStart(3, '0')}`;
   const waited = Math.round(between(r, 1, 8));
   return { machineType, machineNo, machineRef: `${machineType} (${machineNo})`, reportedCause, description: 'Machine breakdown', resolutionNote, mechanicName, mechanicId: mechanicIdOf(mechanicName), waited, minutes: waited + Math.max(2, Math.round(usual * speed * between(r, 0.8, 1.25))) };
 }
@@ -98,11 +98,11 @@ const mechanicIdOf = (name: string) => String(900101 + PEOPLE.findIndex(p => p[0
 
 const STOPS: Record<'SEWING' | 'Cutting' | 'Print' | 'Embroidery', Array<[category: IncidentCategory, description: string, machine: string, solution: string]>> = {
   SEWING: [
-    ['MACHINE_BREAKDOWN', 'Overlock machine stopped, looper broken', '4T O/L — 4-Thread Overlock', 'Looper changed'],
+    ['MACHINE_BREAKDOWN', 'Overlock machine stopped, looper broken', 'Overlock, 4 thread', 'Looper changed'],
     ['INPUT_MATERIAL', 'Waiting for cut panels', '', 'Panels came from Cutting'],
     ['LINE_BALANCING', 'Two operators absent, work moved around', '', 'Two helpers given to the line'],
-    ['QUALITY_PROBLEM', 'Skip stitch at the neck, pieces held', 'Flatlock — Cylinder Bed (Top & Bottom Cover)', 'Needle and tension corrected'],
-    ['MACHINE_BREAKDOWN', 'Motor belt loose', 'SNLS — Single Needle Lockstitch', 'Belt changed']
+    ['QUALITY_PROBLEM', 'Skip stitch at the neck, pieces held', 'Flatlock, cylinder bed', 'Needle and tension corrected'],
+    ['MACHINE_BREAKDOWN', 'Motor belt loose', 'Single needle (SNLS)', 'Belt changed']
   ],
   Cutting: [['FABRIC_ISSUE', 'Fabric roll came late', '', 'Roll received'], ['MARKER_PATTERN', 'Marker not ready', '', 'Marker printed']],
   Print: [['CHANGEOVER', 'Colour change', '', 'New screens fitted'], ['DRYER_CURING', 'Dryer temperature low', 'Dryer', 'Heater reset']],

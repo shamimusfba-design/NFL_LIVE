@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import type { IncidentCategory, IncidentRecord } from '../types';
 import { lineDisplayName, nptCategoriesFor, nptName, unitWord } from '../data/masterData';
-import { NOT_KNOWN, NptDraft, OTHER_MACHINE, OTHER_REASON, RESPONSIBLES, cleanMachineNo, draftOf, isRepair, machineGroupsFor, reasonsFor, usualResponsible } from '../data/nptData';
+import { FIXES, NOT_KNOWN, NptDraft, OTHER_MACHINE, OTHER_REASON, RESPONSIBLES, cleanMachineNo, draftOf, isRepair, machineGroupsFor, reasonsFor, usualResponsible } from '../data/nptData';
 import { OperatorList, cleanId, idKey, personOf } from '../services/operatorList';
 import { dutyNames, nptDuties } from '../services/lineAlerts';
 
@@ -230,7 +230,8 @@ export const EndNptDialog: React.FC<{ incident: IncidentRecord; endedAt: number;
   const [machineNo, setMachineNo] = useState(start.machineNo);
   const [reason, setReason] = useState(start.reason);
   const [mechanic, setMechanic] = useState<Mechanic>(start.mechanicName ? { id: start.mechanicId, name: start.mechanicName } : me || { id: '', name: '' });
-  const [solution, setSolution] = useState('');
+  const [done, setDone] = useState('');
+  const [note, setNote] = useState('');
   const repair = isRepair(i.category);
   const minutes = Math.max(0, Math.round((endedAt - i.startTimeMillis) / 60000));
   // The mechanic who holds the phone is not in the list yet on the first repair.
@@ -243,7 +244,7 @@ export const EndNptDialog: React.FC<{ incident: IncidentRecord; endedAt: number;
   return (
     <div role="dialog" aria-modal="true" aria-label="Running again" className="fixed inset-0 z-[88] overflow-y-auto bg-slate-950/70 p-2 text-slate-900 sm:p-6">
       <form className="mx-auto max-w-xl space-y-3 rounded-2xl bg-slate-100 p-4 shadow-2xl"
-        onSubmit={e => { e.preventDefault(); onEnd({ reason, machineType: machineType === OTHER_MACHINE ? '' : machineType, machineNo: cleanMachineNo(machineNo), mechanic: { ...mechanic, name: mechanic.name.trim() }, solution: solution.trim() }); }}>
+        onSubmit={e => { e.preventDefault(); onEnd({ reason, machineType: machineType === OTHER_MACHINE ? '' : machineType, machineNo: cleanMachineNo(machineNo), mechanic: { ...mechanic, name: mechanic.name.trim() }, solution: [done, note.trim()].filter(Boolean).join('. ') }); }}>
         <div>
           <h2 className="text-xl font-black">{unitWord(i.floor)} {lineDisplayName(i.lineId).replace(/^(Table|Machine) /, '')} runs again</h2>
           <p className="text-base font-bold text-slate-700">{nptName(i.category)}, stopped for {minutes} min. The clock has stopped.</p>
@@ -252,9 +253,14 @@ export const EndNptDialog: React.FC<{ incident: IncidentRecord; endedAt: number;
           {repair && <MachineFields id="end" floor={i.floor} type={machineType} no={machineNo} onType={setMachineType} onNo={setMachineNo} />}
           <Reason id="end-reason" category={i.category} floor={i.floor} machine={machineType} value={reason} onChange={setReason} />
           {repair && <MechanicField id="end-mechanic" mechanics={choices} staff={staff} value={mechanic} onChange={setMechanic} />}
+          {repair && (
+            <Choice id="end-done" title="What was done (optional)" value={done} onChange={setDone} empty="Choose what was done">
+              {FIXES.map(f => <option key={f} value={f}>{f}</option>)}
+            </Choice>
+          )}
           <div>
-            <label htmlFor="end-solution" className={label}>What was done (optional)</label>
-            <textarea id="end-solution" rows={2} maxLength={400} value={solution} onChange={e => setSolution(e.target.value)} className={`${field} h-auto py-2`} />
+            <label htmlFor="end-note" className={label}>{repair ? 'Note (optional)' : 'What was done (optional)'}</label>
+            <textarea id="end-note" rows={2} maxLength={400} value={note} onChange={e => setNote(e.target.value)} className={`${field} h-auto py-2`} />
           </div>
         </div>
         <div className="flex gap-2">

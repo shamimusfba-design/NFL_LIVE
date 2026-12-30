@@ -1,3 +1,5 @@
+import { operatorProcesses } from '../data/processData';
+import { ProcessChoice } from './ProcessChoice';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { OperatorList, isUnknownId, personOf, withId, asInList } from '../services/operatorList';
 import { OperatorDraft, operatorDrafts, problemWithOperators, toOperators } from '../services/defectOperators';
@@ -116,6 +118,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
   // The hour is chosen by number (1st hr, 2nd hr...). The stored slot of each line is worked out from it.
   const [formHourNo, setFormHourNo] = useState(1);
   // The item / style of a line comes from today's Target Setting. Nothing is chosen from a made-up list.
+  const processes = useMemo(() => operatorProcesses([...[...staff.values()].map(p => p.process), ...qualities.flatMap(q => (q.defectiveOperators || []).map(o => o.process))]), [staff, qualities]);
   const latestOperators = () => qualities.filter(q => q.lineId === formLine).sort((a, b) => b.timestamp - a.timestamp).flatMap(q => q.defectiveOperators || []);
   const styleOf = (lineId: string): string =>
     targets.find(t => t.lineId === lineId && t.date === formDate && (readOnlyDemo || !t.isDemo))?.styleNumber || '';
@@ -1406,7 +1409,7 @@ export const EntryForms: React.FC<EntryFormsProps> = ({
                           {known ? <output className={`${field} block break-words !border-emerald-700 !bg-emerald-50 !text-emerald-900`}>{known.name}</output>
                             : <input type="text" value={o.name} onChange={e => change({ name: e.target.value })} className={field} />}</label>
                         <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Process</span>
-                          <input type="text" value={o.process} onChange={e => change({ process: e.target.value })} className={field} /></label>
+                          <ProcessChoice name="Process" empty="Choose" value={o.process} onChange={v => change({ process: v })} own={processes} className={field} /></label>
                         <label><span className="mb-0.5 block text-[11px] font-bold text-slate-600">Defects</span>
                           <input type="number" min={1} value={o.defects} onChange={e => change({ defects: e.target.value })} className={field} /></label>
                         <button type="button" aria-label="Remove operator" onClick={() => setBadOperators(prev => prev.filter((_, k) => k !== i))} className="rounded bg-slate-200 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-300">✕</button>

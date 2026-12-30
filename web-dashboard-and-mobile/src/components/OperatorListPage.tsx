@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { ownProcesses } from '../data/processData';
+import { ProcessChoice } from './ProcessChoice';
 import { downloadFile, EXCEL_TYPE, excelFile } from '../services/excelFile';
 import { FileReading, Operator, OperatorList, cleanId, idKey, listOf, mergeFile, peopleFromSheets, personOf } from '../services/operatorList';
 import { CannotRead, readTable } from '../services/readTable';
@@ -34,6 +36,7 @@ export const OperatorListPage: React.FC<OperatorListPageProps> = ({ list, troubl
   const [search, setSearch] = useState('');
 
   const people = useMemo(() => [...(list || new Map<string, Operator>()).values()].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })), [list]);
+  const processes = useMemo(() => ownProcesses(['Mechanic', ...people.map(p => p.process)]), [people]);
   const wanted = search.trim().toLowerCase();
   const found = useMemo(() => {
     const id = idKey(wanted).toLowerCase();
@@ -174,7 +177,7 @@ export const OperatorListPage: React.FC<OperatorListPageProps> = ({ list, troubl
                   </div>
                   <div>
                     <label htmlFor="op-process" className={label}>Process (optional)</label>
-                    <input id="op-process" autoComplete="off" maxLength={80} value={person.process} onChange={e => setPerson(p => ({ ...p, process: e.target.value }))} className={input} />
+                    <ProcessChoice id="op-process" name="Process (optional)" empty="Choose the process" value={person.process} onChange={v => setPerson(p => ({ ...p, process: v }))} own={processes} className={input} />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button type="submit" disabled={busy || !person.id || !person.name.trim() || Boolean(sameAsKnown)} className={mainButton}>{known ? 'Save correction' : 'Add to the list'}</button>

@@ -1,3 +1,4 @@
+import { machineLabel } from '../data/nptData';
 import React, { useMemo, useState } from 'react';
 import {
   FloorId,
@@ -283,7 +284,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           i.floor,
           i.lineId,
           i.category,
-          i.machineRef ?? '',
+          machineLabel(i),
           i.description,
           i.reportedCause ?? '',
           i.impactLevel,

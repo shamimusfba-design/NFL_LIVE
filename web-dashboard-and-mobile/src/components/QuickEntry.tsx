@@ -8,6 +8,8 @@ import {
   HourOption, QualityKind, STANDARD_DEFECT_TYPES, aqlAcceptNumber, getBangladeshTodayIso, hourNoOfSlot, hourOptionsForLine,
   isDepartmentFloor, isFinishingUnit, leastHours, lineDisplayName, lineShiftType, normalHours, nptName, qualityKindOf, SEWING_FLOORS
 } from '../data/masterData';
+import { operatorProcesses } from '../data/processData';
+import { ProcessChoice } from './ProcessChoice';
 import { NptDraft, machineOf, machineText } from '../data/nptData';
 import { Mechanic, NptForm } from './NptForm';
 import { EnteredNpt } from './NptPage';
@@ -250,6 +252,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
     // An entry from before the IDs is not offered beside the same person with an ID.
     return all.filter(o => o.employeeId || !all.some(x => x.employeeId && nameKey(x) === nameKey(o)));
   }, [operators]);
+  const processes = useMemo(() => operatorProcesses([...[...staff.values()].map(p => p.process), ...operators.map(o => o.process)]), [staff, operators]);
   const numbersOnly = useMemo(() => [...staff.keys()].every(id => /^\d+$/.test(id)), [staff]);
   const choose = (type: string, who: DefectiveOperatorItem) => {
     setProblem(null);
@@ -320,7 +323,7 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
         )}
         {!withIds && nameBox('col-span-3 sm:col-span-1')}
         {unknown && <p role="status" className="col-span-3 text-sm font-bold text-amber-900 sm:order-last sm:col-span-5">ID {p.employeeId} is not in the operator list. Check it, or type the name. The entry can be saved without the name.</p>}
-        <input list="qe-processes" aria-label={`Process${at}`} placeholder="Process" value={p.process} onChange={e => setPerson(i, 'process', e.target.value)} className={textInput} />
+        <ProcessChoice name={`Process${at}`} value={p.process} onChange={v => setPerson(i, 'process', v)} own={processes} className={textInput} />
         <input inputMode="numeric" aria-label={`Quantity${at}`} placeholder={left > 0 ? String(left) : 'Qty'} value={p.defects} onChange={e => setPerson(i, 'defects', e.target.value.replace(/\D/g, ''))} className={`${textInput} px-1 text-center`} />
         <button type="button" aria-label={`Remove operator${at}`} onClick={() => setPeople(prev => prev.filter((_, n) => n !== i))} className="h-12 rounded-xl bg-slate-200 text-lg font-black text-slate-800">✕</button>
       </div>
@@ -427,7 +430,6 @@ const QualityForm: React.FC<QualityFormProps> = ({ view, kind, saved, output, de
             )}
           </div>
           <datalist id="qe-names">{Array.from(new Set(recent.map(o => o.name))).map(n => <option key={n} value={n} />)}</datalist>
-          <datalist id="qe-processes">{Array.from(new Set(recent.flatMap(o => o.process || []))).map(n => <option key={n} value={n} />)}</datalist>
         </div>
       )}
 
