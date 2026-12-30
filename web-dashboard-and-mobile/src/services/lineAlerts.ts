@@ -1,10 +1,12 @@
 import type { AlertComment, IncidentRecord, QualityEntryRecord, UserAccount } from '../types';
 import { auditResultOf, hourLabelOfSlot, hourNoOfSlot, nptName, qualityKindOf } from '../data/masterData';
+import { isRepair, machineOf, machineText } from '../data/nptData';
 
 /**
  * Who is told about a line's problem, when, and with or without the alarm.
  * People of a floor hear of their own floor at once. Central people see every floor in their list at once,
  * and hear the alarm when nobody takes it or when it is serious.
+ * The alarm of a stopped line goes on until somebody takes it, or until the person turns the sound off on that device.
  */
 
 /** What a person answers for. One person can have more than one. */
@@ -25,7 +27,7 @@ export const DUTY_NAMES: Record<Duty, string> = {
 export const ALERT_PCT = 10;
 /** A DHU from fewer pieces than this says too little to disturb anybody */
 export const ALERT_MIN_CHECKED = 20;
-/** Minutes without "I am on it" until the alarm sounds a second and last time, and the heads hear it for a stoppage */
+/** Minutes without "I am on it" until the alarm starts again where it was turned off, and the heads hear it for a stoppage */
 export const REMIND_AFTER_MIN = 10;
 /** Minutes a line stands still until Management hears of it */
 export const MANAGEMENT_AFTER_MIN = 30;
@@ -45,6 +47,10 @@ export interface LineAlert {
   detail: string;
   reportedBy: string;
   takenBy: string | null;
+  /** A mechanic comes for it. `mechanic` is the one who has arrived, `arrivedAt` when. */
+  repair?: boolean;
+  mechanic?: string | null;
+  arrivedAt?: number | null;
   tells: Partial<Record<Duty, Told>>;
 }
 
@@ -64,9 +70,10 @@ const NPT_DUTY: Record<string, Duty> = {
 };
 
 /** Who is told of a stoppage at once: the floor's production people and IE always, Maintenance or Quality by its cause. */
-export function nptDuties(category: string): Duty[] {
-  const duty = NPT_DUTY[category];
-  return duty ? [duty, 'PRODUCTION', 'IE'] : ['PRODUCTION', 'IE'];
+export function nptDuties(category: string, responsible = ''): Duty[] {
+  // IE can name another department than the type usually has. That one is told as well.
+  const named: Duty | undefined = /^(Maintenance|Utility)/.test(responsible) ? 'MAINTENANCE' : responsible === 'Quality' ? 'QUALITY' : undefined;
+  return Array.from(new Set([NPT_DUTY[category], named, 'PRODUCTION', 'IE'].filter((d): d is Duty => Boolean(d))));
 }
 
 export const dutyNames = (duties: Duty[]) => duties.map(d => DUTY_NAMES[d]).join(', ');
@@ -156,15 +163,19 @@ const nptAlert = (i: IncidentRecord): LineAlert => ({
   floor: i.floor,
   at: i.startTimeMillis,
   title: nptName(i.category),
-  detail: [i.description !== nptName(i.category) ? i.description : '', i.machineRef, `${i.affectedManpower} people`].filter(Boolean).join(' · '),
+  detail: [machineText(machineOf(i).type, machineOf(i).no), i.reportedCause, i.description !== nptName(i.category) ? i.description : '', `${i.affectedManpower} ${i.affectedManpower === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · '),
   reportedBy: i.reportedBy,
   takenBy: i.status === 'ACKNOWLEDGED' ? i.acknowledgedBy || 'Someone' : null,
+  repair: isRepair(i.category),
+  mechanic: i.repairStartMillis ? i.mechanicName || null : null,
+  arrivedAt: i.repairStartMillis || null,
   tells: {
     MANAGEMENT: { after: MANAGEMENT_AFTER_MIN, alarm: MANAGEMENT_AFTER_MIN },
     HEAD_PRODUCTION: { after: 0, alarm: REMIND_AFTER_MIN },
     HEAD_IE: { after: 0, alarm: REMIND_AFTER_MIN },
-    HEAD_QUALITY: NPT_DUTY[i.category] === 'QUALITY' ? { after: 0, alarm: REMIND_AFTER_MIN } : listed,
-    ...Object.fromEntries(nptDuties(i.category).map(d => [d, heard]))
+    // The factory's quality manager is called to a quality problem at once, like the floor's own people.
+    HEAD_QUALITY: nptDuties(i.category, i.responsible).includes('QUALITY') ? heard : listed,
+    ...Object.fromEntries(nptDuties(i.category, i.responsible).map(d => [d, heard]))
   }
 });
 
