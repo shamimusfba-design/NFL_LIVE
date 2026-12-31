@@ -77,7 +77,6 @@ import { OperatorList } from './services/operatorList';
 import { OperatorListPage } from './components/OperatorListPage';
 import { MobileDashboard } from './components/MobileDashboard';
 import { TvDesktopDashboard, shownPage } from './components/TvDesktopDashboard';
-import { LineStation } from './services/lineTvStats';
 import { LineTv, LineTvMode, LineTvPicker, LineTvSlide } from './components/LineTv';
 import { IncidentManager } from './components/IncidentManager';
 import { EntryForms } from './components/EntryForms';
@@ -135,15 +134,14 @@ const recentOnly = <T extends { date: string }>(list: T[]): T[] => {
   return list.filter(r => r.date >= from);
 };
 
-/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality&slide=30&at=inline */
-function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSec: LineTvSlide; station: LineStation } {
+/** The line this TV belongs to and its mode, kept in the address: ?line=K1&show=quality&slide=30 */
+function readLineTvAddress(): { lineId: string | null; mode: LineTvMode; slideSec: LineTvSlide } {
   const q = new URLSearchParams(window.location.search);
   const mode = (q.get('show') || '').toUpperCase();
   return {
     lineId: q.get('line')?.trim().toUpperCase() || null,
     mode: mode === 'PRODUCTION' || mode === 'QUALITY' ? mode : 'BOTH',
-    slideSec: q.get('slide') === 'off' ? 0 : q.get('slide') === '60' ? 60 : 30,
-    station: q.get('at') === 'inline' ? 'INLINE' : q.get('at') === 'audit' ? 'AUDIT' : 'END'
+    slideSec: q.get('slide') === 'off' ? 0 : q.get('slide') === '60' ? 60 : 30
   };
 }
 
@@ -203,7 +201,6 @@ export default function App() {
     if (lineTv.lineId) {
       url.searchParams.set('line', lineTv.lineId);
       url.searchParams.set('show', lineTv.mode.toLowerCase());
-      url.searchParams.set('at', lineTv.station.toLowerCase());
       url.searchParams.set('slide', lineTv.slideSec ? String(lineTv.slideSec) : 'off');
     } else if (url.searchParams.has('line')) {
       url.searchParams.delete('line');
@@ -1512,8 +1509,6 @@ export default function App() {
           mode={lineTv.mode}
           slideSec={lineTv.slideSec}
           onViewChange={(mode, slideSec) => setLineTv(prev => ({ ...prev, mode, slideSec }))}
-          station={lineTv.station}
-          onStationChange={station => setLineTv(prev => ({ ...prev, station }))}
           onToggleTheme={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
           onChangeLine={() => setShowLinePicker(true)}
           onStep={by => {
