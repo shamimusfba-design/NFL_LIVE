@@ -77,6 +77,8 @@ export function useErpFrame(now: {
   /** Leaves a page that covers everything, such as a line's TV, so that the menu is there again. */
   leaveFullPage: () => void;
   onTheme: (theme: 'light' | 'dark') => void;
+  /** Where the ERP wants to hear of the entries (erpFeed.ts). */
+  onFeed: (link: { url: string; key: string }) => void;
 }): void {
   const latest = useRef(now);
   latest.current = now;
@@ -106,6 +108,7 @@ export function useErpFrame(now: {
       if (e.source !== window.parent || !ERP_ORIGINS.includes(e.origin) || !e.data || typeof e.data !== 'object') return;
       if (e.data.erp === 'open' && typeof e.data.id === 'string') { window.clearTimeout(waiting); choose(e.data.id, 20); }
       if (e.data.erp === 'theme' && (e.data.theme === 'light' || e.data.theme === 'dark')) latest.current.onTheme(e.data.theme);
+      if (e.data.erp === 'feed') latest.current.onFeed({ url: String(e.data.url), key: String(e.data.key) });
     };
     window.addEventListener('message', onMessage);
     return () => { window.clearTimeout(waiting); window.removeEventListener('message', onMessage); };

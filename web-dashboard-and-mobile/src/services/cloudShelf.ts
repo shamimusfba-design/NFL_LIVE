@@ -11,6 +11,7 @@ import {
   where
 } from 'firebase/firestore';
 import { CloudReport, isLimitError } from './cloudWatch';
+import { heardFromCloud } from './erpFeed';
 
 /**
  * Records already read stay on this device, so that each one is paid for once and not at every opening.
@@ -145,6 +146,7 @@ export function follow<T extends { id: string; date?: string }>(db: Firestore, w
     if (known.length > 0) what.onRecords(known);
 
     const take = (docs: QueryDocumentSnapshot[]) => {
+      heardFromCloud(what.name, docs);
       const fresh: T[] = [];
       const gone: string[] = [];
       docs.forEach(d => {
