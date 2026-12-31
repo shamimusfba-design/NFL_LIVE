@@ -58,6 +58,7 @@ import {
   fetchPastDays,
   fetchIncidentsBetween,
   pushLineMasterToCloud,
+  saveErpLink,
   softDeleteCloudRecord,
   canonicalProdDocId,
   canonicalQaDocId,
@@ -1456,7 +1457,8 @@ export default function App() {
     ready: !authChecking,
     userName: currentUser?.name,
     leaveFullPage: () => setLineTv(prev => ({ ...prev, lineId: null })),
-    onTheme: setTheme
+    onTheme: setTheme,
+    onFeed: link => { if (currentUser?.role === 'ADMIN') void saveErpLink(link, lineList); }
   });
 
   if (authChecking) {

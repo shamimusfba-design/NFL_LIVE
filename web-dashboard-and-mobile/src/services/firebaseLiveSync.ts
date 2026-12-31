@@ -60,6 +60,7 @@ import { jobsOf, sameJob } from './lineJobs';
 import { needsAlert } from './lineAlerts';
 import { LARGEST_LIST, OperatorList, listFromText, listToText } from './operatorList';
 import { DEMO_MODE } from './demoMode';
+import { ErpLink, FedCollection, erpLink, heardFromCloud, isErpLink, sendToErp, setErpLink } from './erpFeed';
 import { normalizeHourSlot24h } from '../data/masterData';
 import { formatUserDesignation } from '../data/designations';
 
@@ -1175,11 +1176,14 @@ function followIncidents(db: Firestore, onList: (list: IncidentRecord[]) => void
     const now = Date.now();
     const shelf = (await readFromDevice<{ list: IncidentRecord[]; cursor: number; fullAt: number }>('incidents')) || { list: [], cursor: 0, fullAt: 0 };
     const all = new Map(shelf.list.filter(i => i.startTimeMillis > now - TWO_DAYS).map(i => [i.id, i]));
-    const put = (docs: QueryDocumentSnapshot[]) => docs.forEach(d => {
-      const i = incidentFromDoc(d);
-      if (i) all.set(i.id, i);
-      else all.delete(String(d.data().id || d.id));
-    });
+    const put = (docs: QueryDocumentSnapshot[]) => {
+      heardFromCloud('factory_alerts', docs);
+      docs.forEach(d => {
+        const i = incidentFromDoc(d);
+        if (i) all.set(i.id, i);
+        else all.delete(String(d.data().id || d.id));
+      });
+    };
     const keep = (heardAt: number) => {
       onList([...all.values()]);
       shelf.cursor = Math.max(shelf.cursor, heardAt);
@@ -1315,6 +1319,7 @@ function listenToBasics(db: Firestore, callbacks: LiveCloudCallbacks, quiet: Clo
       snap => {
         if (snap.exists()) {
           const data = snap.data();
+          setErpLink(data?.erp);
           if (Array.isArray(data?.lines) && callbacks.onLineMasterUpdated) {
             callbacks.onLineMasterUpdated(data.lines as LineMasterItem[]);
           }
@@ -1552,27 +1557,25 @@ export async function pushProductionToCloud(entry: ProductionEntryRecord): Promi
   try {
     const normSlot = normalizeHourSlot24h(entry.hourSlot);
     const docId = canonicalProdDocId(entry);
-    await setDoc(
-      doc(db, 'production_entries', docId),
-      {
-        id: entry.id,
-        submissionId: entry.submissionId,
-        lineId: entry.lineId,
-        floor: entry.floor,
-        date: entry.date,
-        hourSlot: normSlot,
-        styleNumber: entry.styleNumber,
-        outputQty: entry.outputQty,
-        ...(entry.jobNo ? { jobNo: entry.jobNo, styleNo: entry.styleNo || '' } : {}),
-        remarks: entry.remarks || '',
-        timestamp: entry.timestamp,
-        revision: entry.revision,
-        modifiedBy: entry.reportedBy,
-        isConfirmedZero: entry.isConfirmedZero,
-        isDeleted: false
-      },
-      { merge: true }
-    );
+    const record = {
+      id: entry.id,
+      submissionId: entry.submissionId,
+      lineId: entry.lineId,
+      floor: entry.floor,
+      date: entry.date,
+      hourSlot: normSlot,
+      styleNumber: entry.styleNumber,
+      outputQty: entry.outputQty,
+      ...(entry.jobNo ? { jobNo: entry.jobNo, styleNo: entry.styleNo || '' } : {}),
+      remarks: entry.remarks || '',
+      timestamp: entry.timestamp,
+      revision: entry.revision,
+      modifiedBy: entry.reportedBy,
+      isConfirmedZero: entry.isConfirmedZero,
+      isDeleted: false
+    };
+    await setDoc(doc(db, 'production_entries', docId), record, { merge: true });
+    void sendToErp([{ collection: 'production_entries', id: docId, data: record }]);
     return true;
   } catch (e) {
     console.warn('pushProductionToCloud error:', e);
@@ -1598,39 +1601,37 @@ export async function pushQualityToCloud(entry: QualityEntryRecord): Promise<boo
       totalDefects: entry.totalDefects,
       ...(entry.defectiveOperators ? { defectiveOperators: entry.defectiveOperators } : {})
     };
-    await setDoc(
-      doc(db, 'quality_entries', docId),
-      {
-        id: entry.id,
-        submissionId: entry.submissionId,
-        lineId: entry.lineId,
-        floor: entry.floor,
-        date: entry.date,
-        // The Android app adds up every record it reads and keeps one record per line, date and hour. So an in-line
-        // check keeps its hour and counts in its own field: the shared counts stay 0, and the shared hour is a text
-        // without a dash, which Android does not read as that hour. Otherwise it would replace the end-line record.
-        hourSlot: inline ? `In line ${normSlot.replace(' - ', ' to ')}` : normSlot,
-        styleNumber: entry.styleNumber,
-        ...(inline
-          ? { inline: { ...counts, hourSlot: normSlot }, checkedGarments: 0, defectiveGarments: 0, defects: [], totalDefects: 0 }
-          : counts),
-        defectSent: entry.defectSent || 0,
-        defectReceived: entry.defectReceived || 0,
-        spotSent: entry.spotSent || 0,
-        spotReceived: entry.spotReceived || 0,
-        remarks: entry.remarks || '',
-        timestamp: entry.timestamp,
-        revision: entry.revision,
-        modifiedBy: entry.reportedBy,
-        isConfirmedZero: entry.isConfirmedZero,
-        entryType: entry.entryType || 'DHU',
-        ...(entry.auditResult ? { auditResult: entry.auditResult } : {}),
-        ...(entry.lotSize ? { lotSize: entry.lotSize } : {}),
-        needsAlert: needsAlert(entry),
-        isDeleted: false
-      },
-      { merge: true }
-    );
+    const record = {
+      id: entry.id,
+      submissionId: entry.submissionId,
+      lineId: entry.lineId,
+      floor: entry.floor,
+      date: entry.date,
+      // The Android app adds up every record it reads and keeps one record per line, date and hour. So an in-line
+      // check keeps its hour and counts in its own field: the shared counts stay 0, and the shared hour is a text
+      // without a dash, which Android does not read as that hour. Otherwise it would replace the end-line record.
+      hourSlot: inline ? `In line ${normSlot.replace(' - ', ' to ')}` : normSlot,
+      styleNumber: entry.styleNumber,
+      ...(inline
+        ? { inline: { ...counts, hourSlot: normSlot }, checkedGarments: 0, defectiveGarments: 0, defects: [], totalDefects: 0 }
+        : counts),
+      defectSent: entry.defectSent || 0,
+      defectReceived: entry.defectReceived || 0,
+      spotSent: entry.spotSent || 0,
+      spotReceived: entry.spotReceived || 0,
+      remarks: entry.remarks || '',
+      timestamp: entry.timestamp,
+      revision: entry.revision,
+      modifiedBy: entry.reportedBy,
+      isConfirmedZero: entry.isConfirmedZero,
+      entryType: entry.entryType || 'DHU',
+      ...(entry.auditResult ? { auditResult: entry.auditResult } : {}),
+      ...(entry.lotSize ? { lotSize: entry.lotSize } : {}),
+      needsAlert: needsAlert(entry),
+      isDeleted: false
+    };
+    await setDoc(doc(db, 'quality_entries', docId), record, { merge: true });
+    void sendToErp([{ collection: 'quality_entries', id: docId, data: record }]);
     return true;
   } catch (e) {
     console.warn('pushQualityToCloud error:', e);
@@ -1826,6 +1827,34 @@ export async function pushLineMasterToCloud(lines: LineMasterItem[]): Promise<bo
   }
 }
 
+/**
+ * The ERP has told an Admin where it wants the entries. It is kept beside the line list, which every phone follows already. What was entered
+ * today before that follows at once.
+ */
+export async function saveErpLink(link: ErpLink, lines: LineMasterItem[]): Promise<void> {
+  const db = getDb();
+  if (!db || !isErpLink(link)) return;
+  try {
+    const ref = doc(db, 'app_settings', 'line_master');
+    const saved = await getDocFromServer(ref);
+    const old = saved.data()?.erp;
+    if (old?.url === link.url && old?.key === link.key) return;
+    if (!saved.exists() && !(await pushLineMasterToCloud(lines))) return;
+    await setDoc(ref, { erp: { url: link.url, key: link.key } }, { merge: true });
+    setErpLink(link);
+    const today = bangladeshIsoDaysAgo(0);
+    const midnight = Date.parse(`${today}T00:00:00+06:00`);
+    const names: FedCollection[] = ['daily_setups', 'production_entries', 'quality_entries', 'factory_alerts'];
+    for (const name of names) {
+      const records = collection(db, name);
+      const all = await getDocsFromServer(name === 'factory_alerts' ? query(records, where('startTimeMillis', '>=', midnight)) : query(records, where('date', '==', today)));
+      await sendToErp(all.docs.map(d => ({ collection: name, id: d.id, data: d.data() })));
+    }
+  } catch (e) {
+    console.warn('saveErpLink error:', e);
+  }
+}
+
 export async function softDeleteCloudRecord(
   collectionName: 'production_entries' | 'quality_entries',
   docId: string,
@@ -1836,16 +1865,18 @@ export async function softDeleteCloudRecord(
   const db = getDb();
   if (!db) return false;
   try {
+    const timestamp = Date.now();
     await setDoc(
       doc(db, collectionName, docId),
       {
         isDeleted: true,
         deletedBy,
         deleteReason,
-        timestamp: Date.now()
+        timestamp
       },
       { merge: true }
     );
+    void sendToErp([{ collection: collectionName, id: docId, data: { isDeleted: true, timestamp } }]);
     return true;
   } catch (e) {
     console.warn('softDeleteCloudRecord error:', e);
@@ -1889,6 +1920,8 @@ export async function pushIncidentToCloud(inc: IncidentRecord, changed?: Array<k
     };
     const wanted = changed && ['id', 'floor', 'lineId', ...changed.map(k => (k === 'machineRef' ? 'machineNumber' : k))];
     await setDoc(doc(db, 'factory_alerts', inc.id), wanted ? Object.fromEntries(wanted.filter(k => k in all).map(k => [k, all[k]])) : all, { merge: true });
+    // Another phone may have saved the other fields, so the whole record is read.
+    if (erpLink()) void getDoc(doc(db, 'factory_alerts', inc.id)).then(d => sendToErp([{ collection: 'factory_alerts', id: inc.id, data: d.data() || all }])).catch(() => {});
     return true;
   } catch (e) {
     console.warn('pushIncidentToCloud error:', e);
@@ -1973,42 +2006,40 @@ export async function pushSetupToCloud(setup: LineTargetConfig): Promise<boolean
   if (!db) return false;
   try {
     const docId = canonicalSetupDocId(setup);
-    await setDoc(
-      doc(db, 'daily_setups', docId),
-      {
-        id: docId,
-        lineId: setup.lineId,
-        floor: setup.floor,
-        date: setup.date,
-        styleNumber: setup.styleNumber,
-        itemName: setup.styleNumber,
-        targetDailyPcs: setup.dailyTargetPcs,
-        targetHourlyPcs: setup.hourlyTargetPcs,
-        targetEfficiencyPct: setup.targetEfficiencyPct ?? 75.0,
-        smv: setup.smv,
-        operatorsCount: setup.operatorsCount,
-        machinesCount: setup.machinesCount,
-        helpersCount: setup.helpersCount,
-        finishingStaffCount: setup.finishingStaffCount ?? 0,
-        workingMinutesPerHour: 60,
-        includeHelpersInEfficiency: true,
-        workingHoursSoFar: setup.workingHoursSoFar,
-        totalShiftHours: setup.totalShiftHours,
-        ...(setup.jobNo !== undefined
-          ? {
-              jobNo: setup.jobNo,
-              styleNo: setup.styleNo || '',
-              orderQty: setup.orderQty || 0,
-              inputQty: setup.inputQty || 0,
-              earlierOutputQty: setup.earlierOutputQty || 0
-            }
-          : {}),
-        ...(setup.jobs ? { jobs: setup.jobs } : {}),
-        ...(setup.nextJob !== undefined ? { nextJob: setup.nextJob } : {}),
-        snapshotTimestamp: Date.now()
-      },
-      { merge: true }
-    );
+    const record = {
+      id: docId,
+      lineId: setup.lineId,
+      floor: setup.floor,
+      date: setup.date,
+      styleNumber: setup.styleNumber,
+      itemName: setup.styleNumber,
+      targetDailyPcs: setup.dailyTargetPcs,
+      targetHourlyPcs: setup.hourlyTargetPcs,
+      targetEfficiencyPct: setup.targetEfficiencyPct ?? 75.0,
+      smv: setup.smv,
+      operatorsCount: setup.operatorsCount,
+      machinesCount: setup.machinesCount,
+      helpersCount: setup.helpersCount,
+      finishingStaffCount: setup.finishingStaffCount ?? 0,
+      workingMinutesPerHour: 60,
+      includeHelpersInEfficiency: true,
+      workingHoursSoFar: setup.workingHoursSoFar,
+      totalShiftHours: setup.totalShiftHours,
+      ...(setup.jobNo !== undefined
+        ? {
+            jobNo: setup.jobNo,
+            styleNo: setup.styleNo || '',
+            orderQty: setup.orderQty || 0,
+            inputQty: setup.inputQty || 0,
+            earlierOutputQty: setup.earlierOutputQty || 0
+          }
+        : {}),
+      ...(setup.jobs ? { jobs: setup.jobs } : {}),
+      ...(setup.nextJob !== undefined ? { nextJob: setup.nextJob } : {}),
+      snapshotTimestamp: Date.now()
+    };
+    await setDoc(doc(db, 'daily_setups', docId), record, { merge: true });
+    void sendToErp([{ collection: 'daily_setups', id: docId, data: record }]);
     return true;
   } catch (e) {
     console.warn('pushSetupToCloud error:', e);
@@ -2067,6 +2098,9 @@ export async function purgeAllOperationalCloudRecords(): Promise<number> {
         const batch = writeBatch(db);
         chunk.forEach(d => batch.delete(d.ref));
         await batch.commit();
+        if (colName !== 'weekly_quality') {
+          await sendToErp(chunk.map(d => ({ collection: colName as FedCollection, id: d.id, data: { ...d.data(), isDeleted: true, timestamp: Date.now(), snapshotTimestamp: Date.now() } })));
+        }
         totalDeleted += chunk.length;
       }
     } catch (e) {
