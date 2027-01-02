@@ -4,8 +4,10 @@ One Node.js program: it gives out the web app, checks sign-ins, keeps the record
 No daily limit and no monthly fee to Firebase.
 
 ## What the server needs
-- Windows or Linux, switched on day and night, with a UPS. 2 CPU cores, 4 GB memory and 20 GB of free disk are plenty.
-- [Node.js](https://nodejs.org) 22.16 or newer (LTS) and Git.
+- Windows or Linux, switched on day and night, with a UPS. 2 CPU cores and 4 GB memory are enough: with 456,000 made-up records (1,250 a day for a year)
+  and 100 open pages it used 0.6 GB of memory, and a saved entry was on all pages within 23 ms.
+- Disk: that year is 0.4 GB, but 60 daily copies of it are 23 GB. 100 GB for the backups, or a smaller `keepBackupsDays`.
+- [Node.js](https://nodejs.org) 24 LTS (22.16 or newer works), and Git unless the package below is used.
 - A second disk, or a folder on another PC, for the backups.
 - **An HTTPS address**, for example `https://live.nflbd.com`. Without HTTPS the app cannot be shown inside the ERP, cannot pass entries to the ERP and
   cannot be installed on phones. Plain `http://<server>:8080` is only good for a first look.
@@ -21,6 +23,11 @@ npm ci
 ```
 Copy `config.example.json` to `config.json` and set `backups`: the first folder on this PC, the second on the other disk. Then `npm start` and open
 `http://localhost:8080`. `http://localhost:8080/api/health` answers `{"ok":true}` while it runs.
+
+### Without Git and GitHub
+`sh tools/make-package.sh` (on a PC with Git, npm and zip) makes `package/nfl-live-server.zip`: the program, the built web app and everything they need.
+On the server: Node.js, unpack, copy `config.example.json` to `config.json`, `npm start`. There the data lies in `nfl-live-data` beside the `nfl-live`
+folder, so that an update, which replaces `nfl-live/server` and `nfl-live/web`, does not touch it. Keep `config.json`.
 
 ### HTTPS, one of these
 1. **The server has a fixed public IP.** Let the name point to it, open ports 80 and 443 in the router, and run [Caddy](https://caddyserver.com) beside this
@@ -50,8 +57,19 @@ With 1 or 2, set `"host": "127.0.0.1"` in `config.json`, so that nobody gets aro
   [Install]
   WantedBy=multi-user.target
   ```
-- **Windows:** Task Scheduler, a task "At startup", "Run whether user is logged on or not", program `node`, arguments `src\main.mjs`, start in the `server`
-  folder; under Settings switch off "Stop the task if it runs longer than" and switch on "If the task fails, restart every 1 minute". Switch off sleep in Windows.
+- **Windows:** in PowerShell as Administrator, with the package in `D:\nfl-live`. The second trigger starts the program again within a minute if it ever
+  stops. `LOCAL SERVICE` cannot write to a folder on another PC: the backup folders have to be disks of this server.
+  ```
+  mkdir D:\nfl-live-data
+  icacls D:\nfl-live-data /grant "*S-1-5-19:(OI)(CI)M"
+  $action = New-ScheduledTaskAction -Execute "C:\Program Files\nodejs\node.exe" -Argument "--disable-warning=ExperimentalWarning src\main.mjs" -WorkingDirectory "D:\nfl-live\server"
+  $triggers = (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $who = New-ScheduledTaskPrincipal -UserId "LOCALSERVICE" -LogonType ServiceAccount
+  Register-ScheduledTask "NFL LIVE" -Action $action -Trigger $triggers -Settings $settings -Principal $who
+  powercfg /change standby-timeout-ac 0
+  ```
+  Look at the task's Triggers tab afterwards: the second one must say "indefinitely". Not tried on a real Windows server yet.
 
 ## Bringing the data and passwords over from Firebase
 Nothing in Firebase is changed or deleted. The three files hold personal data and password hashes: keep them on the server only, and delete them afterwards.
@@ -74,6 +92,7 @@ Nothing in Firebase is changed or deleted. The three files hold personal data an
 - **Restoring:** stop the server, move `data/nfl-live.db`, `-wal` and `-shm` away, copy the backup to `data/nfl-live.db`, start.
 - **Forgotten password:** an Admin resets it in the app. For the Admin's own: `node tools/set-password.mjs <ID or e-mail>` on the server.
 - **Who may do what** is in `src/rules.mjs`, the same rules as `firestore.rules`.
+- **Something is wrong:** look in the file named under `log` in `config.json`.
 
 ## Checking a change
-`npm test` (with `npm ci` done here). It runs the tests of `firestore.rules` and the tests of the live connection.
+`npm test` (with `npm ci` done here, Node.js 22 or 24). It runs the tests of `firestore.rules` and the tests of the live connection.
