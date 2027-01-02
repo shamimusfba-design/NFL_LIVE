@@ -46,3 +46,22 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  own-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the company's own server
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+      - name: Build the web app for it
+        working-directory: web-dashboard-and-mobile
+        run: |
+          npm ci
+          npm run build:own

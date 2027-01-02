@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:own": "tsc && vite build --mode own",
     "preview": "vite preview",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"

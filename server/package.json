@@ -1,0 +1,12 @@
+{
+  "name": "nfl-live-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.mjs",
+    "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test \"test/*.test.mjs\""
+  },
+  "dependencies": { "ws": "^8.23.4" }
+}

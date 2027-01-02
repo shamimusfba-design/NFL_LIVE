@@ -1,0 +1,10 @@
+{
+  "port": 8080,
+  "host": "0.0.0.0",
+  "data": "data/nfl-live.db",
+  "web": "../web-dashboard-and-mobile/dist-own",
+  "backups": ["backups", "E:/nfl-live-backups"],
+  "keepBackupsDays": 60,
+  "certificate": "",
+  "key": ""
+}
