@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 ( cd ../web-dashboard-and-mobile && npm ci --no-audit --no-fund >/dev/null && npm run build:own >/dev/null )
 rm -rf package && mkdir -p package/nfl-live/server
 cp -r src package.json package-lock.json package/nfl-live/server/
-mkdir package/nfl-live/server/tools && cp tools/*.mjs package/nfl-live/server/tools/
+mkdir package/nfl-live/server/tools && cp tools/*.mjs tools/*.ps1 package/nfl-live/server/tools/
 ( cd package/nfl-live/server && npm ci --omit=dev --no-audit --no-fund >/dev/null )
 cp -r ../web-dashboard-and-mobile/dist-own package/nfl-live/web
 # In the package the web pages lie beside the server, and the data outside both, so that an update never touches them.

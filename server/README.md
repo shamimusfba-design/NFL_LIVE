@@ -57,16 +57,12 @@ With 1 or 2, set `"host": "127.0.0.1"` in `config.json`, so that nobody gets aro
   [Install]
   WantedBy=multi-user.target
   ```
-- **Windows:** in PowerShell as Administrator, with the package in `D:\nfl-live`. The second trigger starts the program again within a minute if it ever
+- **Windows:** in PowerShell as Administrator, in `D:\nfl-live\server`. The second trigger starts the program again within a minute if it ever
   stops. `LOCAL SERVICE` cannot write to a folder on another PC: the backup folders have to be disks of this server.
   ```
   mkdir D:\nfl-live-data
   icacls D:\nfl-live-data /grant "*S-1-5-19:(OI)(CI)M"
-  $action = New-ScheduledTaskAction -Execute "C:\Program Files\nodejs\node.exe" -Argument "--disable-warning=ExperimentalWarning src\main.mjs" -WorkingDirectory "D:\nfl-live\server"
-  $triggers = (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
-  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-  $who = New-ScheduledTaskPrincipal -UserId "LOCALSERVICE" -LogonType ServiceAccount
-  Register-ScheduledTask "NFL LIVE" -Action $action -Trigger $triggers -Settings $settings -Principal $who
+  powershell -ExecutionPolicy Bypass -File tools\windows-task.ps1
   powercfg /change standby-timeout-ac 0
   ```
   Look at the task's Triggers tab afterwards: the second one must say "indefinitely". Not tried on a real Windows server yet.
